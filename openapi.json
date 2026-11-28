@@ -2770,7 +2770,7 @@
     "/v1/numbers/{id}/connect": {
       "get": {
         "summary": "Reconnect number (QR / pairing)",
-        "description": "Generates a fresh QR code + pairing code to reconnect a disconnected PILOT_STATUS number. Returns 409 if already OPEN. Not applicable to Meta numbers. On the Free plan, returns 402 PLAN_NUMBER_LIMIT_REACHED when the plan's allowance is already full and this number never connected.",
+        "description": "Generates a fresh QR code and, when available, a pairing code to reconnect a disconnected PILOT_STATUS number. The pairing code is requested for the phone number saved when the number was created (`number` in `POST /v1/numbers`); without a saved phone number, or when the provider does not return one, `pairingCode` is `null` and only the QR code comes back. Neither code carries an expiry in this response: they expire on the WhatsApp side, so call this endpoint again for a new one. Returns 409 if already OPEN. Not applicable to Meta numbers. On the Free plan, returns 402 PLAN_NUMBER_LIMIT_REACHED when the plan's allowance is already full and this number never connected.",
         "tags": [
           "Numbers"
         ],
@@ -2789,7 +2789,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Reconnect",
+            "description": "Reconnect. `qrcodeBase64` and `pairingCode` can each be `null`, never both. `pairingCode` is `null` when the number has no saved phone number or the provider returned no pairing code.",
             "content": {
               "application/json": {
                 "example": {
@@ -2975,8 +2975,8 @@
               }
             }
           },
-          "502": {
-            "description": "The provider returned neither a QR code nor a pairing code — retry",
+          "500": {
+            "description": "`WhatsApp provider not configured`: the WhatsApp provider is not configured on the server. Any other unexpected failure answers `Internal server error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2991,8 +2991,48 @@
                   }
                 },
                 "example": {
-                  "error": "Failed to generate QR code",
-                  "code": "EMPTY_CONNECT_BUNDLE"
+                  "error": "WhatsApp provider not configured"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The provider failed: it returned neither a QR code nor a pairing code (`EMPTY_CONNECT_BUNDLE`), answered with an HTTP error (`details`: `Upstream provider returned <status>`), or reported that it is not configured for this number (`WhatsApp provider not configured`). Retry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "EMPTY_CONNECT_BUNDLE": {
+                    "value": {
+                      "error": "Failed to generate QR code",
+                      "details": "WhatsApp provider returned no QR code and no pairing code",
+                      "code": "EMPTY_CONNECT_BUNDLE"
+                    }
+                  },
+                  "upstream_http_error": {
+                    "value": {
+                      "error": "Failed to generate QR code",
+                      "details": "Upstream provider returned 503"
+                    }
+                  },
+                  "provider_not_configured": {
+                    "value": {
+                      "error": "WhatsApp provider not configured"
+                    }
+                  }
                 }
               }
             }

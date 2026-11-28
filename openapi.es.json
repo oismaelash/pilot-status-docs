@@ -2770,7 +2770,7 @@
     "/v1/numbers/{id}/connect": {
       "get": {
         "summary": "Reconectar número (QR / emparejamiento)",
-        "description": "Genera un nuevo código QR + código de emparejamiento para reconectar un número PILOT_STATUS desconectado. Devuelve 409 si ya está OPEN. No aplica a números de Meta. En el plan Free, devuelve 402 PLAN_NUMBER_LIMIT_REACHED cuando la cuota del plan ya está llena y este número nunca se conectó.",
+        "description": "Genera un nuevo código QR y, cuando está disponible, un código de vinculación para reconectar un número PILOT_STATUS desconectado. El código de vinculación se solicita para el teléfono guardado al crear el número (`number` en `POST /v1/numbers`); sin teléfono guardado, o cuando el proveedor no lo devuelve, `pairingCode` llega `null` y solo vuelve el código QR. Ninguno de los dos códigos trae vencimiento en esta respuesta: vencen del lado de WhatsApp, así que vuelve a llamar a este endpoint para obtener otro. Devuelve 409 si ya está OPEN. No aplica a números Meta. En el plan Gratis, devuelve 402 PLAN_NUMBER_LIMIT_REACHED cuando la cuota del plan ya está llena y este número nunca se conectó.",
         "tags": [
           "Numbers"
         ],
@@ -2789,7 +2789,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Reconectar",
+            "description": "Reconectar. `qrcodeBase64` y `pairingCode` pueden llegar `null` cada uno, nunca los dos. `pairingCode` llega `null` cuando el número no tiene teléfono guardado o el proveedor no devolvió código de vinculación.",
             "content": {
               "application/json": {
                 "example": {
@@ -2975,8 +2975,8 @@
               }
             }
           },
-          "502": {
-            "description": "El proveedor no devolvió ni un código QR ni un código de emparejamiento: reintenta",
+          "500": {
+            "description": "`WhatsApp provider not configured`: el proveedor de WhatsApp no está configurado en el servidor. Cualquier otra falla inesperada responde `Internal server error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2991,8 +2991,48 @@
                   }
                 },
                 "example": {
-                  "error": "Failed to generate QR code",
-                  "code": "EMPTY_CONNECT_BUNDLE"
+                  "error": "WhatsApp provider not configured"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "El proveedor falló: no devolvió ni código QR ni código de vinculación (`EMPTY_CONNECT_BUNDLE`), respondió con un error HTTP (`details`: `Upstream provider returned <status>`) o informó que no está configurado para este número (`WhatsApp provider not configured`). Vuelve a intentarlo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "EMPTY_CONNECT_BUNDLE": {
+                    "value": {
+                      "error": "Failed to generate QR code",
+                      "details": "WhatsApp provider returned no QR code and no pairing code",
+                      "code": "EMPTY_CONNECT_BUNDLE"
+                    }
+                  },
+                  "upstream_http_error": {
+                    "value": {
+                      "error": "Failed to generate QR code",
+                      "details": "Upstream provider returned 503"
+                    }
+                  },
+                  "provider_not_configured": {
+                    "value": {
+                      "error": "WhatsApp provider not configured"
+                    }
+                  }
                 }
               }
             }
