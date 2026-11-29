@@ -2770,7 +2770,7 @@
     "/v1/numbers/{id}/connect": {
       "get": {
         "summary": "Reconectar número (QR / pairing)",
-        "description": "Gera um novo QR code + pairing code para reconectar um número PILOT_STATUS desconectado. Retorna 409 se já estiver OPEN. Não se aplica a números Meta. No plano Grátis, retorna 402 PLAN_NUMBER_LIMIT_REACHED quando a cota do plano já está cheia e este número nunca conectou.",
+        "description": "Gera um novo QR code e, quando disponível, um código de pareamento para reconectar um número PILOT_STATUS desconectado. O código de pareamento é pedido para o telefone salvo na criação do número (`number` em `POST /v1/numbers`); sem telefone salvo, ou quando o provedor não devolve o código, `pairingCode` vem `null` e só o QR code volta. Nenhum dos dois códigos traz validade nesta resposta: eles expiram do lado do WhatsApp, então chame este endpoint de novo para obter outro. Retorna 409 se já estiver OPEN. Não se aplica a números Meta. No plano Grátis, retorna 402 PLAN_NUMBER_LIMIT_REACHED quando a cota do plano já está cheia e este número nunca conectou.",
         "tags": [
           "Numbers"
         ],
@@ -2789,7 +2789,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Reconectar",
+            "description": "Reconectar. `qrcodeBase64` e `pairingCode` podem vir `null` cada um, nunca os dois. `pairingCode` vem `null` quando o número não tem telefone salvo ou o provedor não devolveu código de pareamento.",
             "content": {
               "application/json": {
                 "example": {
@@ -2800,7 +2800,7 @@
             }
           },
           "400": {
-            "description": "Payload ou parâmetros inválidos",
+            "description": "API key de conta (`ps_account_`) sem o header `x-workspace-id`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2815,7 +2815,8 @@
                   }
                 },
                 "example": {
-                  "error": "Validation error"
+                  "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
+                  "code": "WORKSPACE_ID_REQUIRED"
                 }
               }
             }
@@ -2975,8 +2976,8 @@
               }
             }
           },
-          "502": {
-            "description": "O provedor não devolveu nem QR code nem código de pareamento — tente de novo",
+          "500": {
+            "description": "`WhatsApp provider not configured`: o provedor de WhatsApp não está configurado no servidor. Qualquer outra falha inesperada responde `Internal server error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2991,8 +2992,48 @@
                   }
                 },
                 "example": {
-                  "error": "Failed to generate QR code",
-                  "code": "EMPTY_CONNECT_BUNDLE"
+                  "error": "WhatsApp provider not configured"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "O provedor falhou: não devolveu nem QR code nem código de pareamento (`EMPTY_CONNECT_BUNDLE`), respondeu com erro HTTP (`details`: `Upstream provider returned <status>`) ou informou que não está configurado para este número (`WhatsApp provider not configured`). Tente de novo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "EMPTY_CONNECT_BUNDLE": {
+                    "value": {
+                      "error": "Failed to generate QR code",
+                      "details": "WhatsApp provider returned no QR code and no pairing code",
+                      "code": "EMPTY_CONNECT_BUNDLE"
+                    }
+                  },
+                  "upstream_http_error": {
+                    "value": {
+                      "error": "Failed to generate QR code",
+                      "details": "Upstream provider returned 503"
+                    }
+                  },
+                  "provider_not_configured": {
+                    "value": {
+                      "error": "WhatsApp provider not configured"
+                    }
+                  }
                 }
               }
             }

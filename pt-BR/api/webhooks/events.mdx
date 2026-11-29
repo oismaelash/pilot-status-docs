@@ -48,7 +48,7 @@ Todo evento chega como JSON:
 }
 ```
 
-**Esquema v3 (camelCase).** Todos os campos de `data` são camelCase. Números de telefone são sempre **E.164 com `+`** (sem sufixo de dispositivo, sem `@s.whatsapp.net` / `@lid`). Timestamps são sempre **ISO 8601** no campo único `createdAt` (quando a mensagem aconteceu, segundo o provedor — não o horário em que a processamos).
+**Esquema v3 (camelCase).** Todos os campos de `data` são camelCase. Números de telefone vêm em **E.164 com `+`** (sem sufixo de dispositivo, sem `@s.whatsapp.net`). **Exceção — `@lid`:** o WhatsApp pode identificar um contato ou membro de grupo só por um ID de privacidade (LID). Enquanto a Pilot Status não conhece o telefone por trás desse LID, `from` traz o LID completo, por exemplo `"123456789012345@lid"`; se o WhatsApp não mandou nome, `fromName` vem como `"Unknown"`. Quando a janela de retenção de PII da chave de API apaga o payload, `from` e `to` chegam como `""`. Veja [o telefone do contato por trás de um LID](#resolver-um-lid). Timestamps são sempre **ISO 8601** no campo único `createdAt` (quando a mensagem aconteceu, segundo o provedor — não o horário em que a processamos).
 
 <Note>
   **Nomes de evento novos continuam surgindo — ignore os que você não conhece.** Uma assinatura `"*"` recebe um evento novo assim que ele passa a existir (o `number.restored` é um deles) — com uma exceção: o `lead.received`, que é opt-in e nunca é entregue pelo `"*"`. Responda com `2xx` a um evento que o seu código não trata e siga em frente. A partir do `@pilot-status/sdk` 0.12.0 (Node) e do `pilot-status` 1.10.0 (Python), `parseCustomerWebhook` e `parse_customer_webhook` deixam de lançar erro para um nome de evento que não conhecem: devolvem `{ type: "unknown", event, data, raw }` (em Python, um dict com as mesmas chaves), para que um evento novo nunca quebre a sua integração. Um payload que não é um objeto com `event` em texto, ou um evento conhecido com campos inválidos, continua lançando erro. O trigger do n8n já repassa qualquer evento quando **All Events** está selecionado. Veja [SDKs e n8n](/pt-BR/integrations/sdks).
@@ -152,8 +152,8 @@ Em **`message.reply`**: **`quotedMessageId`** = o **`messageId`** do **`message.
 | Campo | Presença | Descrição |
 | --- | --- | --- |
 | `event` | sempre | nome do evento |
-| `from` | sempre | remetente em E.164 |
-| `to` | sempre | destinatário em E.164 |
+| `from` | sempre | remetente: E.164 com `+`, ou `<id>@lid` quando o telefone é desconhecido; `""` com PII redigida |
+| `to` | sempre | destinatário em E.164; `""` com PII redigida |
 | `numberId` | sempre | ID público do número que tratou a mensagem |
 | `messageId` | sempre | ID da mensagem do WhatsApp/provedor (`null` antes de o provedor retornar um) |
 | `id` | sempre | ID interno do Pilot Status (= `id` do `HTTP 202`) |
@@ -182,8 +182,12 @@ Em **`message.reply`**: **`quotedMessageId`** = o **`messageId`** do **`message.
 **Semântica de direção de `from`/`to`:**
 
 - **Saída** (`sent`/`delivered`/`read`/`failed`): `to` = número de destino (E.164); `from` = número próprio (presente quando resolvível de forma barata, caso contrário omitido); `fromMe` = `true`.
-- **Entrada** (`received`/`reply`): `from` = contato/remetente (E.164); `to` = número próprio (E.164); `fromMe` = `false`.
-- **Grupo / canal** (`group`/`newsletter`): `from` = participante (E.164); `to` = número próprio; mais `groupId`/`groupName` ou `newsletterId`/`newsletterName`.
+- **Entrada** (`received`/`reply`): `from` = contato/remetente (E.164, ou `<id>@lid`); `to` = número próprio (E.164); `fromMe` = `false`.
+- **Grupo / canal** (`group`/`newsletter`): `from` = participante (E.164, ou `<id>@lid`; omitido quando desconhecido); `to` = número próprio; mais `groupId`/`groupName` ou `newsletterId`/`newsletterName`.
+
+### Resolver um LID
+
+Num número web nativo (não oficial), um `@lid` em `from` significa que o WhatsApp escondeu o telefone e a Pilot Status ainda não ligou esse LID a um telefone. Não é erro, e é estável: a mesma pessoa mantém o mesmo LID naquele número, então você pode usá-lo como chave. Quando o telefone passa a ser conhecido (por exemplo, quando o contato aparece com o telefone num evento posterior), os eventos seguintes trazem o telefone em E.164. Para resolver um `@lid` que você já recebeu, procure-o em [`GET /v1/conversations`](/pt-BR/api/conversations): a conversa cujo `peerLid` é igual a ele traz o telefone em `from` quando a Pilot Status o conhece, e `null` enquanto não conhece. Números da Meta Cloud API não usam LID: o envelope nativo identifica o contato pelo `wa_id` (dígitos, sem `+`) ou pelo BSUID (`user_id`) quando o contato só tem username.
 
 ### message.sent
 
@@ -557,6 +561,13 @@ Emitido a partir da **transição de saúde do número**, que é quem controla a
 - Números da **Meta Cloud API**: desde 27/11/2026 o evento também é enviado quando a Pilot Status perde o acesso ao número na Meta — nosso app foi removido da WABA ou a WABA foi desvinculada (offboarding). Sai **na hora** em que a Meta avisa (`account_update` `PARTNER_REMOVED` / `ACCOUNT_OFFBOARDED`, `errorCode` `meta_partner_removed` / `meta_account_offboarded`), um evento por número ativo daquela WABA (números provisórios/pendentes são ignorados), ou quando o health check **confirma** a perda de acesso (`errorCode: "meta_access_revoked"`) — o que vier primeiro; nunca dois eventos para a mesma queda. Ele não altera o status de saúde do número. Quando o acesso volta (health check ou **Atualizar** no painel), sai exatamente um `number.connected`. Limitação conhecida: um número já bloqueado por outro motivo não recebe esse evento. Uma transição de qualidade/status da Meta continua emitindo apenas o evento de saúde correspondente (`number.health_blocked` / `number.health_degraded` / `number.health_shadowban`), que chega aos webhooks que o assinam pelo nome ou com `"*"`.
 
 `error` e `errorCode` vêm incluídos quando a transição de saúde carrega um motivo.
+
+**Quando dispara para números web nativos (QR code):**
+
+- **Logout** (o número foi desconectado pelo celular, ou a sessão foi encerrada): o `number.disconnected` sai **na hora**, com `error: "logout"`.
+- **Queda de conexão** (a conexão passou de aberta para fechada sem logout): a Pilot Status espera cerca de **65 segundos** para confirmar a queda. Se o número continuar desconectado, o `number.disconnected` sai com `error: "connection_closed"`; se ele voltou nesse meio-tempo, nada é enviado.
+- **Reconexão rápida**: se o número reconectar em até **60 segundos** depois de uma queda, o `number.connected` **não** é enviado de novo. A exceção é um novo pareamento depois de um logout: esse sempre envia `number.connected`.
+- **Recuperação depois de um reinício da Pilot Status**: um número encontrado desconectado na inicialização envia `number.disconnected` **sem** `error`.
 
 ```json
 {
