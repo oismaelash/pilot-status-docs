@@ -48,7 +48,7 @@ Cada evento llega como JSON:
 }
 ```
 
-**Esquema v3 (camelCase).** Todos los campos de `data` están en camelCase. Los números de teléfono siempre van en **E.164 con `+`** (sin sufijo de dispositivo, sin `@s.whatsapp.net` / `@lid`). Las marcas de tiempo siempre están en **ISO 8601** en el único campo `createdAt` (cuándo ocurrió el mensaje, según el proveedor, no cuándo lo ingerimos).
+**Esquema v3 (camelCase).** Todos los campos de `data` están en camelCase. Los números de teléfono van en **E.164 con `+`** (sin sufijo de dispositivo, sin `@s.whatsapp.net`). **Excepción — `@lid`:** WhatsApp puede identificar a un contacto o miembro de grupo solo por un ID de privacidad (LID). Mientras Pilot Status no conoce el teléfono detrás de ese LID, `from` lleva el LID completo, por ejemplo `"123456789012345@lid"`; si WhatsApp no envió nombre, `fromName` llega como `"Unknown"`. Cuando la ventana de retención de PII de la clave de API vacía el payload, `from` y `to` llegan como `""`. Consulta [el teléfono del contacto detrás de un LID](#resolver-un-lid). Las marcas de tiempo siempre están en **ISO 8601** en el único campo `createdAt` (cuándo ocurrió el mensaje, según el proveedor, no cuándo lo ingerimos).
 
 <Note>
   **Siguen apareciendo nombres de eventos nuevos: ignora los que no conozcas.** Una suscripción `"*"` recibe un evento nuevo en cuanto existe (`number.restored` es uno), con una excepción: el opcional `lead.received`, que `"*"` nunca entrega. Responde con un `2xx` a cualquier evento que tu código no maneje y sigue adelante. A partir de `@pilot-status/sdk` 0.12.0 (Node) y `pilot-status` 1.10.0 (Python), `parseCustomerWebhook` y `parse_customer_webhook` ya no lanzan error con un nombre de evento que no conocen: devuelven `{ type: "unknown", event, data, raw }` (en Python, un dict con las mismas claves), así que un evento nuevo nunca rompe tu integración. Un payload que no sea un objeto con un `event` de tipo string, o un evento conocido con campos inválidos, sigue lanzando error. El trigger de n8n ya deja pasar cualquier evento cuando está seleccionado **All Events**. Consulta [SDKs y n8n](/es/integrations/sdks#eventos-de-webhook-que-el-sdk-no-conoce).
@@ -151,8 +151,8 @@ En **`message.reply`**: **`quotedMessageId`** = el **`messageId`** del **`messag
 | Campo | Presencia | Descripción |
 | --- | --- | --- |
 | `event` | siempre | nombre del evento |
-| `from` | siempre | remitente en E.164 |
-| `to` | siempre | destinatario en E.164 |
+| `from` | siempre | remitente: E.164 con `+`, o `<id>@lid` cuando el teléfono es desconocido; `""` con PII censurada |
+| `to` | siempre | destinatario en E.164; `""` con PII censurada |
 | `numberId` | siempre | ID público del número que manejó el mensaje |
 | `messageId` | siempre | ID del mensaje de WhatsApp/proveedor (`null` antes de que el proveedor devuelva uno) |
 | `id` | siempre | ID interno de Pilot Status (= `id` del `HTTP 202`) |
@@ -181,9 +181,13 @@ En **`message.reply`**: **`quotedMessageId`** = el **`messageId`** del **`messag
 **Semántica de dirección de `from`/`to`:**
 
 - **Salientes** (`sent`/`delivered`/`read`/`failed`): `to` = número de destino (E.164); `from` = número propio (presente cuando se puede resolver sin costo, de lo contrario se omite); `fromMe` = `true`.
-- **Entrantes** (`received`/`reply`): `from` = contacto/remitente (E.164); `to` = número propio (E.164); `fromMe` = `false`.
-- **Grupo / canal** (`group`/`newsletter`): `from` = participante (E.164); `to` = número propio; además `groupId`/`groupName` o `newsletterId`/`newsletterName`.
-- **Estado** (`stories`): `from` = el contacto que publicó la historia (E.164). No hay `to`: un Estado se difunde a la lista de contactos de quien lo publica, no va dirigido a tu número.
+- **Entrantes** (`received`/`reply`): `from` = contacto/remitente (E.164, o `<id>@lid`); `to` = número propio (E.164); `fromMe` = `false`.
+- **Grupo / canal** (`group`/`newsletter`): `from` = participante (E.164, o `<id>@lid`; se omite cuando es desconocido); `to` = número propio; además `groupId`/`groupName` o `newsletterId`/`newsletterName`.
+- **Estado** (`stories`): `from` = el contacto que publicó la historia (E.164, o `<id>@lid`). No hay `to`: un Estado se difunde a la lista de contactos de quien lo publica, no va dirigido a tu número.
+
+### Resolver un LID
+
+En un número web nativo (no oficial), un `@lid` en `from` significa que WhatsApp ocultó el teléfono y Pilot Status todavía no vinculó ese LID a un teléfono. No es un error, y es estable: la misma persona conserva el mismo LID en ese número, así que puedes usarlo como clave. Cuando el teléfono pasa a conocerse (por ejemplo, cuando el contacto aparece con el teléfono en un evento posterior), los eventos siguientes traen el teléfono en E.164. Para resolver un `@lid` que ya recibiste, búscalo en [`GET /v1/conversations`](/es/api/conversations): la conversación cuyo `peerLid` es igual a él trae el teléfono en `from` cuando Pilot Status lo conoce, y `null` mientras no lo conoce. Los números de Meta Cloud API no usan LID: su envoltorio nativo identifica al contacto por `wa_id` (dígitos, sin `+`) o por el BSUID (`user_id`) cuando el contacto solo tiene nombre de usuario.
 
 ### message.sent
 
