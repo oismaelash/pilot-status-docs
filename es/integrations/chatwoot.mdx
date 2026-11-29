@@ -39,7 +39,7 @@ La integración se configura **por número** en la página **Chatwoot** del dash
     - **User Access Token**: en la configuración de tu perfil de Chatwoot.
   </Step>
   <Step title="Conecta en Pilot Status">
-    Abre la página **Chatwoot** en el dashboard, selecciona el número de WhatsApp y pega los tres valores. Pilot Status **crea automáticamente la bandeja y el webhook** en tu cuenta de Chatwoot: nunca pegas una URL de webhook manualmente. Los números no oficiales (web/QR) reciben una **bandeja API** (espejo de mensajes); los **números oficiales de Meta Cloud** reciben una **bandeja nativa `whatsapp_cloud`** (consulta el requisito previo más abajo).
+    Abre la página **Chatwoot** en el dashboard, selecciona el número de WhatsApp y pega los tres valores. Pilot Status **crea automáticamente la bandeja y el webhook** en tu cuenta de Chatwoot: nunca pegas una URL de webhook manualmente. En **Automatic**, todo número recibe una **bandeja API** (espejo de mensajes, Modelo A), en cualquier Chatwoot, sin configurar nada en Meta ni en Chatwoot. La **bandeja nativa `whatsapp_cloud`** (Modelo B, con llamadas) es una opción avanzada: solo llega eligiendo **Native**, en un Chatwoot autoalojado (consulta el requisito previo más abajo).
   </Step>
   <Step title="Conversa">
     Los mensajes entrantes de WhatsApp (incluida la media) abren conversaciones en la nueva bandeja; las respuestas de los agentes vuelven a WhatsApp. El historial de mensajes y el [estado de entrega](#estado-de-entrega-en-chatwoot) se mantienen sincronizados.
@@ -47,7 +47,7 @@ La integración se configura **por número** en la página **Chatwoot** del dash
 </Steps>
 
 <Warning>
-  **Los números oficiales (Meta Cloud API) requieren `WHATSAPP_CLOUD_BASE_URL`.** Para un número oficial, Pilot Status crea una **bandeja nativa `whatsapp_cloud`** (precargada con el phone number ID, el WABA ID y tu key `ps_`) para que Chatwoot hable con Meta a través de la capa de Pilot Status. La variable global `WHATSAPP_CLOUD_BASE_URL` de tu Chatwoot **autoalojado** debe apuntar a la capa Meta de Pilot Status **antes** de conectar:
+  **Los números oficiales (Meta Cloud API) requieren `WHATSAPP_CLOUD_BASE_URL`.** Cuando un número oficial usa el Modelo B, Pilot Status crea una **bandeja nativa `whatsapp_cloud`** (precargada con el phone number ID, el WABA ID y tu key `ps_`) para que Chatwoot hable con Meta a través de la capa de Pilot Status. La variable global `WHATSAPP_CLOUD_BASE_URL` de tu Chatwoot **autoalojado** debe apuntar a la capa Meta de Pilot Status **antes** de conectar:
 
   ```env
   WHATSAPP_CLOUD_BASE_URL=https://pilotstatus.com.br/api/layer/meta
@@ -62,7 +62,7 @@ Cada número se conecta en uno de dos modos. Elígelo en el selector **Channel m
 
 - **Espejo API (Modelo A)**: Pilot Status replica mensajes y media en una **bandeja API** de Chatwoot. Solo chat (sin voz nativa). **No** depende de `WHATSAPP_CLOUD_BASE_URL`, así que funciona en un Chatwoot **compartido**.
 - **WhatsApp Cloud nativo (Modelo B)**: Chatwoot habla con Meta directamente a través de la capa de Pilot Status usando una bandeja nativa `whatsapp_cloud`. Habilita **voz/llamadas nativas** y mensajería nativa (sin espejo). Requiere un Chatwoot **dedicado** con `WHATSAPP_CLOUD_BASE_URL` apuntando a la capa (consulta la advertencia de arriba).
-- **Automatic** (por defecto): números oficiales → nativo; números no oficiales → espejo.
+- **Automatic** (por defecto): siempre el espejo (Modelo A), en cualquier Chatwoot y cualquier número. El Modelo B solo eligiendo **Native**. Una integración que ya funciona con la bandeja nativa la conserva al reconectar.
 
 Ambos modos entregan texto y media (imagen, audio, video, documento). Elige respondiendo tres preguntas: ¿el número es oficial o no oficial?, ¿el Chatwoot es compartido o dedicado?, y ¿necesitas voz nativa?
 
@@ -71,8 +71,8 @@ Ambos modos entregan texto y media (imagen, audio, video, documento). Elige resp
 | Conectas en un Chatwoot **compartido** que ya tiene otros números de Meta **directos** | **Espejo API (A)** | El nativo cambia una configuración **global** de Chatwoot y rompe esos números (la capa solo acepta una key `ps_`). |
 | Usas un número **no oficial** (web/QR) | **Espejo API (A)** | Los mensajes no oficiales solo fluyen por el espejo; el nativo aquí solo serviría para voz (y aun así requiere un Chatwoot dedicado). |
 | Tienes un Chatwoot **dedicado** \+ número **oficial** \+ necesitas **voz/llamadas nativas** | **Cloud nativo (B)** | Es el único modo con llamadas nativas; la mensajería funciona de forma nativa (sin espejo = menos piezas móviles). |
-| Tienes un Chatwoot **dedicado** \+ número oficial, **solo chat** | Cualquiera: **Automatic** elige nativo | Quédate en el espejo si el número podría pasar más adelante a un Chatwoot compartido (evitas retrabajo). |
-| Quieres la **menor fricción**, sin restricciones de instancia | **Automatic** | Resuelve bien el caso común: oficial → nativo, no oficial → espejo. |
+| Tienes un Chatwoot **dedicado** \+ número oficial, **solo chat** | Espejo: es lo que **Automatic** elige | No exige configuración. Elige Native solo si necesitas llamadas. |
+| Quieres la **menor fricción**, sin restricciones de instancia | **Automatic** | Siempre el espejo (Modelo A). |
 
 <Warning>
   **Cambiar de modo = reconectar.** Cuando el cambio modifica el tipo de bandeja (espejo API ↔ WhatsApp Cloud nativo), Chatwoot recibe una **bandeja nueva** y la anterior deja de recibir mensajes. Los mapeos de conversación se reinician, así que los mensajes nuevos abren conversaciones nuevas; las conversaciones abiertas no migran y el historial no se copia por sí solo (usa [Enviar historial a Chatwoot](#enviar-historial-a-chatwoot)). Un cambio que mantiene el mismo tipo de bandeja conserva la actual. El mismo reinicio de mapeos ocurre cada vez que una reconexión o una actualización de credenciales tiene que recrear la bandeja (por ejemplo, si se eliminó en Chatwoot). Si puedes, elige el modo antes de conectar.
