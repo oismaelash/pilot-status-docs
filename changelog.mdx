@@ -79,7 +79,7 @@ What's new on the Pilot Status platform — API additions, changes and notable f
 
   **New `/v1/stories` endpoints** publish, read and delete a WhatsApp story (status) of text, image or video. They apply once the release that ships them is deployed. [Stories](/api/stories)
 
-  - **Evolution GO numbers only.** Meta Cloud API numbers answer `400 NOT_SUPPORTED_FOR_META`; other unofficial sessions (e.g. Evolution v2) `400 NOT_SUPPORTED_FOR_PROVIDER`.
+  - **Unofficial API numbers on the current QR code connection only.** Meta Cloud API numbers answer `400 NOT_SUPPORTED_FOR_META`; numbers on the older QR code connection `400 NOT_SUPPORTED_FOR_PROVIDER`.
   - **Who sees it:** the contacts in `recipients`, or — without it — the phone's status privacy. `GET /v1/stories/{id}` returns the effective list and `recipientCount`.
   - **Limits:** text stories take **1 to 700 characters**; `recipients` takes up to **5000** numbers (more → `400`). Media only by `mediaUrl` (`https`).
   - **Webhook:** the outcome arrives as the usual `message.sent` / `message.failed` events with `type: "story"`. A role without the permission gets `403 PERMISSION_DENIED`.
@@ -96,7 +96,7 @@ What's new on the Pilot Status platform — API additions, changes and notable f
   - **`avgDeliveryTime`** (`GET /v1/analytics/dashboard`) now measures creation to **`deliveredAt`**, over delivered messages only. It used to stop at `sentAt` (the provider accepting the message) — dispatch time, not delivery — and averaged in messages never delivered. Expect higher values. [Analytics](/api/analytics)
   - **`GET /v1/messages?status=PLAYED`** is accepted. Rows already came back with `"status": "PLAYED"` (the recipient listened to the voice note), but the filter refused the value with `400 INVALID_STATUS`. SDKs: `MessageStatus` gains `PLAYED` in `@pilot-status/sdk` 0.23.1, `pilot-status` 1.21.1 and `n8n-nodes-pilot-status` 2.15.1. [List messages](/api/messages/list)
   - **`PUT /v1/branding`** refuses unknown keys with **`400 UNKNOWN_FIELDS`** (`unknownFields` lists them) and saves nothing. `button` is one of them: it is not stored for the workspace, only per pairing link. It used to answer `200` and drop it. [Branding](/api/branding)
-  - **`GET /v1/newsletters`** on an unofficial number whose session is not Evolution GO (e.g. Evolution v2) returns **`400 FEATURE_NOT_SUPPORTED`** instead of the provider's error. [Channels](/api/newsletters)
+  - **`GET /v1/newsletters`** on an unofficial number that is still on the older QR code connection returns **`400 FEATURE_NOT_SUPPORTED`** instead of the provider's error. [Channels](/api/newsletters)
   - **`GET /v1/webhooks/{id}/logs?event=*`** lists every delivery, the same as omitting `event`. It used to return an empty list, and the dashboard's log filter offered only `*` for an all-events webhook; it now lists the real events. [Configure webhooks](/api/webhooks/configure)
 </Update>
 
@@ -246,7 +246,7 @@ What's new on the Pilot Status platform — API additions, changes and notable f
 
   **`mediaFilename` on `POST /v1/messages/send` now also works on a template send whose approved template has a `DOCUMENT` header.** Pass it with a per-send `media` (the document that replaces the template's example) or without it (it renames the document stored on the template). Before, it was accepted only on a direct document send, and a template send with it returned `400` "mediaFilename is only supported for direct media sends". [Naming a template's document](/guides/media-messages#naming-the-document-of-a-template)
 
-  - **Why it matters:** without a name, a template's document arrives on official (Meta) numbers with no proper title — WhatsApp shows the generic "Document". On unofficial numbers the name was inferred from the URL. Works on Meta Cloud API, Evolution v2 and Evolution GO.
+  - **Why it matters:** without a name, a template's document arrives on official (Meta) numbers with no proper title — WhatsApp shows the generic "Document". On unofficial numbers the name was inferred from the URL. Works on Meta Cloud API and on the unofficial API (QR code connection).
   - **Rules:** 1–240 characters; `/` and `\` are replaced with `_`. If you also send `mediaType`, it must be `document`.
   - **A template with an `IMAGE`, `VIDEO` or `TEXT` header, or no header, answers `422` `MEDIA_FILENAME_REQUIRES_DOCUMENT_HEADER`**, with `details.templateName` and `details.headerType`, instead of dropping the name.
   - **Free-form `text` sends still refuse it** with `400` ("mediaFilename is only supported for direct media sends and templates with a document header").
@@ -432,7 +432,7 @@ What's new on the Pilot Status platform — API additions, changes and notable f
 
   - **Typing and the read receipt cannot be separated on Meta.** The Cloud API only shows "typing" as part of a read receipt, so turning one off turns off the other.
   - **New number setting [`markReadOnSend`](/api/numbers/settings#read-receipt-on-send)** (`PATCH /v1/numbers/{id}` and `POST /v1/numbers`, inside `settings`) sets the default for every send from that number. It defaults to `true`, so nothing changes until you turn it off; a single send still overrides it with `markRead`.
-  - **No effect on unofficial (Pilot Status web) numbers:** sending never marks anything read there. What marks messages read on arrival is the number's `readMessages` setting — keep it off if the conversation must stay unread.
+  - **No effect on unofficial API (QR code connection) numbers:** sending never marks anything read there. What marks messages read on arrival is the number's `readMessages` setting — keep it off if the conversation must stay unread.
   - **[`POST /v1/messages/typing`](/api/messages/typing) on a Meta number also marks the conversation read.** An agent that wants to keep it unread must not call it.
   - The dashboard's unread counter is not reset by a send, with or without `markRead`.
   - A `markRead` that is not a boolean is refused with `400`.
@@ -486,7 +486,7 @@ What's new on the Pilot Status platform — API additions, changes and notable f
 <Update label="2026-09-29" tags={["Messages", "Media", "Docs"]}>
   ## Docs correction: `audio` is an audio file on official numbers — use `voice` for a voice note
 
-  **The docs said `mediaType: "audio"` is always delivered as a voice note (PTT). That is true only on unofficial (Pilot Status web) numbers.** On official (Meta Cloud API) numbers, `audio` arrives as an audio file — a player, not a voice note. Nothing changed in the product today — this is the docs catching up.
+  **The docs said `mediaType: "audio"` is always delivered as a voice note (PTT). That is true only on unofficial API (QR code connection) numbers.** On official (Meta Cloud API) numbers, `audio` arrives as an audio file — a player, not a voice note. Nothing changed in the product today — this is the docs catching up.
 
   - **To send a voice note on any number, use `mediaType: "voice"`.** Use `audio` only when you want an audio file on an official number. `PLAYED` is reported only on official numbers and only for voice notes: an `audio` send there does not reach it, and on unofficial numbers a voice note that was listened to shows as `READ`.
   - **Audio is not always converted to Ogg/Opus.** The 2026-07-29 entry below said both types are normalised to OGG/Opus mono. On official numbers the audio is converted to AAC in MP4 (`audio/mp4`) before it goes to Meta; on unofficial numbers it is converted to Ogg/Opus.
@@ -549,7 +549,7 @@ What's new on the Pilot Status platform — API additions, changes and notable f
 <Update label="2026-09-24" tags={["Messages", "Media", "Docs"]}>
   ## Docs correction: base64 media works on unofficial numbers
 
-  **The docs said unofficial (Pilot Status web) numbers do not accept base64 `media` on `POST /v1/messages/send`. They do, since 2026-08-24.** Nothing changed in the product today — this is the docs catching up. On unofficial numbers, Pilot Status uploads the decoded file to its own storage and sends the provider a URL; if that upload fails, the message fails with [`MEDIA_REHOST_FAILED`](/api/messages/log-error-codes). The base64 caps are unchanged (50 MiB for `document`, 16 MiB for every other type). For stickers on unofficial numbers, use a public http(s) URL. [Media messages](/guides/media-messages#base64-vs-url-per-provider)
+  **The docs said unofficial (QR code connection) numbers do not accept base64 `media` on `POST /v1/messages/send`. They do, since 2026-08-24.** Nothing changed in the product today — this is the docs catching up. On unofficial numbers, Pilot Status uploads the decoded file to its own storage and sends the provider a URL; if that upload fails, the message fails with [`MEDIA_REHOST_FAILED`](/api/messages/log-error-codes). The base64 caps are unchanged (50 MiB for `document`, 16 MiB for every other type). For stickers on unofficial numbers, use a public http(s) URL. [Media messages](/guides/media-messages#base64-vs-url-per-provider)
 </Update>
 
 <Update label="2026-09-24" tags={["Messages", "Media", "API", "Shipped"]}>
@@ -1224,7 +1224,7 @@ What's new on the Pilot Status platform — API additions, changes and notable f
   }
   ```
 
-  `422`, before the message is queued, instead of a `202` followed by an opaque failure. **Unofficial (Pilot Status web) numbers are unaffected** — they deliver a video-as-document fine, and the restriction is Meta's alone.
+  `422`, before the message is queued, instead of a `202` followed by an opaque failure. **Unofficial (QR code connection) numbers are unaffected** — they deliver a video-as-document fine, and the restriction is Meta's alone.
 
   **The conversion is decided by the file, not by the URL.** The container is identified from the file's own bytes, so a `.mov` is converted even when the URL carries no extension at all (a `.bin` object key, a signed URL) or carries a misleading one. This matters because a mislabelled video is the worst case there is: Meta accepts the upload, returns a message id, and then never delivers — with no failure surfaced. See the [media guide](/guides/media-messages).
 
@@ -1233,7 +1233,7 @@ What's new on the Pilot Status platform — API additions, changes and notable f
 <Update label="2026-08-18" tags={["API", "Messages"]}>
   ## Send stickers: `mediaType: "sticker"`
 
-  **New.** The direct-media mode of [`POST /v1/messages/send`](/api/messages/send-media) accepts `mediaType: "sticker"`. It works on **Meta Cloud API** numbers and on **unofficial (Pilot Status web)** numbers alike — each one has its own sticker route underneath, and the API picks it for you.
+  **New.** The direct-media mode of [`POST /v1/messages/send`](/api/messages/send-media) accepts `mediaType: "sticker"`. It works on **Meta Cloud API** numbers and on **unofficial (QR code connection)** numbers alike — each one has its own sticker route underneath, and the API picks it for you.
 
   ```json
   {
@@ -1360,7 +1360,7 @@ What's new on the Pilot Status platform — API additions, changes and notable f
 
   Building a carousel in the template editor is now faithful end to end. The **live preview** renders the card strip again (it previously showed nothing), the editor enforces a carousel's **exclusivity** — a carousel can't carry a header, template buttons, a list button or an order card, so those controls hide or disable while a carousel is present — and **`{{variables}}` inside a card** (its body or a button) are now recognised and substituted in the preview instead of being left as raw tokens.
 
-  On the API side, the **`carousel` field is now in the OpenAPI spec** for [`POST /v1/messages/send`](/api/messages/send-interactive), so it shows up in the interactive playground and in generated clients. We also corrected the docs: a **URL button** in a session carousel is impossible only on **Meta** numbers — on unofficial (Pilot Status web) numbers a URL button sends ad-hoc.
+  On the API side, the **`carousel` field is now in the OpenAPI spec** for [`POST /v1/messages/send`](/api/messages/send-interactive), so it shows up in the interactive playground and in generated clients. We also corrected the docs: a **URL button** in a session carousel is impossible only on **Meta** numbers — on unofficial API (QR code connection) numbers a URL button sends ad-hoc.
 </Update>
 
 <Update label="2026-07-20" tags={["API", "Dashboard"]}>
@@ -1464,7 +1464,7 @@ What's new on the Pilot Status platform — API additions, changes and notable f
 
   **PIX payment button** (`PAYMENT_REQUEST`) now works on **every number type**: official numbers with WhatsApp Pay render the native payment card, and unofficial numbers deliver a **"Copiar código Pix" copy button** carrying the full BR Code (no length limit).
 
-  **Itemized order card**: templates can carry an order block (items, quantities, total and payment method). Unofficial EVO_V2 numbers deliver it as a real order card — accompanied by the template's text and buttons in a first message when present. Numeric fields (price, quantity, totals) accept a `{{variable}}` resolved at send time.
+  **Itemized order card**: templates can carry an order block (items, quantities, total and payment method). Unofficial numbers on the older QR code connection deliver it as a real order card — accompanied by the template's text and buttons in a first message when present. Numeric fields (price, quantity, totals) accept a `{{variable}}` resolved at send time.
 
   Also: the "send via API" modal now shows the template **name** as `templateId`, and `ORDER_DETAILS` template submission to Meta is attempted for payments-enabled accounts instead of being refused locally.
 </Update>
