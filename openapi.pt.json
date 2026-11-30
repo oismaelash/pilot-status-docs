@@ -2770,7 +2770,7 @@
     "/v1/numbers/{id}/connect": {
       "get": {
         "summary": "Reconectar número (QR / pairing)",
-        "description": "Gera um novo QR code + pairing code para reconectar um número PILOT_STATUS desconectado. Retorna 409 se já estiver OPEN. Não se aplica a números Meta. No plano Grátis, retorna 402 PLAN_NUMBER_LIMIT_REACHED quando a cota do plano já está cheia e este número nunca conectou.",
+        "description": "Gera um novo QR code e, quando disponível, um código de pareamento para reconectar um número PILOT_STATUS desconectado. O código de pareamento é pedido para o telefone salvo na criação do número (`number` em `POST /v1/numbers`); sem telefone salvo, ou quando o provedor não devolve o código, `pairingCode` vem `null` e só o QR code volta. Nenhum dos dois códigos traz validade nesta resposta: eles expiram do lado do WhatsApp, então chame este endpoint de novo para obter outro. Retorna 409 se já estiver OPEN. Não se aplica a números Meta. No plano Grátis, retorna 402 PLAN_NUMBER_LIMIT_REACHED quando a cota do plano já está cheia e este número nunca conectou.",
         "tags": [
           "Numbers"
         ],
@@ -2789,7 +2789,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Reconectar",
+            "description": "Reconectar. `qrcodeBase64` e `pairingCode` podem vir `null` cada um, nunca os dois. `pairingCode` vem `null` quando o número não tem telefone salvo ou o provedor não devolveu código de pareamento.",
             "content": {
               "application/json": {
                 "example": {
@@ -2800,7 +2800,7 @@
             }
           },
           "400": {
-            "description": "Payload ou parâmetros inválidos",
+            "description": "API key de conta (`ps_account_`) sem o header `x-workspace-id`",
             "content": {
               "application/json": {
                 "schema": {
@@ -2815,7 +2815,8 @@
                   }
                 },
                 "example": {
-                  "error": "Validation error"
+                  "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
+                  "code": "WORKSPACE_ID_REQUIRED"
                 }
               }
             }
@@ -2975,8 +2976,8 @@
               }
             }
           },
-          "502": {
-            "description": "O provedor não devolveu nem QR code nem código de pareamento — tente de novo",
+          "500": {
+            "description": "`WhatsApp provider not configured`: o provedor de WhatsApp não está configurado no servidor. Qualquer outra falha inesperada responde `Internal server error`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2991,8 +2992,48 @@
                   }
                 },
                 "example": {
-                  "error": "Failed to generate QR code",
-                  "code": "EMPTY_CONNECT_BUNDLE"
+                  "error": "WhatsApp provider not configured"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "O provedor falhou: não devolveu nem QR code nem código de pareamento (`EMPTY_CONNECT_BUNDLE`), respondeu com erro HTTP (`details`: `Upstream provider returned <status>`) ou informou que não está configurado para este número (`WhatsApp provider not configured`). Tente de novo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "EMPTY_CONNECT_BUNDLE": {
+                    "value": {
+                      "error": "Failed to generate QR code",
+                      "details": "WhatsApp provider returned no QR code and no pairing code",
+                      "code": "EMPTY_CONNECT_BUNDLE"
+                    }
+                  },
+                  "upstream_http_error": {
+                    "value": {
+                      "error": "Failed to generate QR code",
+                      "details": "Upstream provider returned 503"
+                    }
+                  },
+                  "provider_not_configured": {
+                    "value": {
+                      "error": "WhatsApp provider not configured"
+                    }
+                  }
                 }
               }
             }
@@ -44693,6 +44734,241 @@
                 "example": {
                   "error": "Unexpected error. | Erro inesperado.",
                   "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspace/webhooks/{id}/rotate-secret": {
+      "post": {
+        "summary": "Rotacionar o segredo de assinatura de um webhook do workspace",
+        "description": "⚠️ **Efeito real.** Gera um NOVO segredo de assinatura `plwh_` para o webhook do workspace e o devolve em claro, **uma única vez**: `{ \"id\", \"hasSecret\": true, \"secret\" }`, com `Cache-Control: no-store`. O segredo anterior deixa de valer **na hora** — não há janela de sobreposição, então atualize o seu receptor logo após a chamada; entregas já em andamento assinam com o valor que o disparo delas carregou. É a única forma de recuperar um segredo perdido ou vazado sem apagar o webhook e o histórico de entregas. Sem corpo na requisição.\n\nCredencial: uma chave de workspace (`ps_`), uma concessão OAuth/MCP do workspace inteiro, ou uma chave de conta (`ps_account_`) com `x-workspace-id`. Com chave de conta ou token OAuth/MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — senão, `403 PERMISSION_DENIED`. Uma chave com escopo de número (ou concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED`. Um webhook de outro workspace responde **404 `WEBHOOK_NOT_FOUND`**, igual a um que não existe.\n\nVia OAuth/MCP a rotação é registrada na trilha de auditoria ANTES de acontecer; se esse registro não puder ser gravado, a rotação é recusada com `500 OAUTH_SECRET_AUDIT_UNAVAILABLE` e o segredo antigo continua valendo.\n\n**Requer uma chave com escopo de workspace.**",
+        "tags": [
+          "Workspace"
+        ],
+        "operationId": "post_workspace_webhooks_id_rotate_secret",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "cmh1w8b2k0001wh8example3d",
+            "description": "O `id` do webhook (de `GET /v1/workspace/webhooks` ou da resposta da criação)."
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Só com chave de conta (`ps_account_`): o workspace em que agir, obtido em `GET /v1/workspaces`. Sem ele, uma chave de conta recebe `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Novo segredo, em claro, uma única vez",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "O id do webhook.",
+                      "example": "cmh1w8b2k0001wh8example3d"
+                    },
+                    "hasSecret": {
+                      "type": "boolean",
+                      "description": "Sempre `true`: as entregas são assinadas (`x-pilot-status-signature`).",
+                      "example": true
+                    },
+                    "secret": {
+                      "type": "string",
+                      "description": "O novo segredo de assinatura `plwh_`, em claro. **Devolvido só aqui e na criação** — guarde-o agora.",
+                      "example": "plwh_9f2c4e6a8b0d1f3a5c7e9b1d3f5a7c9e2b4d6f8a0c1e3b5d"
+                    }
+                  }
+                },
+                "example": {
+                  "id": "cmh1w8b2k0001wh8example3d",
+                  "hasSecret": true,
+                  "secret": "plwh_9f2c4e6a8b0d1f3a5c7e9b1d3f5a7c9e2b4d6f8a0c1e3b5d"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Chave de conta sem `x-workspace-id` (`WORKSPACE_ID_REQUIRED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "workspaceIdRequired": {
+                    "summary": "Chave de conta sem `x-workspace-id`",
+                    "value": {
+                      "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
+                      "code": "WORKSPACE_ID_REQUIRED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente ou inválida (`x-api-key`, `x-api-key-id` ou `Authorization: Bearer`). O corpo traz só `error`, sem `code`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "missing": {
+                    "summary": "Sem credencial",
+                    "value": {
+                      "error": "Missing x-api-key, x-api-key-id or Authorization Bearer token"
+                    }
+                  },
+                  "invalid": {
+                    "summary": "API key inválida",
+                    "value": {
+                      "error": "Invalid API key"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Chave com escopo de número (`NUMBER_SCOPE_NOT_ALLOWED`), token OAuth/MCP de um usuário que não é Proprietário nem Administrador (`PERMISSION_DENIED`) ou que não é mais membro ativo (`WORKSPACE_MEMBERSHIP_REQUIRED`), ou workspace arquivado (`WORKSPACE_ARCHIVED`). `TENANT_REQUIRED`: credencial sem workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "numberScope": {
+                    "summary": "Chave com escopo de número",
+                    "value": {
+                      "error": "This endpoint requires a tenant-scoped API key",
+                      "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                    }
+                  },
+                  "permissionDenied": {
+                    "summary": "Usuário OAuth/MCP que não é Proprietário nem Administrador",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (phone_lines:webhooks).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  },
+                  "notMember": {
+                    "summary": "Usuário OAuth/MCP que não é mais membro",
+                    "value": {
+                      "error": "The user behind this token is not an active member of this workspace.",
+                      "code": "WORKSPACE_MEMBERSHIP_REQUIRED"
+                    }
+                  },
+                  "archived": {
+                    "summary": "Workspace arquivado",
+                    "value": {
+                      "error": "This workspace has been archived and its API is closed. | Este workspace foi arquivado e sua API está encerrada.",
+                      "code": "WORKSPACE_ARCHIVED"
+                    }
+                  },
+                  "tenantRequired": {
+                    "summary": "Credencial sem workspace",
+                    "value": {
+                      "error": "This credential is not bound to a workspace.",
+                      "code": "TENANT_REQUIRED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nenhum webhook com esse id no seu workspace (`WEBHOOK_NOT_FOUND`) — um webhook de outro workspace responde o mesmo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Webhook not found. | Webhook não encontrado.",
+                  "code": "WEBHOOK_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Falha inesperada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "auditUnavailable": {
+                    "summary": "OAuth/MCP: o registro de auditoria não pôde ser gravado, nada foi rotacionado",
+                    "value": {
+                      "error": "Could not record this access in the audit trail, so it was not performed. Try again | Não foi possível registrar este acesso na auditoria, então ele não foi realizado. Tente novamente",
+                      "code": "OAUTH_SECRET_AUDIT_UNAVAILABLE"
+                    }
+                  },
+                  "internal": {
+                    "summary": "Erro inesperado",
+                    "value": {
+                      "error": "Internal server error"
+                    }
+                  }
                 }
               }
             }
