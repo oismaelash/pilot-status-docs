@@ -1,0 +1,151 @@
+---
+title: "GET /v1/numbers/{id}/contacts — Contacts of a QR number"
+sidebarTitle: "Contacts"
+description: "List and look up the WhatsApp address book of a QR (unofficial) number, and fetch a contact's profile picture."
+mode: "wide"
+---
+
+# Contacts
+
+Read the WhatsApp address book (agenda) of a **QR (unofficial) number**. Pilot Status stores nothing: every call is a live read of the connected phone's agenda.
+
+| Method | Path | What it returns |
+| --- | --- | --- |
+| `GET` | `/v1/numbers/{id}/contacts` | Paginated list of contacts, with `search` |
+| `GET` | `/v1/numbers/{id}/contacts/{phone}` | One contact |
+| `GET` | `/v1/numbers/{id}/contacts/{phone}/picture` | The contact's profile picture |
+
+`{phone}` is E.164 with an optional `+` (URL-encode `+` as `%2B`).
+
+## List contacts
+
+<ParamField query="search" type="string">
+  Filter by name or by phone digits.
+</ParamField>
+
+<ParamField query="page" default="1" type="integer">
+  Page number (≥ 1). `page × pageSize` may not exceed 10000 (`400 INVALID_PAGINATION`).
+</ParamField>
+
+<ParamField query="pageSize" default="30" type="integer">
+  Results per page (1–100).
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts?search=ana&page=1&pageSize=30" \
+  -H "x-api-key: ps_your_key_here"
+```
+
+```json Response (200)
+{
+  "contacts": [
+    {
+      "phone": "+5511999990000",
+      "lid": "123456789012345@lid",
+      "jid": "5511999990000@s.whatsapp.net",
+      "name": "Ana Souza",
+      "firstName": "Ana",
+      "fullName": "Ana Souza",
+      "pushName": "Ana",
+      "businessName": null,
+      "found": true
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "pageSize": 30,
+  "totalPages": 1
+}
+```
+
+</CodeGroup>
+
+### Contact fields
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `phone` | string \| null | E.164 phone, or `null` when WhatsApp only exposes the LID. |
+| `lid` | string \| null | WhatsApp LID, or `null`. |
+| `jid` | string | WhatsApp JID. |
+| `name` | string \| null | Display name: the name saved in the agenda, falling back to the WhatsApp profile name. |
+| `firstName`, `fullName` | string \| null | Name as saved in the phone's agenda. |
+| `pushName` | string \| null | Name the contact set on their own WhatsApp profile. |
+| `businessName` | string \| null | Business name, for WhatsApp Business contacts. |
+| `found` | boolean | Whether the contact is on WhatsApp. |
+
+## Get one contact
+
+Same fields as a list item. `404 CONTACT_NOT_FOUND` when the phone is not in the agenda.
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts/%2B5511999990000" \
+  -H "x-api-key: ps_your_key_here"
+```
+
+## Profile picture
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts/%2B5511999990000/picture" \
+  -H "x-api-key: ps_your_key_here"
+```
+
+```json
+{
+  "url": "https://pps.whatsapp.net/v/t61.24694-24/123_n.jpg?oh=abc&oe=6750A1B2",
+  "id": "1732960000",
+  "type": "image"
+}
+```
+
+The `url` is **temporary**: WhatsApp expires it. The API caches it for a few minutes, so download the image if you need to keep it. `404` when the contact has no picture or hides it from this number.
+
+## Which numbers
+
+| Number | Contacts |
+| --- | --- |
+| QR (unofficial) number | Yes |
+| Official (Cloud API) number | `422 FEATURE_NOT_SUPPORTED` |
+
+## Permission
+
+Requires `chat:read` (roles `AGENT`, `ADMIN`, `OWNER`). A number key only reads its own number.
+
+## SDKs, MCP and n8n
+
+<CodeGroup>
+
+```ts Node
+const page = await client.contacts.list(numberId, { search: "ana" });
+const contact = await client.contacts.get(numberId, "+5511999990000");
+const picture = await client.contacts.picture(numberId, "+5511999990000");
+```
+
+```python Python
+page = client.contacts.list(number_id, search="ana")
+contact = client.contacts.get(number_id, "+5511999990000")
+picture = client.contacts.picture(number_id, "+5511999990000")
+```
+
+</CodeGroup>
+
+- **MCP tools:** `contacts_list`, `contacts_get`, `contacts_picture`.
+- **n8n:** resource **Contact** → **List**, **Get**, **Get Picture**.
+
+## Errors
+
+Every error is `{ "error": "<English> | <Português>", "code": "..." }`.
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `INVALID_PHONE` | `{phone}` is not an E.164 number. |
+| 400 | `INVALID_PAGINATION` | `page` / `pageSize` out of range. |
+| 401 | — | Missing or invalid API key. |
+| 403 | `PERMISSION_DENIED` | Your role lacks `chat:read`. |
+| 404 | `NUMBER_NOT_FOUND` | No such number for this credential. |
+| 404 | `CONTACT_NOT_FOUND` | The phone is not in the agenda. |
+| 404 | `PROFILE_PICTURE_NOT_FOUND` | The contact has no picture or hides it. |
+| 409 | `WHATSAPP_INSTANCE_NOT_CONNECTED` | The number is not connected. |
+| 422 | `FEATURE_NOT_SUPPORTED` | Official (Cloud API) number. |
+| 502 | `PROVIDER_REJECTED` / `WHATSAPP_UPSTREAM_ERROR` | WhatsApp refused or failed the request. |

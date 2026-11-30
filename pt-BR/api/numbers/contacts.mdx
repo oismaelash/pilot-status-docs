@@ -1,0 +1,152 @@
+---
+noindex: true
+title: "GET /v1/numbers/{id}/contacts — Contatos de um número QR"
+sidebarTitle: "Contatos"
+description: "Liste e consulte a agenda do WhatsApp de um número QR (não oficial) e busque a foto de perfil de um contato."
+mode: "wide"
+---
+
+# Contatos
+
+Leia a agenda do WhatsApp de um **número QR (não oficial)**. A Pilot Status não guarda nada: cada chamada é uma leitura ao vivo da agenda do celular conectado.
+
+| Método | Caminho | O que retorna |
+| --- | --- | --- |
+| `GET` | `/v1/numbers/{id}/contacts` | Lista paginada de contatos, com `search` |
+| `GET` | `/v1/numbers/{id}/contacts/{phone}` | Um contato |
+| `GET` | `/v1/numbers/{id}/contacts/{phone}/picture` | A foto de perfil do contato |
+
+`{phone}` é E.164 com `+` opcional (codifique `+` como `%2B` na URL).
+
+## Listar contatos
+
+<ParamField query="search" type="string">
+  Filtra por nome ou pelos dígitos do telefone.
+</ParamField>
+
+<ParamField query="page" default="1" type="integer">
+  Número da página (≥ 1). `page × pageSize` não pode passar de 10000 (`400 INVALID_PAGINATION`).
+</ParamField>
+
+<ParamField query="pageSize" default="30" type="integer">
+  Resultados por página (1–100).
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts?search=ana&page=1&pageSize=30" \
+  -H "x-api-key: ps_sua_chave_aqui"
+```
+
+```json Resposta (200)
+{
+  "contacts": [
+    {
+      "phone": "+5511999990000",
+      "lid": "123456789012345@lid",
+      "jid": "5511999990000@s.whatsapp.net",
+      "name": "Ana Souza",
+      "firstName": "Ana",
+      "fullName": "Ana Souza",
+      "pushName": "Ana",
+      "businessName": null,
+      "found": true
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "pageSize": 30,
+  "totalPages": 1
+}
+```
+
+</CodeGroup>
+
+### Campos do contato
+
+| Campo | Tipo | Significado |
+| --- | --- | --- |
+| `phone` | string \| null | Telefone E.164, ou `null` quando o WhatsApp só expõe o LID. |
+| `lid` | string \| null | LID do WhatsApp, ou `null`. |
+| `jid` | string | JID do WhatsApp. |
+| `name` | string \| null | Nome de exibição: o nome salvo na agenda, ou o nome do perfil do WhatsApp. |
+| `firstName`, `fullName` | string \| null | Nome como está salvo na agenda do celular. |
+| `pushName` | string \| null | Nome que o contato definiu no próprio perfil do WhatsApp. |
+| `businessName` | string \| null | Nome da empresa, para contatos do WhatsApp Business. |
+| `found` | boolean | Se o contato está no WhatsApp. |
+
+## Consultar um contato
+
+Mesmos campos de um item da lista. `404 CONTACT_NOT_FOUND` quando o telefone não está na agenda.
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts/%2B5511999990000" \
+  -H "x-api-key: ps_sua_chave_aqui"
+```
+
+## Foto de perfil
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts/%2B5511999990000/picture" \
+  -H "x-api-key: ps_sua_chave_aqui"
+```
+
+```json
+{
+  "url": "https://pps.whatsapp.net/v/t61.24694-24/123_n.jpg?oh=abc&oe=6750A1B2",
+  "id": "1732960000",
+  "type": "image"
+}
+```
+
+A `url` é **temporária**: o WhatsApp a expira. A API a guarda em cache por alguns minutos; baixe a imagem se precisar mantê-la. `404` quando o contato não tem foto ou a oculta deste número.
+
+## Quais números
+
+| Número | Contatos |
+| --- | --- |
+| Número QR (não oficial) | Sim |
+| Número oficial (Cloud API) | `422 FEATURE_NOT_SUPPORTED` |
+
+## Permissão
+
+Exige `chat:read` (papéis `AGENT`, `ADMIN`, `OWNER`). Uma chave de número só lê o próprio número.
+
+## SDKs, MCP e n8n
+
+<CodeGroup>
+
+```ts Node
+const page = await client.contacts.list(numberId, { search: "ana" });
+const contact = await client.contacts.get(numberId, "+5511999990000");
+const picture = await client.contacts.picture(numberId, "+5511999990000");
+```
+
+```python Python
+page = client.contacts.list(number_id, search="ana")
+contact = client.contacts.get(number_id, "+5511999990000")
+picture = client.contacts.picture(number_id, "+5511999990000")
+```
+
+</CodeGroup>
+
+- **Ferramentas MCP:** `contacts_list`, `contacts_get`, `contacts_picture`.
+- **n8n:** recurso **Contact** → **List**, **Get**, **Get Picture**.
+
+## Erros
+
+Todo erro é `{ "error": "<English> | <Português>", "code": "..." }`.
+
+| Status | Código | Significado |
+| --- | --- | --- |
+| 400 | `INVALID_PHONE` | `{phone}` não é um número E.164. |
+| 400 | `INVALID_PAGINATION` | `page` / `pageSize` fora do intervalo. |
+| 401 | — | Chave de API ausente ou inválida. |
+| 403 | `PERMISSION_DENIED` | Seu papel não tem `chat:read`. |
+| 404 | `NUMBER_NOT_FOUND` | Número inexistente para esta credencial. |
+| 404 | `CONTACT_NOT_FOUND` | O telefone não está na agenda. |
+| 404 | `PROFILE_PICTURE_NOT_FOUND` | O contato não tem foto ou a oculta. |
+| 409 | `WHATSAPP_INSTANCE_NOT_CONNECTED` | O número não está conectado. |
+| 422 | `FEATURE_NOT_SUPPORTED` | Número oficial (Cloud API). |
+| 502 | `PROVIDER_REJECTED` / `WHATSAPP_UPSTREAM_ERROR` | O WhatsApp recusou ou falhou a requisição. |
