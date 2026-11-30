@@ -36,7 +36,7 @@ Every `message.*` / `number.*` event arrives as:
 }
 ```
 
-All `data` fields are **camelCase**. Phone numbers are always **E.164 with `+`** (no device suffix, no `@s.whatsapp.net`/`@lid`). Timestamps are **ISO 8601** in a single `createdAt` field. Normalized `call.*` events are flat (no `data` wrapper).
+All `data` fields are **camelCase**. Phone numbers are **E.164 with `+`** (no device suffix, no `@s.whatsapp.net`), except when WhatsApp hides a contact's phone behind a privacy ID (LID) that Pilot Status has not linked to a phone yet: then `from` is the full `<id>@lid` and, if WhatsApp sent no name, `fromName` is `"Unknown"`. Under the API key's PII retention window, `from`/`to` arrive as `""`. See [the contact's phone behind a LID](/api/webhooks/events#the-contacts-phone-behind-a-lid). Timestamps are **ISO 8601** in a single `createdAt` field. Normalized `call.*` events are flat (no `data` wrapper).
 
 <Warning>
   **Breaking change — `data.numberId` is always the number ID.** On every `number.*` event, `data.numberId` is now the WhatsApp **number** ID. `number.created`, `number.connected` and `number.removed` previously carried the internal **instance** ID, while the health events already carried the number ID. **If your consumer matched lifecycle events by instance ID, it will stop matching — key it on the number ID instead.** It is the same `id` `GET /v1/numbers` returns.
@@ -60,7 +60,7 @@ On `message.reply`, `quotedMessageId` equals the `messageId` of your original `m
 
 ## Delivery notes
 
-- `number.disconnected` is emitted from the number-health transition, which owns the anti-flap window and the one-alert-per-transition dedup — one event per confirmed drop, not one per socket blip. It fires for **native web (unofficial)** numbers, which previously produced no subscribable event at all when they fell off. **Meta Cloud API** numbers never emit it: they signal trouble through the number-health events instead.
+- `number.disconnected` is emitted from the number-health transition, which owns the anti-flap window and the one-alert-per-transition dedup — one event per confirmed drop, not one per socket blip. It fires for **native web (unofficial)** numbers, which previously produced no subscribable event at all when they fell off. **Meta Cloud API** numbers emit it only when Pilot Status loses access to them on Meta (app removed from the WABA, or WABA offboarded), immediately when Meta notifies us; otherwise they signal trouble through the number-health events.
 - With data retention off ([PII modes](/trust/data-retention)), conditional fields such as `content` may be empty; IDs and timestamps always exist.
 - Events the number's provider cannot emit are silently dropped from a subscription.
 
