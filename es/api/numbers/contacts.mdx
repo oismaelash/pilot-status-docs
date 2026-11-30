@@ -16,12 +16,12 @@ Lee la agenda de WhatsApp de un **número QR (no oficial)**. Pilot Status no gua
 | `GET` | `/v1/numbers/{id}/contacts/{phone}` | Un contacto |
 | `GET` | `/v1/numbers/{id}/contacts/{phone}/picture` | La foto de perfil del contacto |
 
-`{phone}` es E.164 con `+` opcional (codifica `+` como `%2B` en la URL).
+`{phone}` es E.164 con `+` opcional (codifica `+` como `%2B` en la URL), o un JID de contacto terminado en `@s.whatsapp.net` o `@lid`. Un JID de grupo se rechaza con `400 INVALID_PHONE`.
 
 ## Listar contactos
 
 <ParamField query="search" type="string">
-  Filtra por nombre o por los dígitos del teléfono.
+  Hasta 100 caracteres. Coincide con cualquier campo de nombre (sin distinguir mayúsculas ni acentos) o con los dígitos del teléfono.
 </ParamField>
 
 <ParamField query="page" default="1" type="integer">
@@ -63,6 +63,8 @@ curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts?search=ana&page=1&pa
 
 </CodeGroup>
 
+Los contactos se ordenan por nombre visible (contactos con nombre primero), luego por teléfono, luego por JID.
+
 ### Campos del contacto
 
 | Campo | Tipo | Significado |
@@ -78,11 +80,32 @@ curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts?search=ana&page=1&pa
 
 ## Obtener un contacto
 
-Mismos campos que un elemento de la lista. `404 CONTACT_NOT_FOUND` cuando el teléfono no está en la agenda.
+La respuesta es `{ contact, inAddressBook }`; `contact` tiene los mismos campos que un elemento de la lista.
+
+- **En la agenda:** `inAddressBook: true`.
+- **Fuera de la agenda, pero en WhatsApp:** `inAddressBook: false`, `found: true`, y `name` / `businessName` son el nombre comercial verificado, o `null`.
+- **Ninguno de los dos:** `404 CONTACT_NOT_FOUND`.
 
 ```bash
 curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts/%2B5511999990000" \
   -H "x-api-key: ps_tu_clave_aqui"
+```
+
+```json
+{
+  "contact": {
+    "phone": "+5511999990000",
+    "lid": "123456789012345@lid",
+    "jid": "5511999990000@s.whatsapp.net",
+    "name": "Ana Souza",
+    "firstName": "Ana",
+    "fullName": "Ana Souza",
+    "pushName": "Ana",
+    "businessName": null,
+    "found": true
+  },
+  "inAddressBook": true
+}
 ```
 
 ## Foto de perfil
@@ -94,13 +117,15 @@ curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts/%2B5511999990000/pic
 
 ```json
 {
+  "phone": "+5511999990000",
+  "jid": "5511999990000@s.whatsapp.net",
   "url": "https://pps.whatsapp.net/v/t61.24694-24/123_n.jpg?oh=abc&oe=6750A1B2",
-  "id": "1732960000",
-  "type": "image"
+  "pictureId": "77",
+  "cachedForSeconds": 300
 }
 ```
 
-La `url` es **temporal**: WhatsApp la hace expirar. La API la guarda en caché unos minutos; descarga la imagen si necesitas conservarla. `404` cuando el contacto no tiene foto o la oculta a este número.
+La `url` es **temporal**: WhatsApp la hace expirar. La API la guarda en caché unos minutos; `cachedForSeconds` indica cuánto (`0` = sin caché). Descarga la imagen si necesitas conservarla. Cuando no hay foto que devolver: `404 PICTURE_NOT_FOUND` con `reason: "none"` (sin foto) o `reason: "hidden"` (el contacto la oculta).
 
 ## Qué números
 
@@ -118,9 +143,9 @@ Requiere `chat:read` (roles `AGENT`, `ADMIN`, `OWNER`). Una clave de número sol
 <CodeGroup>
 
 ```ts Node
-const page = await client.contacts.list(numberId, { search: "ana" });
-const contact = await client.contacts.get(numberId, "+5511999990000");
-const picture = await client.contacts.picture(numberId, "+5511999990000");
+const page = await client.numbers.contacts.list(numberId, { search: "ana" });
+const contact = await client.numbers.contacts.get(numberId, "+5511999990000");
+const picture = await client.numbers.contacts.picture(numberId, "+5511999990000");
 ```
 
 ```python Python
@@ -132,7 +157,7 @@ picture = client.contacts.picture(number_id, "+5511999990000")
 </CodeGroup>
 
 - **Herramientas MCP:** `contacts_list`, `contacts_get`, `contacts_picture`.
-- **n8n:** recurso **Contact** → **List**, **Get**, **Get Picture**.
+- **n8n:** recurso **Number** → **List Contacts**, **Get Contact**, **Get Contact Picture**.
 
 ## Errores
 
@@ -140,13 +165,14 @@ Todo error es `{ "error": "<English> | <Português>", "code": "..." }`.
 
 | Status | Código | Significado |
 | --- | --- | --- |
-| 400 | `INVALID_PHONE` | `{phone}` no es un número E.164. |
-| 400 | `INVALID_PAGINATION` | `page` / `pageSize` fuera de rango. |
+| 400 | `INVALID_PHONE` | `{phone}` no es E.164 ni JID de contacto, o es JID de grupo. |
+| 400 | `INVALID_PAGINATION` | Paginación demasiado profunda (`page × pageSize` por encima de 10000). |
 | 401 | — | Clave de API ausente o inválida. |
 | 403 | `PERMISSION_DENIED` | Tu rol no tiene `chat:read`. |
 | 404 | `NUMBER_NOT_FOUND` | Número inexistente para esta credencial. |
-| 404 | `CONTACT_NOT_FOUND` | El teléfono no está en la agenda. |
-| 404 | `PROFILE_PICTURE_NOT_FOUND` | El contacto no tiene foto o la oculta. |
+| 404 | `CONTACT_NOT_FOUND` | El teléfono no está en la agenda ni en WhatsApp. |
+| 404 | `PICTURE_NOT_FOUND` | Sin foto (`reason: "none"`) u oculta (`reason: "hidden"`). |
 | 409 | `WHATSAPP_INSTANCE_NOT_CONNECTED` | El número no está conectado. |
-| 422 | `FEATURE_NOT_SUPPORTED` | Número oficial (Cloud API). |
-| 502 | `PROVIDER_REJECTED` / `WHATSAPP_UPSTREAM_ERROR` | WhatsApp rechazó o falló la solicitud. |
+| 422 | `FEATURE_NOT_SUPPORTED` | Leer la agenda no está soportado para el tipo de conexión del número (números oficiales Cloud API). |
+| 500 | `INTERNAL_ERROR` | Error inesperado de nuestro lado. |
+| 502 | `WHATSAPP_UPSTREAM_ERROR` | WhatsApp falló la solicitud; `details.status` trae su status. |

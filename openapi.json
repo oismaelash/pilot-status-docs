@@ -45848,7 +45848,7 @@
     "/v1/numbers/{id}/contacts": {
       "get": {
         "summary": "List the number's contacts",
-        "description": "Paginated list of the WhatsApp address book of a QR (unofficial) number, read live from the connected phone. Nothing is stored by Pilot Status. `search` filters by name or phone digits. Official (Cloud API) numbers answer `422 FEATURE_NOT_SUPPORTED`. Requires the `chat:read` permission.",
+        "description": "Paginated list of the WhatsApp address book of a QR (unofficial) number, read live from the connected phone. Nothing is stored by Pilot Status. `search` matches any name field (ignoring case and accents) or the phone digits. Sorted by display name (named contacts first), then phone, then JID. Official (Cloud API) numbers answer `422 FEATURE_NOT_SUPPORTED`. Requires the `chat:read` permission.",
         "tags": [
           "Numbers"
         ],
@@ -45868,7 +45868,7 @@
             "name": "search",
             "in": "query",
             "required": false,
-            "description": "Filter by name or by phone digits.",
+            "description": "Up to 100 characters. Matches any name field (ignoring case and accents) or the phone digits.",
             "schema": {
               "type": "string"
             },
@@ -46006,7 +46006,7 @@
             }
           },
           "400": {
-            "description": "Invalid path or query parameter (`INVALID_PHONE` / `INVALID_PAGINATION`)",
+            "description": "Invalid query parameter (`INVALID_PAGINATION`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46115,7 +46115,7 @@
             }
           },
           "422": {
-            "description": "Official (Cloud API) number: not supported (`FEATURE_NOT_SUPPORTED`)",
+            "description": "Not supported for this number's connection type, e.g. an official (Cloud API) number (`FEATURE_NOT_SUPPORTED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46130,14 +46130,14 @@
                   }
                 },
                 "example": {
-                  "error": "This feature is only available on QR (unofficial) numbers | Este recurso só está disponível em números QR (não oficiais)",
+                  "error": "Reading the address book is not supported for this number's connection type | Ler a agenda de contatos não é suportado para o tipo de conexão deste número",
                   "code": "FEATURE_NOT_SUPPORTED"
                 }
               }
             }
           },
-          "502": {
-            "description": "WhatsApp refused or failed the request (`PROVIDER_REJECTED` / `WHATSAPP_UPSTREAM_ERROR`)",
+          "500": {
+            "description": "Internal error (`INTERNAL_ERROR`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46152,8 +46152,33 @@
                   }
                 },
                 "example": {
-                  "error": "WhatsApp refused the request | O WhatsApp recusou a requisição",
-                  "code": "PROVIDER_REJECTED"
+                  "error": "Internal error | Erro interno",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "WhatsApp failed the request (`WHATSAPP_UPSTREAM_ERROR`; `details.status` carries its status)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp failed the request | O WhatsApp falhou a requisição",
+                  "code": "WHATSAPP_UPSTREAM_ERROR",
+                  "details": {
+                    "status": 503
+                  }
                 }
               }
             }
@@ -46164,7 +46189,7 @@
     "/v1/numbers/{id}/contacts/{phone}": {
       "get": {
         "summary": "Get a contact",
-        "description": "One contact of the address book of a QR (unofficial) number, read live from the connected phone. `404 CONTACT_NOT_FOUND` when the phone is not in the address book. Official (Cloud API) numbers answer `422 FEATURE_NOT_SUPPORTED`. Requires the `chat:read` permission.",
+        "description": "One contact of a QR (unofficial) number, read live from the connected phone, as `{ contact, inAddressBook }`. A phone that is not in the address book but is on WhatsApp returns `inAddressBook: false`, with `name` / `businessName` set to the verified business name or `null`. `404 CONTACT_NOT_FOUND` when the phone is neither in the address book nor on WhatsApp. Official (Cloud API) numbers answer `422 FEATURE_NOT_SUPPORTED`. Requires the `chat:read` permission.",
         "tags": [
           "Numbers"
         ],
@@ -46184,7 +46209,7 @@
             "name": "phone",
             "in": "path",
             "required": true,
-            "description": "Contact phone in E.164, `+` optional (URL-encode `+` as `%2B`).",
+            "description": "Contact phone in E.164 (`+` optional; URL-encode `+` as `%2B`), or a JID ending in `@s.whatsapp.net` or `@lid`. Group JIDs are refused (`400 INVALID_PHONE`).",
             "schema": {
               "type": "string"
             },
@@ -46199,77 +46224,90 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "phone": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "description": "E.164 phone, or `null` when WhatsApp only exposes the LID."
+                    "contact": {
+                      "type": "object",
+                      "properties": {
+                        "phone": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "E.164 phone, or `null` when WhatsApp only exposes the LID."
+                        },
+                        "lid": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "WhatsApp LID, or `null`."
+                        },
+                        "jid": {
+                          "type": "string",
+                          "description": "WhatsApp JID."
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Display name: the name saved in the agenda, falling back to the WhatsApp profile name."
+                        },
+                        "firstName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "fullName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "pushName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "businessName": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "found": {
+                          "type": "boolean",
+                          "description": "Whether the contact is on WhatsApp."
+                        }
+                      },
+                      "description": "The contact, same fields as a list item."
                     },
-                    "lid": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "description": "WhatsApp LID, or `null`."
-                    },
-                    "jid": {
-                      "type": "string",
-                      "description": "WhatsApp JID."
-                    },
-                    "name": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "description": "Display name: the name saved in the agenda, falling back to the WhatsApp profile name."
-                    },
-                    "firstName": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "fullName": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "pushName": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "businessName": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "found": {
+                    "inAddressBook": {
                       "type": "boolean",
-                      "description": "Whether the contact is on WhatsApp."
+                      "description": "`true` when the phone is in the number's address book; `false` when it is only on WhatsApp."
                     }
                   }
                 },
                 "example": {
-                  "phone": "+5511999990000",
-                  "lid": "123456789012345@lid",
-                  "jid": "5511999990000@s.whatsapp.net",
-                  "name": "Ana Souza",
-                  "firstName": "Ana",
-                  "fullName": "Ana Souza",
-                  "pushName": "Ana",
-                  "businessName": null,
-                  "found": true
+                  "contact": {
+                    "phone": "+5511999990000",
+                    "lid": "123456789012345@lid",
+                    "jid": "5511999990000@s.whatsapp.net",
+                    "name": "Ana Souza",
+                    "firstName": "Ana",
+                    "fullName": "Ana Souza",
+                    "pushName": "Ana",
+                    "businessName": null,
+                    "found": true
+                  },
+                  "inAddressBook": true
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid path or query parameter (`INVALID_PHONE` / `INVALID_PAGINATION`)",
+            "description": "Invalid `{phone}`: not E.164 nor a contact JID, or a group JID (`INVALID_PHONE`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46334,7 +46372,7 @@
             }
           },
           "404": {
-            "description": "Number not found (`NUMBER_NOT_FOUND`) or contact not in the address book (`CONTACT_NOT_FOUND`)",
+            "description": "Number not found (`NUMBER_NOT_FOUND`), or the phone is neither in the address book nor on WhatsApp (`CONTACT_NOT_FOUND`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46349,7 +46387,7 @@
                   }
                 },
                 "example": {
-                  "error": "Contact not found in the number's address book | Contato não encontrado na agenda do número",
+                  "error": "Contact not found in the address book nor on WhatsApp | Contato não encontrado na agenda nem no WhatsApp",
                   "code": "CONTACT_NOT_FOUND"
                 }
               }
@@ -46378,7 +46416,7 @@
             }
           },
           "422": {
-            "description": "Official (Cloud API) number: not supported (`FEATURE_NOT_SUPPORTED`)",
+            "description": "Not supported for this number's connection type, e.g. an official (Cloud API) number (`FEATURE_NOT_SUPPORTED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46393,14 +46431,14 @@
                   }
                 },
                 "example": {
-                  "error": "This feature is only available on QR (unofficial) numbers | Este recurso só está disponível em números QR (não oficiais)",
+                  "error": "Reading the address book is not supported for this number's connection type | Ler a agenda de contatos não é suportado para o tipo de conexão deste número",
                   "code": "FEATURE_NOT_SUPPORTED"
                 }
               }
             }
           },
-          "502": {
-            "description": "WhatsApp refused or failed the request (`PROVIDER_REJECTED` / `WHATSAPP_UPSTREAM_ERROR`)",
+          "500": {
+            "description": "Internal error (`INTERNAL_ERROR`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46415,8 +46453,33 @@
                   }
                 },
                 "example": {
-                  "error": "WhatsApp refused the request | O WhatsApp recusou a requisição",
-                  "code": "PROVIDER_REJECTED"
+                  "error": "Internal error | Erro interno",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "WhatsApp failed the request (`WHATSAPP_UPSTREAM_ERROR`; `details.status` carries its status)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp failed the request | O WhatsApp falhou a requisição",
+                  "code": "WHATSAPP_UPSTREAM_ERROR",
+                  "details": {
+                    "status": 503
+                  }
                 }
               }
             }
@@ -46427,7 +46490,7 @@
     "/v1/numbers/{id}/contacts/{phone}/picture": {
       "get": {
         "summary": "Get a contact's profile picture",
-        "description": "Profile picture of a contact of a QR (unofficial) number. The `url` is temporary (WhatsApp expires it) and the API caches it for a few minutes. `404` when the contact has no picture or hides it. Official (Cloud API) numbers answer `422 FEATURE_NOT_SUPPORTED`. Requires the `chat:read` permission.",
+        "description": "Profile picture of a contact of a QR (unofficial) number. The `url` is temporary (WhatsApp expires it); the API caches it for a few minutes and `cachedForSeconds` says for how long (`0` = not cached). `404 PICTURE_NOT_FOUND` with `reason: \"none\"` (no picture) or `\"hidden\"` (hidden by the contact). Official (Cloud API) numbers answer `422 FEATURE_NOT_SUPPORTED`. Requires the `chat:read` permission.",
         "tags": [
           "Numbers"
         ],
@@ -46447,7 +46510,7 @@
             "name": "phone",
             "in": "path",
             "required": true,
-            "description": "Contact phone in E.164, `+` optional (URL-encode `+` as `%2B`).",
+            "description": "Contact phone in E.164 (`+` optional; URL-encode `+` as `%2B`), or a JID ending in `@s.whatsapp.net` or `@lid`. Group JIDs are refused (`400 INVALID_PHONE`).",
             "schema": {
               "type": "string"
             },
@@ -46462,36 +46525,46 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "phone": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "E.164 phone, or `null` when WhatsApp only exposes the LID."
+                    },
+                    "jid": {
+                      "type": "string",
+                      "description": "WhatsApp JID."
+                    },
                     "url": {
                       "type": "string",
                       "description": "Temporary picture URL (WhatsApp expires it)."
                     },
-                    "id": {
+                    "pictureId": {
                       "type": [
                         "string",
                         "null"
                       ],
-                      "description": "WhatsApp picture id."
+                      "description": "WhatsApp picture id, or `null`."
                     },
-                    "type": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "description": "`image` (full size) or `preview`."
+                    "cachedForSeconds": {
+                      "type": "integer",
+                      "description": "Seconds the URL stays cached by the API (`0` = not cached)."
                     }
                   }
                 },
                 "example": {
+                  "phone": "+5511999990000",
+                  "jid": "5511999990000@s.whatsapp.net",
                   "url": "https://pps.whatsapp.net/v/t61.24694-24/123_n.jpg?oh=abc&oe=6750A1B2",
-                  "id": "1732960000",
-                  "type": "image"
+                  "pictureId": "77",
+                  "cachedForSeconds": 300
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid path or query parameter (`INVALID_PHONE` / `INVALID_PAGINATION`)",
+            "description": "Invalid `{phone}`: not E.164 nor a contact JID, or a group JID (`INVALID_PHONE`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46556,7 +46629,7 @@
             }
           },
           "404": {
-            "description": "Number not found (`NUMBER_NOT_FOUND`), or the contact has no profile picture or hides it (`PROFILE_PICTURE_NOT_FOUND`)",
+            "description": "Number not found (`NUMBER_NOT_FOUND`), or no profile picture to return (`PICTURE_NOT_FOUND`, `reason`: `none` or `hidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46571,8 +46644,9 @@
                   }
                 },
                 "example": {
-                  "error": "The contact has no profile picture or hides it | O contato não tem foto de perfil ou a oculta",
-                  "code": "PROFILE_PICTURE_NOT_FOUND"
+                  "error": "The contact has no profile picture | O contato não tem foto de perfil",
+                  "code": "PICTURE_NOT_FOUND",
+                  "reason": "none"
                 }
               }
             }
@@ -46600,7 +46674,7 @@
             }
           },
           "422": {
-            "description": "Official (Cloud API) number: not supported (`FEATURE_NOT_SUPPORTED`)",
+            "description": "Not supported for this number's connection type, e.g. an official (Cloud API) number (`FEATURE_NOT_SUPPORTED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46615,14 +46689,14 @@
                   }
                 },
                 "example": {
-                  "error": "This feature is only available on QR (unofficial) numbers | Este recurso só está disponível em números QR (não oficiais)",
+                  "error": "Reading the address book is not supported for this number's connection type | Ler a agenda de contatos não é suportado para o tipo de conexão deste número",
                   "code": "FEATURE_NOT_SUPPORTED"
                 }
               }
             }
           },
-          "502": {
-            "description": "WhatsApp refused or failed the request (`PROVIDER_REJECTED` / `WHATSAPP_UPSTREAM_ERROR`)",
+          "500": {
+            "description": "Internal error (`INTERNAL_ERROR`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46637,8 +46711,33 @@
                   }
                 },
                 "example": {
-                  "error": "WhatsApp refused the request | O WhatsApp recusou a requisição",
-                  "code": "PROVIDER_REJECTED"
+                  "error": "Internal error | Erro interno",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "WhatsApp failed the request (`WHATSAPP_UPSTREAM_ERROR`; `details.status` carries its status)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp failed the request | O WhatsApp falhou a requisição",
+                  "code": "WHATSAPP_UPSTREAM_ERROR",
+                  "details": {
+                    "status": 503
+                  }
                 }
               }
             }
