@@ -1447,7 +1447,7 @@
       },
       "patch": {
         "summary": "Atualizar número (privacidade + settings)",
-        "description": "Atualização PARCIAL do número: só o que vier no corpo muda. **Não existe** `POST /v1/numbers/{id}/settings` — configuração de número é este PATCH, e o `syncFullHistory` da Evolution API não tem equivalente aqui (use `settings.historyImportEnabled`).\n\n`piiMode` controla a retenção das conversas e é obrigatório acompanhar `piiRetentionDays` (1–3650) quando for `STORE_X_DAYS`.\n\nO bloco `settings` tem dois grupos. `historyImportEnabled`, `webhookHistoricalMessages`, `ignoreNewsletters` e `markReadOnSend` são configurações da plataforma — `ignoreNewsletters` descarta publicação de Canal (`@newsletter`) na entrada, antes da conversa, da mensagem guardada e do webhook; `markReadOnSend` (padrão `true`) é o padrão do `markRead` do `POST /v1/messages/send`; é aceito em qualquer provider, mas só tem efeito em número oficial (Meta), e a resposta avisa isso em `settings.appliesTo.sending` (`\"meta\"` ou `\"none\"`). Os outros seis são os `advancedSettings` do Evolution GO e só se aplicam a número não-oficial (conectado por QR) — em número Meta eles são aceitos e guardados, mas nunca aplicados, e a resposta avisa isso em `settings.appliesTo.advanced: \"none\"`. Mandar `null` num campo do GO **volta ao default do provider**; não é `false`.\n\nOs campos do GO também são empurrados para as instâncias conectadas do número; o resultado vem em `settingsSync`. O push é best-effort: instância fora do ar não faz o PATCH falhar, e o valor persistido é reaplicado no próximo provisionamento.\n\nCorpo sem nenhum campo reconhecido é `400 EMPTY_PATCH` — não é no-op silencioso.",
+        "description": "Atualização PARCIAL do número: só o que vier no corpo muda. **Não existe** `POST /v1/numbers/{id}/settings` — configuração de número é este PATCH, e o `syncFullHistory` da Evolution API não tem equivalente aqui (use `settings.historyImportEnabled`).\n\n`piiMode` controla a retenção das conversas e é obrigatório acompanhar `piiRetentionDays` (1–3650) quando for `STORE_X_DAYS`.\n\nO bloco `settings` tem dois grupos. `historyImportEnabled`, `webhookHistoricalMessages`, `ignoreNewsletters` e `markReadOnSend` são configurações da plataforma — `ignoreNewsletters` descarta publicação de Canal (`@newsletter`) na entrada, antes da conversa, da mensagem guardada e do webhook; `markReadOnSend` (padrão `true`) é o padrão do `markRead` do `POST /v1/messages/send`; é aceito em qualquer provider, mas só tem efeito em número oficial (Meta), e a resposta avisa isso em `settings.appliesTo.sending` (`\"meta\"` ou `\"none\"`). Os outros seis são os `advancedSettings` da API não oficial e só se aplicam a número não-oficial (conectado por QR) — em número Meta eles são aceitos e guardados, mas nunca aplicados, e a resposta avisa isso em `settings.appliesTo.advanced: \"none\"`. Mandar `null` num campo da API não oficial **volta ao default do provider**; não é `false`.\n\nOs campos da API não oficial também são empurrados para as instâncias conectadas do número; o resultado vem em `settingsSync`. O push é best-effort: instância fora do ar não faz o PATCH falhar, e o valor persistido é reaplicado no próximo provisionamento.\n\nCorpo sem nenhum campo reconhecido é `400 EMPTY_PATCH` — não é no-op silencioso.",
         "tags": [
           "Numbers"
         ],
@@ -1507,7 +1507,7 @@
                       },
                       "ignoreNewsletters": {
                         "type": "boolean",
-                        "description": "Descarta publicações de Canal do WhatsApp (`@newsletter`) na entrada: sem conversa, sem mensagem guardada, sem webhook. Padrão `false`, então um número que hoje recebe canais continua recebendo. Este NÃO é um campo do Evolution GO: o provedor não tem um gate de `@newsletter` para onde empurrá-lo (ao contrário do `ignoreGroups`, que ele mesmo aplica), então uma publicação de canal sempre chega à plataforma e só pode ser recusada aqui. Um número oficial (Meta Cloud API) nunca recebe canais.",
+                        "description": "Descarta publicações de Canal do WhatsApp (`@newsletter`) na entrada: sem conversa, sem mensagem guardada, sem webhook. Padrão `false`, então um número que hoje recebe canais continua recebendo. Este NÃO é um campo da API não oficial (conexão por QR code): o provedor não tem um gate de `@newsletter` para onde empurrá-lo (ao contrário do `ignoreGroups`, que ele mesmo aplica), então uma publicação de canal sempre chega à plataforma e só pode ser recusada aqui. Um número oficial (Meta Cloud API) nunca recebe canais.",
                         "example": false
                       },
                       "markReadOnSend": {
@@ -1520,7 +1520,7 @@
                           "boolean",
                           "null"
                         ],
-                        "description": "Mantém a presença do WhatsApp sempre online. Só para números não oficiais (Pilot Status web). `null` volta ao padrão do provedor.",
+                        "description": "Mantém a presença do WhatsApp sempre online. Só para números não oficiais (conexão por QR code). `null` volta ao padrão do provedor.",
                         "example": false
                       },
                       "rejectCall": {
@@ -1553,7 +1553,7 @@
                           "boolean",
                           "null"
                         ],
-                        "description": "Descarta mensagens de grupo dentro do provedor. Repare no nome do campo: este é o dialeto do Evolution GO (`ignoreGroups`), NÃO o `groupsIgnore` da v2. Defini-lo explicitamente vence o valor derivado das suas assinaturas de webhook de grupo. Só para números não oficiais.",
+                        "description": "Descarta mensagens de grupo dentro do provedor. Repare no nome do campo: `ignoreGroups`, NÃO `groupsIgnore`. Defini-lo explicitamente vence o valor derivado das suas assinaturas de webhook de grupo. Só para números não oficiais.",
                         "example": false
                       },
                       "ignoreStatus": {
@@ -3604,7 +3604,7 @@
     "/v1/numbers/check": {
       "post": {
         "summary": "Verificar números no WhatsApp",
-        "description": "Verifica se telefones estão registrados no WhatsApp, pela sessão do próprio número — só números não oficiais (Pilot Status web); um número Meta recebe 400 `NOT_SUPPORTED_FOR_META`. Envie `numbers` (1–20) ou um único `number`. Cada celular +55 é verificado com e sem o 9º dígito; `number` no resultado é a variante registrada. Entradas que não são telefone ficam fora dos resultados.\n\n**Autenticação:** uma chave com escopo de número, ou uma chave da conta com o header `x-whatsapp-number-id` (senão 403 `TENANT_SCOPE_NOT_ALLOWED`). Tokens OAuth/MCP e chaves de conta também precisam de `contacts:read` (AGENT, ADMIN ou OWNER).",
+        "description": "Verifica se telefones estão registrados no WhatsApp, pela sessão do próprio número — só números não oficiais (conexão por QR code); um número Meta recebe 400 `NOT_SUPPORTED_FOR_META`. Envie `numbers` (1–20) ou um único `number`. Cada celular +55 é verificado com e sem o 9º dígito; `number` no resultado é a variante registrada. Entradas que não são telefone ficam fora dos resultados.\n\n**Autenticação:** uma chave com escopo de número, ou uma chave da conta com o header `x-whatsapp-number-id` (senão 403 `TENANT_SCOPE_NOT_ALLOWED`). Tokens OAuth/MCP e chaves de conta também precisam de `contacts:read` (AGENT, ADMIN ou OWNER).",
         "tags": [
           "Numbers"
         ],
@@ -5302,7 +5302,7 @@
                   },
                   "media": {
                     "type": "string",
-                    "description": "URL pública http(s) OU data URI base64 (ex.: data:audio/ogg;base64,AAAA…). Base64 é aceito em números Meta Cloud API e em números não oficiais (Pilot Status web); em números não oficiais a Pilot Status sobe o arquivo decodificado para o próprio armazenamento e envia uma URL ao provedor, e se esse upload falhar a mensagem falha com MEDIA_REHOST_FAILED. Para figurinhas em números não oficiais, use uma URL http(s) pública. Usado no modo template ou no modo mídia direta (media + mediaType, sem templateId e sem text). O base64 tem teto pelo tamanho decodificado: 50 MiB (52428800 bytes) quando mediaType é document, 16 MiB (16777216 bytes) nos demais tipos e quando mediaType é omitido; acima disso a requisição falha com 400 Validation error (details.fieldErrors.media). Envie arquivos maiores como URL http(s) pública. Uma URL (ou um redirecionamento que ela responda) que aponte para um endereço interno ou de rede privada nunca é baixada: a mensagem falha depois do 202 com MEDIA_DOWNLOAD_FAILED, em qualquer tipo de número.",
+                    "description": "URL pública http(s) OU data URI base64 (ex.: data:audio/ogg;base64,AAAA…). Base64 é aceito em números Meta Cloud API e em números não oficiais (conexão por QR code); em números não oficiais a Pilot Status sobe o arquivo decodificado para o próprio armazenamento e envia uma URL ao provedor, e se esse upload falhar a mensagem falha com MEDIA_REHOST_FAILED. Para figurinhas em números não oficiais, use uma URL http(s) pública. Usado no modo template ou no modo mídia direta (media + mediaType, sem templateId e sem text). O base64 tem teto pelo tamanho decodificado: 50 MiB (52428800 bytes) quando mediaType é document, 16 MiB (16777216 bytes) nos demais tipos e quando mediaType é omitido; acima disso a requisição falha com 400 Validation error (details.fieldErrors.media). Envie arquivos maiores como URL http(s) pública. Uma URL (ou um redirecionamento que ela responda) que aponte para um endereço interno ou de rede privada nunca é baixada: a mensagem falha depois do 202 com MEDIA_DOWNLOAD_FAILED, em qualquer tipo de número.",
                     "example": "https://cdn.acme.com/img.png"
                   },
                   "mediaType": {
@@ -5315,12 +5315,12 @@
                       "voice",
                       "sticker"
                     ],
-                    "description": "Tipo da mídia. No modo mídia direta (sem templateId/text) envie media + mediaType: caption opcional para image/video/document (não para audio/voice); botões/header/footer/variáveis não permitidos. \"voice\" entrega uma nota de voz (PTT) do WhatsApp em qualquer número. \"audio\" entrega um arquivo de áudio (não uma nota de voz) em números oficiais (Meta Cloud API) e uma nota de voz em números não oficiais (Evolution v2 e GO) — envie \"voice\" para uma nota de voz. Antes do envio, o áudio é convertido para AAC em MP4 (audio/mp4) em números oficiais e para Ogg/Opus em números não oficiais. Na Evolution v2 e GO um indicador \"gravando áudio\" é mostrado antes de um envio audio ou voice; na Meta Cloud API aparece um indicador \"digitando\" no lugar, quando a conversa tem uma mensagem recente do contato. \"sticker\" envia uma figurinha do WhatsApp: só no modo mídia direta (nunca com templateId), sem caption, e o arquivo precisa ser image/webp com exatamente 512x512 pixels — estática até 100 KB, animada até 500 KB. Qualquer outra dimensão é recusada pelo WhatsApp (erro 131053 da Meta, META_MEDIA_UPLOAD_ERROR) depois que esta API já respondeu 202. Na Meta Cloud API a figurinha é enviada como type \"sticker\"; na Evolution v2 e GO ela sai pela rota de sticker dedicada de cada servidor.",
+                    "description": "Tipo da mídia. No modo mídia direta (sem templateId/text) envie media + mediaType: caption opcional para image/video/document (não para audio/voice); botões/header/footer/variáveis não permitidos. \"voice\" entrega uma nota de voz (PTT) do WhatsApp em qualquer número. \"audio\" entrega um arquivo de áudio (não uma nota de voz) em números oficiais (Meta Cloud API) e uma nota de voz em números da API não oficial (conexão por QR code) — envie \"voice\" para uma nota de voz. Antes do envio, o áudio é convertido para AAC em MP4 (audio/mp4) em números oficiais e para Ogg/Opus em números não oficiais. Na API não oficial (conexão por QR code) um indicador \"gravando áudio\" é mostrado antes de um envio audio ou voice; na Meta Cloud API aparece um indicador \"digitando\" no lugar, quando a conversa tem uma mensagem recente do contato. \"sticker\" envia uma figurinha do WhatsApp: só no modo mídia direta (nunca com templateId), sem caption, e o arquivo precisa ser image/webp com exatamente 512x512 pixels — estática até 100 KB, animada até 500 KB. Qualquer outra dimensão é recusada pelo WhatsApp (erro 131053 da Meta, META_MEDIA_UPLOAD_ERROR) depois que esta API já respondeu 202. Na Meta Cloud API a figurinha é enviada como type \"sticker\"; na API não oficial (conexão por QR code) ela sai pela rota de sticker dedicada.",
                     "example": "image"
                   },
                   "mediaFilename": {
                     "type": "string",
-                    "description": "Nome de arquivo que o destinatário vê num DOCUMENTO (1–240 caracteres; `/` e `\\` viram `_`). Aceito em dois casos: (1) envio direto de documento (media + mediaType: document, sem templateId/text) — sem ele, o nome vem do final da URL; (2) envio de template cujo template aprovado tem cabeçalho DOCUMENT — com `media` (o documento que substitui o exemplo do template) ou sem ele (renomeia o documento guardado no template); ali, se mediaType vier, precisa ser document. Sem ele, o documento do template chega sem título adequado em números oficiais (Meta) — o WhatsApp mostra o genérico \"Documento\" — e com um nome deduzido da URL em números não oficiais. Funciona na Meta Cloud API, na Evolution v2 e na Evolution GO. Retorna 400 num envio de texto livre, num envio sem template e sem media, ou com mediaType diferente de document; num template cujo cabeçalho é IMAGE, VIDEO, TEXT ou inexistente, 422 MEDIA_FILENAME_REQUIRES_DOCUMENT_HEADER (details.templateName, details.headerType).",
+                    "description": "Nome de arquivo que o destinatário vê num DOCUMENTO (1–240 caracteres; `/` e `\\` viram `_`). Aceito em dois casos: (1) envio direto de documento (media + mediaType: document, sem templateId/text) — sem ele, o nome vem do final da URL; (2) envio de template cujo template aprovado tem cabeçalho DOCUMENT — com `media` (o documento que substitui o exemplo do template) ou sem ele (renomeia o documento guardado no template); ali, se mediaType vier, precisa ser document. Sem ele, o documento do template chega sem título adequado em números oficiais (Meta) — o WhatsApp mostra o genérico \"Documento\" — e com um nome deduzido da URL em números não oficiais. Funciona na Meta Cloud API e na API não oficial (conexão por QR code). Retorna 400 num envio de texto livre, num envio sem template e sem media, ou com mediaType diferente de document; num template cujo cabeçalho é IMAGE, VIDEO, TEXT ou inexistente, 422 MEDIA_FILENAME_REQUIRES_DOCUMENT_HEADER (details.templateName, details.headerType).",
                     "example": "Nota Fiscal 123.pdf"
                   },
                   "caption": {
@@ -5385,7 +5385,7 @@
                   },
                   "list": {
                     "type": "object",
-                    "description": "**Lista** interativa de seleção única — um botão que abre um menu de até **10** linhas. Requer `text` (o corpo da mensagem acima do botão); exclusiva com `templateId`, `buttons` e mídia direta. Funciona em **ambos** os tipos de número com a mesma requisição: números **Meta Cloud API** enviam a lista interativa oficial, números **não oficiais (Pilot Status web)** enviam a lista nativa. A seleção do destinatário chega como mensagem/webhook de entrada normal.",
+                    "description": "**Lista** interativa de seleção única — um botão que abre um menu de até **10** linhas. Requer `text` (o corpo da mensagem acima do botão); exclusiva com `templateId`, `buttons` e mídia direta. Funciona em **ambos** os tipos de número com a mesma requisição: números **Meta Cloud API** enviam a lista interativa oficial, números **não oficiais (conexão por QR code)** enviam a lista nativa. A seleção do destinatário chega como mensagem/webhook de entrada normal.",
                     "properties": {
                       "buttonText": {
                         "type": "string",
@@ -5454,7 +5454,7 @@
                   },
                   "carousel": {
                     "type": "object",
-                    "description": "**Carrossel** de sessão — uma tira horizontal e arrastável de **2–10 cards** anexada a um envio livre. Requer `text` (o corpo da mensagem acima dos cards); exclusivo com `templateId`, `list`, `buttons` e mídia direta, e **não** aceita `header` (a mídia fica em cada card). Funciona nos **dois** tipos de número: números **Meta Cloud API** só enviam dentro da **janela de atendimento de 24h** (fora dela, use um template de carrossel aprovado); números **não oficiais (Pilot Status web)** enviam no avulso. Botões do carrossel de sessão são **só `QUICK_REPLY` na Meta** (um botão `URL` ali exige um template de carrossel aprovado); em números **não oficiais** um botão **`URL`** também funciona no avulso. O toque num botão de resposta rápida chega como um webhook de entrada normal.",
+                    "description": "**Carrossel** de sessão — uma tira horizontal e arrastável de **2–10 cards** anexada a um envio livre. Requer `text` (o corpo da mensagem acima dos cards); exclusivo com `templateId`, `list`, `buttons` e mídia direta, e **não** aceita `header` (a mídia fica em cada card). Funciona nos **dois** tipos de número: números **Meta Cloud API** só enviam dentro da **janela de atendimento de 24h** (fora dela, use um template de carrossel aprovado); números **não oficiais (conexão por QR code)** enviam no avulso. Botões do carrossel de sessão são **só `QUICK_REPLY` na Meta** (um botão `URL` ali exige um template de carrossel aprovado); em números **não oficiais** um botão **`URL`** também funciona no avulso. O toque num botão de resposta rápida chega como um webhook de entrada normal.",
                     "properties": {
                       "cardTemplate": {
                         "type": "object",
@@ -11209,7 +11209,7 @@
     "/v1/groups/{groupId}/pin": {
       "post": {
         "summary": "Fixar mensagem do grupo",
-        "description": "Fixa ou desafixa uma mensagem no grupo. Corpo: `{ messageId, action }` com `action` `pin` ou `unpin`. Retorna `{ success: true }`. Indisponível em números não oficiais legados (Evolution v2) → `400 FEATURE_NOT_SUPPORTED`. Falhas do provedor aparecem como `WHATSAPP_UPSTREAM_ERROR` (ou, em números Meta, o código Meta mapeado) com o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `groups:manage` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
+        "description": "Fixa ou desafixa uma mensagem no grupo. Corpo: `{ messageId, action }` com `action` `pin` ou `unpin`. Retorna `{ success: true }`. Indisponível em números não oficiais na conexão por QR code antiga → `400 FEATURE_NOT_SUPPORTED`. Falhas do provedor aparecem como `WHATSAPP_UPSTREAM_ERROR` (ou, em números Meta, o código Meta mapeado) com o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `groups:manage` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
         "tags": [
           "Groups"
         ],
@@ -11481,7 +11481,7 @@
     "/v1/newsletters": {
       "get": {
         "summary": "Listar canais (newsletters)",
-        "description": "Lista os canais (newsletters) do número da credencial como `{ newsletters: [{ id, name }] }` (`id` termina em `@newsletter`; `name` pode ser `null`). Somente números não oficiais — números da Meta Cloud API retornam `400 NOT_SUPPORTED_FOR_META`, e um número não oficial cuja sessão não é Evolution GO (ex.: Evolution v2) retorna `400 FEATURE_NOT_SUPPORTED`. A lista fica em cache por até 1 hora. Retorna `{ newsletters: [] }` quando o número não tem sessão de WhatsApp por trás. A sessão precisa estar conectada (`409 WHATSAPP_INSTANCE_NOT_CONNECTED`). Falhas do provedor aparecem como `WHATSAPP_UPSTREAM_ERROR` com o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `chat:read` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
+        "description": "Lista os canais (newsletters) do número da credencial como `{ newsletters: [{ id, name }] }` (`id` termina em `@newsletter`; `name` pode ser `null`). Somente números não oficiais — números da Meta Cloud API retornam `400 NOT_SUPPORTED_FOR_META`, e um número não oficial na conexão por QR code antiga retorna `400 FEATURE_NOT_SUPPORTED`. A lista fica em cache por até 1 hora. Retorna `{ newsletters: [] }` quando o número não tem sessão de WhatsApp por trás. A sessão precisa estar conectada (`409 WHATSAPP_INSTANCE_NOT_CONNECTED`). Falhas do provedor aparecem como `WHATSAPP_UPSTREAM_ERROR` com o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `chat:read` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
         "tags": [
           "Newsletters"
         ],
@@ -11503,7 +11503,7 @@
             }
           },
           "400": {
-            "description": "Número Meta (`NOT_SUPPORTED_FOR_META`) ou sessão que não é Evolution GO (`FEATURE_NOT_SUPPORTED`)",
+            "description": "Número Meta (`NOT_SUPPORTED_FOR_META`) ou número na conexão por QR code antiga (`FEATURE_NOT_SUPPORTED`)",
             "content": {
               "application/json": {
                 "example": {
@@ -22296,7 +22296,7 @@
     "/v1/calls": {
       "get": {
         "summary": "Listar chamadas",
-        "description": "Lista as chamadas do número da credencial, mais recentes primeiro, como `{ calls: [...] }`. Query: `limit` (inteiro 1–100, padrão 25; caso contrário `400 INVALID_LIMIT`) e `before` (cursor ISO 8601 — só chamadas criadas estritamente antes desse instante; caso contrário `400 INVALID_BEFORE`). Pagine passando o `createdAt` do último item como `before`. Os DTOs nunca trazem SDPs aqui; linhas ocultadas pelas configurações de privacidade do número têm `peerNumber`/`fromNumber` `null` e `redacted: true`. Números Meta Cloud API e web (Evolution GO); outros provedores → `400 FEATURE_NOT_SUPPORTED`. Falhas do provedor aparecem com um `code` mapeado (ex.: `META_CALL_PERMISSION_REQUIRED`, `META_CALLING_NOT_ENABLED`; `WHATSAPP_UPSTREAM_ERROR` nos demais casos), o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `calls:handle` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
+        "description": "Lista as chamadas do número da credencial, mais recentes primeiro, como `{ calls: [...] }`. Query: `limit` (inteiro 1–100, padrão 25; caso contrário `400 INVALID_LIMIT`) e `before` (cursor ISO 8601 — só chamadas criadas estritamente antes desse instante; caso contrário `400 INVALID_BEFORE`). Pagine passando o `createdAt` do último item como `before`. Os DTOs nunca trazem SDPs aqui; linhas ocultadas pelas configurações de privacidade do número têm `peerNumber`/`fromNumber` `null` e `redacted: true`. Números Meta Cloud API e da API não oficial (conexão por QR code atual); outros provedores → `400 FEATURE_NOT_SUPPORTED`. Falhas do provedor aparecem com um `code` mapeado (ex.: `META_CALL_PERMISSION_REQUIRED`, `META_CALLING_NOT_ENABLED`; `WHATSAPP_UPSTREAM_ERROR` nos demais casos), o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `calls:handle` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
         "tags": [
           "Calls"
         ],
@@ -22392,9 +22392,9 @@
                     }
                   },
                   "featureNotSupported": {
-                    "summary": "O número não é Meta Cloud API nem número web (Evolution GO)",
+                    "summary": "O número não é Meta Cloud API nem da API não oficial (conexão por QR code atual)",
                     "value": {
-                      "error": "Calling is only supported for Meta Cloud API and Pilot Status (web) numbers on this WhatsApp provider",
+                      "error": "Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers | Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)",
                       "code": "FEATURE_NOT_SUPPORTED"
                     }
                   },
@@ -22664,9 +22664,9 @@
                     }
                   },
                   "featureNotSupported": {
-                    "summary": "O número não é Meta Cloud API nem número web (Evolution GO)",
+                    "summary": "O número não é Meta Cloud API nem da API não oficial (conexão por QR code atual)",
                     "value": {
-                      "error": "Calling is only supported for Meta Cloud API and Pilot Status (web) numbers on this WhatsApp provider",
+                      "error": "Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers | Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)",
                       "code": "FEATURE_NOT_SUPPORTED"
                     }
                   },
@@ -22927,9 +22927,9 @@
                 },
                 "examples": {
                   "featureNotSupported": {
-                    "summary": "O número não é Meta Cloud API nem número web (Evolution GO)",
+                    "summary": "O número não é Meta Cloud API nem da API não oficial (conexão por QR code atual)",
                     "value": {
-                      "error": "Calling is only supported for Meta Cloud API and Pilot Status (web) numbers on this WhatsApp provider",
+                      "error": "Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers | Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)",
                       "code": "FEATURE_NOT_SUPPORTED"
                     }
                   },
@@ -23240,9 +23240,9 @@
                     }
                   },
                   "featureNotSupported": {
-                    "summary": "O número não é Meta Cloud API nem número web (Evolution GO)",
+                    "summary": "O número não é Meta Cloud API nem da API não oficial (conexão por QR code atual)",
                     "value": {
-                      "error": "Calling is only supported for Meta Cloud API and Pilot Status (web) numbers on this WhatsApp provider",
+                      "error": "Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers | Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)",
                       "code": "FEATURE_NOT_SUPPORTED"
                     }
                   },
@@ -23550,9 +23550,9 @@
                     }
                   },
                   "featureNotSupported": {
-                    "summary": "O número não é Meta Cloud API nem número web (Evolution GO)",
+                    "summary": "O número não é Meta Cloud API nem da API não oficial (conexão por QR code atual)",
                     "value": {
-                      "error": "Calling is only supported for Meta Cloud API and Pilot Status (web) numbers on this WhatsApp provider",
+                      "error": "Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers | Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)",
                       "code": "FEATURE_NOT_SUPPORTED"
                     }
                   },
@@ -23812,9 +23812,9 @@
                 },
                 "examples": {
                   "featureNotSupported": {
-                    "summary": "O número não é Meta Cloud API nem número web (Evolution GO)",
+                    "summary": "O número não é Meta Cloud API nem da API não oficial (conexão por QR code atual)",
                     "value": {
-                      "error": "Calling is only supported for Meta Cloud API and Pilot Status (web) numbers on this WhatsApp provider",
+                      "error": "Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers | Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)",
                       "code": "FEATURE_NOT_SUPPORTED"
                     }
                   },
@@ -24074,9 +24074,9 @@
                 },
                 "examples": {
                   "featureNotSupported": {
-                    "summary": "O número não é Meta Cloud API nem número web (Evolution GO)",
+                    "summary": "O número não é Meta Cloud API nem da API não oficial (conexão por QR code atual)",
                     "value": {
-                      "error": "Calling is only supported for Meta Cloud API and Pilot Status (web) numbers on this WhatsApp provider",
+                      "error": "Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers | Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)",
                       "code": "FEATURE_NOT_SUPPORTED"
                     }
                   },
@@ -24405,9 +24405,9 @@
                     }
                   },
                   "featureNotSupported": {
-                    "summary": "O número não é Meta Cloud API nem número web (Evolution GO)",
+                    "summary": "O número não é Meta Cloud API nem da API não oficial (conexão por QR code atual)",
                     "value": {
-                      "error": "Calling is only supported for Meta Cloud API and Pilot Status (web) numbers on this WhatsApp provider",
+                      "error": "Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers | Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)",
                       "code": "FEATURE_NOT_SUPPORTED"
                     }
                   },
@@ -24712,9 +24712,9 @@
                     }
                   },
                   "featureNotSupported": {
-                    "summary": "O número não é Meta Cloud API nem número web (Evolution GO)",
+                    "summary": "O número não é Meta Cloud API nem da API não oficial (conexão por QR code atual)",
                     "value": {
-                      "error": "Calling is only supported for Meta Cloud API and Pilot Status (web) numbers on this WhatsApp provider",
+                      "error": "Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers | Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)",
                       "code": "FEATURE_NOT_SUPPORTED"
                     }
                   },
@@ -24970,9 +24970,9 @@
                 },
                 "examples": {
                   "featureNotSupported": {
-                    "summary": "O número não é Meta Cloud API nem número web (Evolution GO)",
+                    "summary": "O número não é Meta Cloud API nem da API não oficial (conexão por QR code atual)",
                     "value": {
-                      "error": "Calling is only supported for Meta Cloud API and Pilot Status (web) numbers on this WhatsApp provider",
+                      "error": "Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers | Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)",
                       "code": "FEATURE_NOT_SUPPORTED"
                     }
                   },
@@ -25333,9 +25333,9 @@
                     }
                   },
                   "featureNotSupported": {
-                    "summary": "O número não é Meta Cloud API nem número web (Evolution GO)",
+                    "summary": "O número não é Meta Cloud API nem da API não oficial (conexão por QR code atual)",
                     "value": {
-                      "error": "Calling is only supported for Meta Cloud API and Pilot Status (web) numbers on this WhatsApp provider",
+                      "error": "Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers | Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)",
                       "code": "FEATURE_NOT_SUPPORTED"
                     }
                   },
@@ -25610,9 +25610,9 @@
                     }
                   },
                   "featureNotSupported": {
-                    "summary": "O número não é Meta Cloud API nem número web (Evolution GO)",
+                    "summary": "O número não é Meta Cloud API nem da API não oficial (conexão por QR code atual)",
                     "value": {
-                      "error": "Calling is only supported for Meta Cloud API and Pilot Status (web) numbers on this WhatsApp provider",
+                      "error": "Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers | Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)",
                       "code": "FEATURE_NOT_SUPPORTED"
                     }
                   },
@@ -25868,9 +25868,9 @@
                     }
                   },
                   "featureNotSupported": {
-                    "summary": "O número não é Meta Cloud API nem número web (Evolution GO)",
+                    "summary": "O número não é Meta Cloud API nem da API não oficial (conexão por QR code atual)",
                     "value": {
-                      "error": "Calling is only supported for Meta Cloud API and Pilot Status (web) numbers on this WhatsApp provider",
+                      "error": "Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers | Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)",
                       "code": "FEATURE_NOT_SUPPORTED"
                     }
                   },
@@ -45038,7 +45038,7 @@
     "/v1/stories": {
       "post": {
         "summary": "Publicar um story",
-        "description": "Publica um story (status) do WhatsApp de texto, imagem ou vídeo pelo número da credencial. **Só números Evolution GO** — números da Meta Cloud API retornam `400 NOT_SUPPORTED_FOR_META`, outras sessões não oficiais (ex.: Evolution v2) `400 NOT_SUPPORTED_FOR_PROVIDER`. Sem `recipients`, a privacidade do status do aparelho decide quem vê. Cada story conta como **1 mensagem** quando é enviado. O story dura 24 horas. Responde `202` com o story na fila; `Idempotency-Key` faz as novas tentativas devolverem o mesmo `id`. Envie `deliverAt` para agendar.\n\n**Autenticação:** chave de número, ou chave de workspace/conta / token OAuth que indique o número em `x-whatsapp-number-id`. Chaves de conta e tokens OAuth precisam de `messages:send`.",
+        "description": "Publica um story (status) do WhatsApp de texto, imagem ou vídeo pelo número da credencial. **Só números da API não oficial na conexão por QR code atual** — números da Meta Cloud API retornam `400 NOT_SUPPORTED_FOR_META`, números na conexão por QR code antiga, `400 NOT_SUPPORTED_FOR_PROVIDER`. Sem `recipients`, a privacidade do status do aparelho decide quem vê. Cada story conta como **1 mensagem** quando é enviado. O story dura 24 horas. Responde `202` com o story na fila; `Idempotency-Key` faz as novas tentativas devolverem o mesmo `id`. Envie `deliverAt` para agendar.\n\n**Autenticação:** chave de número, ou chave de workspace/conta / token OAuth que indique o número em `x-whatsapp-number-id`. Chaves de conta e tokens OAuth precisam de `messages:send`.",
         "tags": [
           "Stories"
         ],

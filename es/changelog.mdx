@@ -53,6 +53,20 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
   ## `number.disconnected` ahora se dispara en números de Meta
 
   **Cuando Pilot Status pierde el acceso a un número de Meta Cloud API** (nuestra app eliminada de la WABA o la WABA desvinculada), `number.disconnected` se envía de inmediato, uno por cada número activo de esa WABA, con `errorCode` `meta_partner_removed` o `meta_account_offboarded`. Mismo payload que en los números web; no cambia el estado de salud. Si el health check confirma después la pérdida (`meta_access_revoked`), no se envía un segundo evento; cuando el acceso vuelve, se envía un `number.connected`. Un número ya bloqueado por otro motivo no lo recibe. Los números web nativos no cambian. [Detalles](/es/api/webhooks/events#number-disconnected)
+
+<Update label="2026-11-26" tags={["Webhooks"]}>
+  ## `number.disconnected` en cuanto un número no oficial se cae de verdad
+
+  - **Los números web nativos (no oficiales)** ahora envían `number.disconnected` de inmediato ante un logout, y 60 segundos después de un cierre de conexión que no se recupera. Un microcorte que reconecta en menos de 60 segundos no envía nada. Una caída genera un evento, sea cual sea el camino que la detecte primero. [`number.disconnected`](/es/api/webhooks/events#number-disconnected)
+  - **`data.numberId` ahora es el id del número en todos los casos.** El evento enviado tras un reinicio automático de la instancia llevaba en `numberId` el id interno de la **instancia** (con el id del número en un campo extra `whatsappNumberId`). Ahora lleva el id del **número** de WhatsApp, como todo evento `number.*`, y el campo extra ya no existe. Si emparejabas este caso por el id de la instancia, emparéjalo por el id del número (el `id` de `GET /v1/numbers`).
+</Update>
+
+<Update label="2026-11-26" tags={["API"]}>
+  ## Los mensajes de error ya no nombran proveedores internos
+
+  - **Stories:** en el `400 NOT_SUPPORTED_FOR_PROVIDER` de `/v1/stories`, el campo `provider` ahora devuelve `WEB` en lugar de `EVO_GO` / `EVO_V2`. Los demás valores no cambian. [Stories](/es/api/stories)
+  - **Llamadas:** el mensaje del `400 FEATURE_NOT_SUPPORTED` pasa a ser _"Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers \| Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)"_. [Llamadas](/es/api/calls/overview)
+  - Los códigos de error no cambian: compara por `code`, no por el texto del mensaje.
 </Update>
 
 <Update label="2026-11-11" tags={["API", "MCP", "SDK"]}>
@@ -79,7 +93,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 
   **Nuevos endpoints `/v1/stories`** publican, leen y eliminan una story (estado) de WhatsApp de texto, imagen o video. Aplican una vez que se despliegue la versión que los incluye. [Stories](/es/api/stories)
 
-  - **Solo números Evolution GO.** Los números de Meta Cloud API responden `400 NOT_SUPPORTED_FOR_META`; otras sesiones no oficiales (por ejemplo, Evolution v2) `400 NOT_SUPPORTED_FOR_PROVIDER`.
+  - **Solo números de la API no oficial en la conexión por código QR actual.** Los números de Meta Cloud API responden `400 NOT_SUPPORTED_FOR_META`; los números en la conexión por código QR anterior, `400 NOT_SUPPORTED_FOR_PROVIDER`.
   - **Quién la ve:** los contactos en `recipients` o, sin ese campo, la privacidad de estados del teléfono. `GET /v1/stories/{id}` devuelve la lista efectiva y `recipientCount`.
   - **Límites:** las stories de texto aceptan **de 1 a 700 caracteres**; `recipients` acepta hasta **5000** números (más → `400`). Medios solo por `mediaUrl` (`https`).
   - **Webhook:** el resultado llega como los eventos habituales `message.sent` / `message.failed` con `type: "story"`. Un rol sin el permiso recibe `403 PERMISSION_DENIED`.
@@ -96,7 +110,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
   - **`avgDeliveryTime`** (`GET /v1/analytics/dashboard`) ahora mide desde la creación hasta **`deliveredAt`**, solo sobre mensajes entregados. Antes se detenía en `sentAt` (el proveedor aceptando el mensaje), es decir, el tiempo de despacho y no de entrega, y promediaba también mensajes nunca entregados. Espera valores más altos. [Analytics](/es/api/analytics)
   - **`GET /v1/messages?status=PLAYED`** ahora se acepta. Las filas ya volvían con `"status": "PLAYED"` (el destinatario escuchó la nota de voz), pero el filtro rechazaba el valor con `400 INVALID_STATUS`. SDKs: `MessageStatus` incorpora `PLAYED` en `@pilot-status/sdk` 0.23.1, `pilot-status` 1.21.1 y `n8n-nodes-pilot-status` 2.15.1. [Listar mensajes](/es/api/messages/list)
   - **`PUT /v1/branding`** rechaza claves desconocidas con **`400 UNKNOWN_FIELDS`** (`unknownFields` las lista) y no guarda nada. `button` es una de ellas: no se almacena para el workspace, solo por enlace de vinculación. Antes respondía `200` y la descartaba. [Branding](/es/api/branding)
-  - **`GET /v1/newsletters`** en un número no oficial cuya sesión no es Evolution GO (por ejemplo, Evolution v2) devuelve **`400 FEATURE_NOT_SUPPORTED`** en lugar del error del proveedor. [Canales](/es/api/newsletters)
+  - **`GET /v1/newsletters`** en un número no oficial que sigue en la conexión por código QR anterior devuelve **`400 FEATURE_NOT_SUPPORTED`** en lugar del error del proveedor. [Canales](/es/api/newsletters)
   - **`GET /v1/webhooks/{id}/logs?event=*`** lista todas las entregas, igual que si omites `event`. Antes devolvía una lista vacía, y el filtro de logs del panel ofrecía solo `*` para un webhook de todos los eventos; ahora lista los eventos reales. [Configurar webhooks](/es/api/webhooks/configure)
 </Update>
 
@@ -246,7 +260,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 
   **`mediaFilename` en `POST /v1/messages/send` ahora también funciona en un envío de plantilla cuya plantilla aprobada tiene un encabezado `DOCUMENT`.** Pásalo con un `media` por envío (el documento que reemplaza el ejemplo de la plantilla) o sin él (renombra el documento almacenado en la plantilla). Antes solo se aceptaba en un envío directo de documento, y un envío de plantilla con él devolvía `400` "mediaFilename is only supported for direct media sends". [Nombrar el documento de una plantilla](/es/guides/media-messages#nombrar-el-documento-de-una-plantilla)
 
-  - **Por qué importa:** sin nombre, el documento de una plantilla llega a los números oficiales (Meta) sin un título adecuado: WhatsApp muestra el genérico "Document". En los números no oficiales el nombre se infería de la URL. Funciona en Meta Cloud API, Evolution v2 y Evolution GO.
+  - **Por qué importa:** sin nombre, el documento de una plantilla llega a los números oficiales (Meta) sin un título adecuado: WhatsApp muestra el genérico "Document". En los números no oficiales el nombre se infería de la URL. Funciona en Meta Cloud API y en la API no oficial (conexión por código QR).
   - **Reglas:** de 1 a 240 caracteres; `/` y `\` se reemplazan por `_`. Si también envías `mediaType`, debe ser `document`.
   - **Una plantilla con encabezado `IMAGE`, `VIDEO` o `TEXT`, o sin encabezado, responde `422` `MEDIA_FILENAME_REQUIRES_DOCUMENT_HEADER`**, con `details.templateName` y `details.headerType`, en lugar de descartar el nombre.
   - **Los envíos de `text` libre siguen rechazándolo** con `400` ("mediaFilename is only supported for direct media sends and templates with a document header").
@@ -432,7 +446,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 
   - **En Meta, "escribiendo" y la confirmación de lectura no se pueden separar.** La Cloud API solo muestra "escribiendo" como parte de una confirmación de lectura, así que desactivar uno desactiva el otro.
   - **Nueva configuración de número [`markReadOnSend`](/es/api/numbers/settings#confirmación-de-lectura-al-enviar)** (`PATCH /v1/numbers/{id}` y `POST /v1/numbers`, dentro de `settings`) define el valor por defecto para cada envío desde ese número. Por defecto es `true`, así que nada cambia hasta que lo desactives; un envío individual todavía lo sobrescribe con `markRead`.
-  - **Sin efecto en números no oficiales (Pilot Status web):** allí enviar nunca marca nada como leído. Lo que marca los mensajes como leídos al llegar es la configuración `readMessages` del número: mantenla desactivada si la conversación debe quedar sin leer.
+  - **Sin efecto en números de la API no oficial (conexión por código QR):** allí enviar nunca marca nada como leído. Lo que marca los mensajes como leídos al llegar es la configuración `readMessages` del número: mantenla desactivada si la conversación debe quedar sin leer.
   - **[`POST /v1/messages/typing`](/es/api/messages/typing) en un número de Meta también marca la conversación como leída.** Un agente que quiera mantenerla sin leer no debe llamarlo.
   - El contador de no leídos del panel no se reinicia con un envío, con o sin `markRead`.
   - Un `markRead` que no sea booleano se rechaza con `400`.
@@ -486,7 +500,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 <Update label="2026-09-29" tags={["Messages", "Media", "Docs"]}>
   ## Corrección de la documentación: `audio` es un archivo de audio en los números oficiales; usa `voice` para una nota de voz
 
-  **La documentación decía que `mediaType: "audio"` siempre se entrega como nota de voz (PTT). Eso solo es cierto en los números no oficiales (Pilot Status web).** En los números oficiales (Meta Cloud API), `audio` llega como archivo de audio: un reproductor, no una nota de voz. Hoy no cambió nada en el producto: es la documentación poniéndose al día.
+  **La documentación decía que `mediaType: "audio"` siempre se entrega como nota de voz (PTT). Eso solo es cierto en los números no oficiales (conexión por código QR).** En los números oficiales (Meta Cloud API), `audio` llega como archivo de audio: un reproductor, no una nota de voz. Hoy no cambió nada en el producto: es la documentación poniéndose al día.
 
   - **Para enviar una nota de voz en cualquier número, usa `mediaType: "voice"`.** Usa `audio` solo cuando quieras un archivo de audio en un número oficial. `PLAYED` se informa solo en números oficiales y solo para notas de voz: un envío de `audio` allí no lo alcanza, y en números no oficiales una nota de voz escuchada aparece como `READ`.
   - **El audio no siempre se convierte a Ogg/Opus.** La entrada del 2026-07-29 más abajo decía que ambos tipos se normalizan a OGG/Opus mono. En los números oficiales el audio se convierte a AAC en MP4 (`audio/mp4`) antes de ir a Meta; en los no oficiales se convierte a Ogg/Opus.
@@ -549,7 +563,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 <Update label="2026-09-24" tags={["Messages", "Media", "Docs"]}>
   ## Corrección de la documentación: los medios en base64 funcionan en números no oficiales
 
-  **La documentación decía que los números no oficiales (Pilot Status web) no aceptan `media` en base64 en `POST /v1/messages/send`. Sí lo aceptan, desde el 2026-08-24.** Hoy no cambió nada en el producto: es la documentación poniéndose al día. En los números no oficiales, Pilot Status sube el archivo decodificado a su propio almacenamiento y le envía una URL al proveedor; si esa subida falla, el mensaje falla con [`MEDIA_REHOST_FAILED`](/es/api/messages/log-error-codes). Los límites de base64 no cambian (50 MiB para `document`, 16 MiB para todos los demás tipos). Para stickers en números no oficiales, usa una URL http(s) pública. [Mensajes con medios](/es/guides/media-messages#base64-vs-url-según-el-proveedor)
+  **La documentación decía que los números no oficiales (conexión por código QR) no aceptan `media` en base64 en `POST /v1/messages/send`. Sí lo aceptan, desde el 2026-08-24.** Hoy no cambió nada en el producto: es la documentación poniéndose al día. En los números no oficiales, Pilot Status sube el archivo decodificado a su propio almacenamiento y le envía una URL al proveedor; si esa subida falla, el mensaje falla con [`MEDIA_REHOST_FAILED`](/es/api/messages/log-error-codes). Los límites de base64 no cambian (50 MiB para `document`, 16 MiB para todos los demás tipos). Para stickers en números no oficiales, usa una URL http(s) pública. [Mensajes con medios](/es/guides/media-messages#base64-vs-url-según-el-proveedor)
 </Update>
 
 <Update label="2026-09-24" tags={["Messages", "Media", "API", "Shipped"]}>
@@ -1224,7 +1238,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
   }
   ```
 
-  `422`, antes de encolar el mensaje, en lugar de un `202` seguido de una falla opaca. **Los números no oficiales (Pilot Status web) no se ven afectados**: entregan bien un video como documento, y la restricción es solo de Meta.
+  `422`, antes de encolar el mensaje, en lugar de un `202` seguido de una falla opaca. **Los números no oficiales (conexión por código QR) no se ven afectados**: entregan bien un video como documento, y la restricción es solo de Meta.
 
   **La conversión la decide el archivo, no la URL.** El contenedor se identifica a partir de los propios bytes del archivo, así que un `.mov` se convierte incluso cuando la URL no tiene extensión (una clave de objeto `.bin`, una URL firmada) o tiene una engañosa. Esto importa porque un video mal etiquetado es el peor caso que existe: Meta acepta la subida, devuelve un id de mensaje y luego nunca entrega, sin que aparezca ninguna falla. Consulta la [guía de medios](/es/guides/media-messages).
 
@@ -1233,7 +1247,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 <Update label="2026-08-18" tags={["API", "Messages"]}>
   ## Envía stickers: `mediaType: "sticker"`
 
-  **Nuevo.** El modo de medio directo de [`POST /v1/messages/send`](/es/api/messages/send-media) acepta `mediaType: "sticker"`. Funciona tanto en números de **Meta Cloud API** como en números **no oficiales (Pilot Status web)**: cada uno tiene su propia ruta de stickers por debajo, y la API la elige por ti.
+  **Nuevo.** El modo de medio directo de [`POST /v1/messages/send`](/es/api/messages/send-media) acepta `mediaType: "sticker"`. Funciona tanto en números de **Meta Cloud API** como en números **no oficiales (conexión por código QR)**: cada uno tiene su propia ruta de stickers por debajo, y la API la elige por ti.
 
   ```json
   {
@@ -1360,7 +1374,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 
   Construir un carrusel en el editor de plantillas ahora es fiel de punta a punta. La **vista previa en vivo** vuelve a mostrar la tira de tarjetas (antes no mostraba nada), el editor aplica la **exclusividad** del carrusel (un carrusel no puede llevar encabezado, botones de plantilla, botón de lista ni tarjeta de pedido, así que esos controles se ocultan o desactivan mientras haya un carrusel) y las **`{{variables}}` dentro de una tarjeta** (su cuerpo o un botón) ahora se reconocen y se sustituyen en la vista previa en lugar de quedar como tokens crudos.
 
-  Del lado de la API, el **campo `carousel` ahora está en la especificación OpenAPI** de [`POST /v1/messages/send`](/es/api/messages/send-interactive), así que aparece en el playground interactivo y en los clientes generados. También corregimos la documentación: un **botón de URL** en un carrusel de sesión es imposible solo en números de **Meta**; en los números no oficiales (Pilot Status web) un botón de URL se envía ad hoc.
+  Del lado de la API, el **campo `carousel` ahora está en la especificación OpenAPI** de [`POST /v1/messages/send`](/es/api/messages/send-interactive), así que aparece en el playground interactivo y en los clientes generados. También corregimos la documentación: un **botón de URL** en un carrusel de sesión es imposible solo en números de **Meta**; en los números no oficiales (conexión por código QR) un botón de URL se envía ad hoc.
 </Update>
 
 <Update label="2026-07-20" tags={["API", "Dashboard"]}>
@@ -1464,7 +1478,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 
   **El botón de pago PIX** (`PAYMENT_REQUEST`) ahora funciona en **todos los tipos de número**: los números oficiales con WhatsApp Pay muestran la tarjeta de pago nativa, y los no oficiales entregan un **botón de copiar "Copiar código Pix"** con el BR Code completo (sin límite de longitud).
 
-  **Tarjeta de pedido detallada**: las plantillas pueden llevar un bloque de pedido (ítems, cantidades, total y método de pago). Los números no oficiales EVO_V2 lo entregan como una tarjeta de pedido real, acompañada del texto y los botones de la plantilla en un primer mensaje cuando existen. Los campos numéricos (precio, cantidad, totales) aceptan una `{{variable}}` resuelta al momento del envío.
+  **Tarjeta de pedido detallada**: las plantillas pueden llevar un bloque de pedido (ítems, cantidades, total y método de pago). Los números no oficiales en la conexión por código QR anterior lo entregan como una tarjeta de pedido real, acompañada del texto y los botones de la plantilla en un primer mensaje cuando existen. Los campos numéricos (precio, cantidad, totales) aceptan una `{{variable}}` resuelta al momento del envío.
 
   Además: el modal "send via API" ahora muestra el **nombre** de la plantilla como `templateId`, y el envío a Meta de plantillas `ORDER_DETAILS` se intenta para cuentas con pagos habilitados en lugar de rechazarse localmente.
 </Update>
