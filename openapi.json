@@ -18800,6 +18800,521 @@
         }
       }
     },
+    "/v1/numbers/{id}/api-keys": {
+      "get": {
+        "summary": "List a number's API keys",
+        "description": "The number's live (non-revoked) keys, masked — never the raw key. The default key (`isPrimary: true`) comes first, then the named ones. With an account key, Owner or Admin (`apikeys:read`). Unknown number → `404 NUMBER_NOT_FOUND`.\n\n**Auth:** a workspace key (`ps_workspace_`) or an account key (`ps_account_`) with `x-workspace-id`. A number key (`ps_number_`) gets `403 NUMBER_SCOPE_NOT_ALLOWED`. Errors carry a bilingual `error` (English | Português) and a `code`. Sent with `Cache-Control: no-store`.",
+        "tags": [
+          "API Keys"
+        ],
+        "operationId": "get_numbers_api_keys",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Number id or the number's primary instance id, as returned by `GET /v1/numbers`.",
+            "example": "cmh2wn0010001nm8example2k"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The keys",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": [
+                    {
+                      "id": "cmh2nk0010003ak8example4d",
+                      "name": "Default API Key",
+                      "prefix": "ps_number_",
+                      "last4": "3b5d",
+                      "isPrimary": true,
+                      "createdAt": "2026-10-28T09:15:00.000Z",
+                      "lastUsedAt": "2026-11-26T09:20:11.000Z"
+                    },
+                    {
+                      "id": "cmh2nk7770004ak8example9m",
+                      "name": "Billing integration",
+                      "prefix": "ps_number_",
+                      "last4": "a1c0",
+                      "isPrimary": false,
+                      "createdAt": "2026-11-26T09:15:00.000Z",
+                      "lastUsedAt": null
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-store"
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A number key (`NUMBER_SCOPE_NOT_ALLOWED`), or a role without the permission (`PERMISSION_DENIED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This endpoint requires a tenant-scoped API key",
+                  "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND`: no number with that id in the workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp number not found in this workspace | Número de WhatsApp não encontrado neste workspace",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure: `{ \"error\": \"Internal server error\" }`, no `code`."
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a named number key",
+        "description": "Mints a NAMED `ps_number_` key for this number (never the default), returned **only in this response**. It acts on the number exactly like the default key. With an account key, Owner or Admin (`apikeys:rotate`); over OAuth/MCP, only the live **OWNER**. Up to 20 live keys per number, default included (`409 NUMBER_KEY_LIMIT_REACHED`, with `limit`). Use it to rotate without downtime: create, switch your integration, then revoke the old key.\n\n**Auth:** a workspace key (`ps_workspace_`) or an account key (`ps_account_`) with `x-workspace-id`. A number key (`ps_number_`) gets `403 NUMBER_SCOPE_NOT_ALLOWED`. Errors carry a bilingual `error` (English | Português) and a `code`. Sent with `Cache-Control: no-store`.",
+        "tags": [
+          "API Keys"
+        ],
+        "operationId": "post_numbers_api_keys",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Number id or the number's primary instance id, as returned by `GET /v1/numbers`.",
+            "example": "cmh2wn0010001nm8example2k"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "1 to 60 characters, after trimming. Tells which integration holds the key.",
+                    "example": "Billing integration"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created — `apiKey.key` is returned only this once",
+            "content": {
+              "application/json": {
+                "example": {
+                  "apiKey": {
+                    "id": "cmh2nk7770004ak8example9m",
+                    "name": "Billing integration",
+                    "key": "ps_number_4e8b0d2f6a1c3e5b7d9f0a2c4e6b8d0f1a3c5e7b9d0fa1c0",
+                    "prefix": "ps_number_",
+                    "last4": "a1c0",
+                    "isPrimary": false,
+                    "createdAt": "2026-11-26T09:15:00.000Z"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-store"
+              }
+            }
+          },
+          "400": {
+            "description": "`NAME_REQUIRED`, `NAME_TOO_LONG` (`maxLength`), `UNKNOWN_FIELDS` (`unknownFields`) or `INVALID_BODY`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "maxLength": {
+                      "type": "integer"
+                    },
+                    "unknownFields": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "examples": {
+                  "nameRequired": {
+                    "summary": "NAME_REQUIRED",
+                    "value": {
+                      "error": "The name is required | O nome é obrigatório",
+                      "code": "NAME_REQUIRED"
+                    }
+                  },
+                  "nameTooLong": {
+                    "summary": "NAME_TOO_LONG",
+                    "value": {
+                      "error": "The name has at most 60 characters | O nome tem no máximo 60 caracteres",
+                      "code": "NAME_TOO_LONG",
+                      "maxLength": 60
+                    }
+                  },
+                  "unknownFields": {
+                    "summary": "UNKNOWN_FIELDS",
+                    "value": {
+                      "error": "Unknown field(s): scope. Accepted: name. | Campo(s) desconhecido(s): scope. Aceitos: name.",
+                      "code": "UNKNOWN_FIELDS",
+                      "unknownFields": [
+                        "scope"
+                      ]
+                    }
+                  },
+                  "invalidJson": {
+                    "summary": "INVALID_BODY",
+                    "value": {
+                      "error": "The request body is not valid JSON | O corpo da requisição não é um JSON válido",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "notObject": {
+                    "summary": "INVALID_BODY",
+                    "value": {
+                      "error": "The request body must be a JSON object | O corpo da requisição deve ser um objeto JSON",
+                      "code": "INVALID_BODY"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A number key (`NUMBER_SCOPE_NOT_ALLOWED`), or a role without the permission (`PERMISSION_DENIED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This endpoint requires a tenant-scoped API key",
+                  "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND`: no number with that id in the workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp number not found in this workspace | Número de WhatsApp não encontrado neste workspace",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`NUMBER_KEY_LIMIT_REACHED`: the number already has 20 live keys (`limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This number already has 20 API keys, which is the limit | Este número já tem 20 API keys, que é o limite",
+                  "code": "NUMBER_KEY_LIMIT_REACHED",
+                  "limit": 20
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure: `{ \"error\": \"Internal server error\" }`, no `code`."
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/api-keys/{keyId}": {
+      "delete": {
+        "summary": "Revoke a named number key",
+        "description": "Revokes one NAMED key of this number; the next request with it gets `401`. With an account key, Owner or Admin (`apikeys:rotate`). Idempotent: revoking a key that is already revoked also answers `200`. The default key cannot be revoked here (`409 PRIMARY_KEY_USE_REGENERATE`) — rotate it with `POST /v1/api-keys/regenerate`. A key of another number → `404 API_KEY_NOT_FOUND`.\n\n**Auth:** a workspace key (`ps_workspace_`) or an account key (`ps_account_`) with `x-workspace-id`. A number key (`ps_number_`) gets `403 NUMBER_SCOPE_NOT_ALLOWED`. Errors carry a bilingual `error` (English | Português) and a `code`. Sent with `Cache-Control: no-store`.",
+        "tags": [
+          "API Keys"
+        ],
+        "operationId": "delete_numbers_api_keys_keyid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Number id or the number's primary instance id, as returned by `GET /v1/numbers`.",
+            "example": "cmh2wn0010001nm8example2k"
+          },
+          {
+            "name": "keyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Key id, from `GET /v1/numbers/{id}/api-keys`.",
+            "example": "cmh2nk7770004ak8example9m"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoked",
+            "content": {
+              "application/json": {
+                "example": {
+                  "revoked": true,
+                  "id": "cmh2nk7770004ak8example9m"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "no-store"
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A number key (`NUMBER_SCOPE_NOT_ALLOWED`), or a role without the permission (`PERMISSION_DENIED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This endpoint requires a tenant-scoped API key",
+                  "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND`, or `API_KEY_NOT_FOUND`: no key with that id on this number.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "numberNotFound": {
+                    "summary": "NUMBER_NOT_FOUND",
+                    "value": {
+                      "error": "WhatsApp number not found in this workspace | Número de WhatsApp não encontrado neste workspace",
+                      "code": "NUMBER_NOT_FOUND"
+                    }
+                  },
+                  "keyNotFound": {
+                    "summary": "API_KEY_NOT_FOUND",
+                    "value": {
+                      "error": "API key not found for this number | API key não encontrada para este número",
+                      "code": "API_KEY_NOT_FOUND"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`PRIMARY_KEY_USE_REGENERATE`: the id is the default key — rotate it with `POST /v1/api-keys/regenerate`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The number's default key cannot be revoked; regenerate it instead (POST /v1/api-keys/regenerate) | A chave padrão do número não pode ser revogada; gere uma nova no lugar dela (POST /v1/api-keys/regenerate)",
+                  "code": "PRIMARY_KEY_USE_REGENERATE"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure: `{ \"error\": \"Internal server error\" }`, no `code`."
+          }
+        }
+      }
+    },
     "/v1/webhooks": {
       "get": {
         "summary": "List webhooks",
