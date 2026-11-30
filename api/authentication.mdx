@@ -1,23 +1,20 @@
 ---
 title: "API Authentication with x-api-key | Pilot Status"
 sidebarTitle: "Authentication"
-description: "Authenticate with the x-api-key or x-api-key-id header, the ps_number_, ps_workspace_ and ps_account_ key prefixes, number-scoped vs tenant-scoped keys, account keys with x-workspace-id, and key rotation."
+description: "Authenticate with the x-api-key header (or Authorization: Bearer ps_), the ps_number_, ps_workspace_ and ps_account_ key prefixes, number-scoped vs tenant-scoped keys, account keys with x-workspace-id, and key rotation."
 mode: "wide"
 ---
 
 # API Authentication
 
-Every request to the Pilot Status API requires an API key in one of these headers:
-
-- `x-api-key`: the raw key (`ps_*`)
-- `x-api-key-id`: the API key ID (the backend resolves it internally)
+Every request to the Pilot Status API requires an API key in the `x-api-key` header: the raw key (`ps_*`).
 
 <Note>
   A `ps_` key also works as `Authorization: Bearer ps_...` (for clients that only know Bearer, such as n8n's HTTP node). Any Bearer value that does **not** start with `ps_` is read as an OAuth access token ([Key types](/concepts/key-types#what-each-credential-can-call)). When both `x-api-key` and a Bearer are sent, `x-api-key` wins. An account key sent as Bearer still needs `x-workspace-id`.
 </Note>
 
 <Note>
-  **Prefer `x-api-key`.** A key id is an identifier, not a secret: it is shown and logged in places a key never is. Authentication with `x-api-key-id` **alone** can be switched off by the platform; once it is, it gets `401 API_KEY_ID_ONLY_NOT_ACCEPTED`. Sending `x-api-key-id` together with `x-api-key` keeps working, as long as both name the same key — otherwise `401` `API key headers mismatch`.
+  **`x-api-key-id` is not a credential.** A key id is an identifier, not a secret: it is shown and logged in places a key never is. A request that sends **only** `x-api-key-id` gets `401 API_KEY_ID_ONLY_NOT_ACCEPTED`, whether the id exists or not. `x-api-key-id` may still accompany `x-api-key`, as long as both name the same key — otherwise `401` `API key headers mismatch`.
 </Note>
 
 ## Key prefix
@@ -36,7 +33,7 @@ All raw keys start with `ps_`. Keys created from 2026-10-28 on also carry their 
 
 ## Key scope (number vs tenant)
 
-Every API key has a **scope** that determines which endpoints it can call. Both scopes authenticate the same way (`x-api-key: ps_*` or `x-api-key-id`).
+Every API key has a **scope** that determines which endpoints it can call. Both scopes authenticate the same way (`x-api-key: ps_*`).
 
 | Scope | Bound to | Can call | Where to find it |
 | --- | --- | --- | --- |
@@ -103,16 +100,11 @@ curl "https://pilotstatus.com.br/v1/messages/msg_abc" \
   -H "x-api-key: ps_your_key_here"
 ```
 
-```bash x-api-key-id
-curl "https://pilotstatus.com.br/v1/messages/msg_abc" \
-  -H "x-api-key-id: ck_xxx"
-```
-
 </CodeGroup>
 
 ## Common errors
 
-- `401` — missing or invalid credential. The body is `{ "error": "…" }` with no `code`: `Missing x-api-key, x-api-key-id or Authorization Bearer token`, `Invalid API key` (unknown or revoked key), `API key headers mismatch` (`x-api-key` and `x-api-key-id` name different keys) or `Invalid or expired access token` (Bearer). The one exception is `API_KEY_ID_ONLY_NOT_ACCEPTED`, above.
+- `401` — missing or invalid credential. The body is `{ "error": "…" }` with no `code`: `Missing x-api-key or Authorization Bearer token`, `Invalid API key` (unknown or revoked key), `API key headers mismatch` (`x-api-key` and `x-api-key-id` name different keys) or `Invalid or expired access token` (Bearer). The one exception is `401 API_KEY_ID_ONLY_NOT_ACCEPTED` (only `x-api-key-id` sent), which carries a `code`.
 - `403` — valid key, but operation blocked (e.g., a tenant-scoped key calling a per-number action endpoint → `code: "TENANT_SCOPE_NOT_ALLOWED"`, or a number-scoped key calling a tenant-only endpoint → `code: "NUMBER_SCOPE_NOT_ALLOWED"`, or a number-scoped key trying to create a number → `code: "NUMBER_KEY_CANNOT_CREATE_NUMBER"`).
 - `403 WORKSPACE_ARCHIVED` — the key's workspace was archived; its API is closed.
 - OAuth / MCP tokens follow the user's **live** membership, re-checked on every request (cached for at most 30 seconds): a user who is no longer an active member gets `401 OAUTH_MEMBERSHIP_REVOKED`, and a per-number token none of whose numbers is still in the user's scope gets `401 OAUTH_GRANT_NUMBERS_REVOKED`. Both carry `WWW-Authenticate: Bearer error="invalid_token"` — sign in again. A role or number change applies on the next request: the token reaches only what the user can reach today.

@@ -1,23 +1,20 @@
 ---
 title: "Autenticação da API com x-api-key | Pilot Status"
 sidebarTitle: "Autenticação"
-description: "Autentique-se com o cabeçalho x-api-key ou x-api-key-id, os prefixos de chave ps_number_, ps_workspace_ e ps_account_, chaves com escopo de número vs. escopo de tenant, chaves de conta com x-workspace-id e rotação de chaves."
+description: "Autentique-se com o cabeçalho x-api-key (ou Authorization: Bearer ps_), os prefixos de chave ps_number_, ps_workspace_ e ps_account_, chaves com escopo de número vs. escopo de tenant, chaves de conta com x-workspace-id e rotação de chaves."
 mode: "wide"
 ---
 
 # Autenticação da API
 
-Toda requisição à API do Pilot Status exige uma chave de API em um destes cabeçalhos:
-
-- `x-api-key`: a chave bruta (`ps_*`)
-- `x-api-key-id`: o ID da chave de API (o backend resolve internamente)
+Toda requisição à API do Pilot Status exige uma chave de API no cabeçalho `x-api-key`: a chave bruta (`ps_*`).
 
 <Note>
   Uma chave `ps_` também funciona como `Authorization: Bearer ps_...` (para clientes que só sabem mandar Bearer, como o nó HTTP do n8n). Qualquer valor Bearer que **não** comece com `ps_` é lido como token de acesso OAuth ([Tipos de chave](/pt-BR/concepts/key-types#o-que-cada-credencial-pode-chamar)). Quando chegam `x-api-key` e um Bearer, vale o `x-api-key`. Uma chave de conta enviada como Bearer continua precisando de `x-workspace-id`.
 </Note>
 
 <Note>
-  **Prefira `x-api-key`.** O id de uma chave é um identificador, não um segredo: ele aparece e é registrado em lugares onde a chave nunca aparece. A autenticação **só** com `x-api-key-id` pode ser desligada pela plataforma; a partir daí ela recebe `401 API_KEY_ID_ONLY_NOT_ACCEPTED`. Enviar `x-api-key-id` junto com `x-api-key` continua funcionando, desde que os dois indiquem a mesma chave — senão, `401` `API key headers mismatch`.
+  **O `x-api-key-id` não é credencial.** O id de uma chave é um identificador, não um segredo: ele aparece e é registrado em lugares onde a chave nunca aparece. Uma requisição que envia **só** o `x-api-key-id` recebe `401 API_KEY_ID_ONLY_NOT_ACCEPTED`, exista o id ou não. O `x-api-key-id` ainda pode acompanhar o `x-api-key`, desde que os dois indiquem a mesma chave — senão, `401` `API key headers mismatch`.
 </Note>
 
 ## Prefixo da chave
@@ -36,7 +33,7 @@ Todas as chaves brutas começam com `ps_`. As chaves criadas a partir de 28/10/2
 
 ## Escopo da chave (número vs. tenant)
 
-Toda chave de API tem um **escopo** que determina quais endpoints ela pode chamar. Ambos os escopos autenticam da mesma forma (`x-api-key: ps_*` ou `x-api-key-id`).
+Toda chave de API tem um **escopo** que determina quais endpoints ela pode chamar. Ambos os escopos autenticam da mesma forma (`x-api-key: ps_*`).
 
 | Escopo | Vinculada a | Pode chamar | Onde encontrar |
 | --- | --- | --- | --- |
@@ -103,16 +100,11 @@ curl "https://pilotstatus.com.br/v1/messages/msg_abc" \
   -H "x-api-key: ps_your_key_here"
 ```
 
-```bash x-api-key-id
-curl "https://pilotstatus.com.br/v1/messages/msg_abc" \
-  -H "x-api-key-id: ck_xxx"
-```
-
 </CodeGroup>
 
 ## Erros comuns
 
-- `401` — credencial ausente ou inválida. O corpo é `{ "error": "…" }`, sem `code`: `Missing x-api-key, x-api-key-id or Authorization Bearer token`, `Invalid API key` (chave desconhecida ou revogada), `API key headers mismatch` (`x-api-key` e `x-api-key-id` indicam chaves diferentes) ou `Invalid or expired access token` (Bearer). A única exceção é o `API_KEY_ID_ONLY_NOT_ACCEPTED`, acima.
+- `401` — credencial ausente ou inválida. O corpo é `{ "error": "…" }`, sem `code`: `Missing x-api-key or Authorization Bearer token`, `Invalid API key` (chave desconhecida ou revogada), `API key headers mismatch` (`x-api-key` e `x-api-key-id` indicam chaves diferentes) ou `Invalid or expired access token` (Bearer). A única exceção é o `401 API_KEY_ID_ONLY_NOT_ACCEPTED` (só o `x-api-key-id` enviado), que traz `code`.
 - `403` — chave válida, mas operação bloqueada (ex.: uma chave com escopo de tenant chamando um endpoint de ação por número → `code: "TENANT_SCOPE_NOT_ALLOWED"`, ou uma chave com escopo de número chamando um endpoint exclusivo de tenant → `code: "NUMBER_SCOPE_NOT_ALLOWED"`, ou uma chave com escopo de número tentando criar um número → `code: "NUMBER_KEY_CANNOT_CREATE_NUMBER"`).
 - `403` — chave válida, mas operação bloqueada (ex.: uma chave com escopo de tenant chamando um endpoint de ação por número → `code: "TENANT_SCOPE_NOT_ALLOWED"`, ou uma chave com escopo de número chamando um endpoint exclusivo de tenant → `code: "NUMBER_SCOPE_NOT_ALLOWED"`).
 - Tokens OAuth / MCP seguem a participação **atual** do usuário, conferida a cada requisição (em cache por no máximo 30 segundos): um usuário que não é mais membro ativo recebe `401 OAUTH_MEMBERSHIP_REVOKED`, e um token por número em que nenhum dos números continua no escopo do usuário recebe `401 OAUTH_GRANT_NUMBERS_REVOKED`. Os dois vêm com `WWW-Authenticate: Bearer error="invalid_token"` — entre de novo. Uma mudança de papel ou de números vale na requisição seguinte: o token alcança só o que o usuário alcança hoje.
