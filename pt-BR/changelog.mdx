@@ -6,6 +6,55 @@ icon: "clock-rotate-left"
 
 O que há de novo na plataforma Pilot Status — novidades de API, mudanças e correções notáveis. Assine pelo ícone RSS acima.
 
+<Update label="2026-11-29" tags={["API", "Security", "MCP", "Dashboard"]}>
+  ## Chaves de API podem bloquear operações destrutivas
+
+  **Cada chave de API agora tem uma opção que bloqueia operações destrutivas**, em **Chaves de API** no painel. Com o bloqueio ligado, toda operação destrutiva feita com essa chave (apagar template, webhook, número ou membro; desconectar; arquivar; sobrescrever configurações) responde **`403 DESTRUCTIVE_OPERATIONS_BLOCKED`**, qualquer que seja o cliente: ferramenta do MCP, Code Mode, n8n, os SDKs ou chamada REST direta. Leituras e envio de mensagens continuam funcionando. [Como bloquear](/pt-BR/integrations/mcp-server#confirmação-para-ferramentas-destrutivas)
+
+  - **Quem muda:** só o dono ou um admin do workspace; toda mudança fica registrada.
+  - **Padrão:** chaves novas começam **permitidas**, então nada muda numa integração até você bloquear.
+</Update>
+
+<Update label="2026-11-29" tags={["SDK", "n8n", "MCP"]}>
+  ## SDKs, nó do n8n e CLI: novas versões
+
+  **Novas versões dos SDKs Node e Python, do nó do n8n e da CLI.** [SDKs](/pt-BR/integrations/sdks) · [n8n](/pt-BR/integrations/n8n) · [Skill + CLI](/pt-BR/integrations/skill-cli)
+
+  - **Header do cliente:** toda requisição de `@pilot-status/sdk` 0.29.0, `pilot-status` 1.28.0 (Python) e `n8n-nodes-pilot-status` 2.21.0 envia `x-pilot-status-client` (`sdk-node/<versão>`, `sdk-python/<versão>`, `n8n/<versão>`), para que chamadas feitas do navegador sejam identificadas como esse cliente.
+  - **Anúncios por número** (`@pilot-status/sdk` 0.28.0, `pilot-status` 1.27.0, n8n 2.21.0): contas de anúncio e páginas de lead aceitam `whatsappNumberId` opcional; vincular conta de anúncio com chave de workspace exige o número. Novos códigos de erro `422 ADS_REQUIRE_OFFICIAL_NUMBER` e `409 AD_ACCOUNT_LINKED_TO_ANOTHER_NUMBER`.
+  - **Python 1.27.0:** adiciona `flows.get_json()`. `numbers.connect()` e `numbers.get_status()` não aceitam mais `link=` (não tinha efeito); passá-lo gera `TypeError`.
+  - **n8n 2.21.0 cobre todo endpoint público do `/v1`.** Novos recursos **Chatwoot**, **Workspace Member**, **Branding** e **Subscription** (números extras); novas operações como **Number → Get Many**, **Webhook → Get Many / Update / Get Logs**, **Template → Create / Update**, gestão de grupos, linhas telefônicas, endpoint e traces de Flow, **Conversation → Get Many**, **Meta Pricing**, **Embed → Create Session** e **Knowledge → Search**.
+  - **Credenciais do n8n para segredos:** o access token e o app secret da Meta (**Number → Create Meta Number**) e o user access token do Chatwoot agora vêm das novas credenciais **Pilot Status Meta Number** e **Pilot Status Chatwoot**, guardadas criptografadas pelo n8n em vez de no JSON do workflow.
+  - **Correções no n8n:** o dropdown de grupos vinha sempre vazio e agora lista os grupos; as operações antigas de Flow agora codificam o id do Flow na URL.
+  - **CLI 0.1.2:** 182 comandos, seguindo o catálogo do MCP (arquivar conversa, bloquear contato, linhas telefônicas, chaves de API do número, endpoint e preview de Flow, reenvio de mensagem e mais).
+</Update>
+
+<Update label="2026-11-28" tags={["SDK", "MCP"]}>
+  ## SDKs e MCP cobrem toda a API pública
+
+  **Os SDKs Node e Python e o servidor MCP agora alcançam todo endpoint público do `/v1`** que uma integração pode usar. [SDKs](/pt-BR/integrations/sdks) · [Ferramentas do MCP](/pt-BR/integrations/mcp-tools)
+
+  - **`@pilot-status/sdk` 0.27.0 e `pilot-status` 1.25.0 (Python):** chaves de número com nome (`/v1/numbers/{numberId}/api-keys`), `workspace.webhooks.rotateSecret`, `messages.unreadCounts` / `resend`, `apiKeys.regenerate` (revoga a chave que chama), gestão de membros do workspace, JSON, preview, traces e endpoint de Flow, linhas telefônicas e ativações, bloquear/desbloquear contato e arquivar/desarquivar conversa, e `knowledge.search`.
+  - **Python igual ao Node:** novos recursos `branding`, `chatwoot`, `conversations`, `embed`, `flows`, `meta.pricing`, `service_window`, `subscription`, `groups`, `webhooks` e mais. `projects.list` / `projects.create` e `numbers.upgrade_to_dual` foram removidos: as rotas não existem e sempre devolviam 404.
+  - **MCP:** 182 ferramentas, uma para cada endpoint público que um agente pode usar.
+</Update>
+
+<Update label="2026-11-27" tags={["Webhooks", "SDK", "n8n"]}>
+  ## Conversa arquivada e contato bloqueado como eventos de webhook
+
+  **Números de QR code (API não oficial) agora enviam `chat.archived` e `chat.unarchived`** quando uma conversa é arquivada ou desarquivada no celular, e **`contact.blocked` / `contact.unblocked`** quando um contato é bloqueado ou desbloqueado. O `contact.*` começa com a próxima versão da plataforma. Números da API oficial da Meta não enviam esses eventos. [Eventos](/pt-BR/api/webhooks/events)
+
+  - **SDKs:** os quatro eventos têm tipo no `@pilot-status/sdk` 0.26.0 e no `pilot-status` 1.24.0 (Python).
+  - **n8n (`n8n-nodes-pilot-status` 2.19.0):** o Trigger oferece os quatro eventos; o envio ganhou o campo **Message Type** (texto, template, mídia, interativo); e **Workspace Webhook → Rotate Secret** troca o segredo de um webhook do workspace.
+  - **Painel:** o seletor de eventos do webhook lista os quatro, marcados "só QR Code".
+</Update>
+
+<Update label="2026-11-27" tags={["Webhooks"]}>
+  ## `number.disconnected` agora dispara em números Meta
+
+  **Quando a Pilot Status perde o acesso a um número da Meta Cloud API** — nosso app removido da WABA ou a WABA desvinculada —, o `number.disconnected` sai na hora, um por número ativo daquela WABA, com `errorCode` `meta_partner_removed` ou `meta_account_offboarded`. Mesmo payload dos números web; não altera o status de saúde. Se o health check depois confirmar a perda (`meta_access_revoked`), não sai um segundo evento; quando o acesso volta, sai um `number.connected`. Um número já bloqueado por outro motivo não recebe o evento. Números web nativos não mudam. [Detalhes](/pt-BR/api/webhooks/events#number-disconnected)
+</Update>
+
 <Update label="2026-11-11" tags={["API", "MCP", "SDK"]}>
   ## Stories: por que um story falhou
 
@@ -663,7 +712,7 @@ O que há de novo na plataforma Pilot Status — novidades de API, mudanças e c
 
   Webhooks criados **antes** de hoje não têm segredo e continuam sem assinatura: ligar verificação por baixo de uma integração viva é, por si só, uma interrupção. O `POST /v1/webhooks/{id}/rotate-secret` liga num deles, e é também a única forma de recuperar um segredo perdido. Leia o `hasSecret` para distinguir os dois casos antes de decidir se o seu receptor pode recusar entrega sem assinatura. [Detalhes](/pt-BR/api/webhooks/configure#verifique-a-assinatura)
 
-  **`number.health_*` já não precisa de `"*"`.** A família — `number.health_degraded`, `number.health_blocked`, `number.health_shadowban`, `number.recovered`, `number.inbound_stalled`, `number.inbound_recovered` — está no seletor de eventos. Ela sempre foi despachada, mas só a quem tinha assinado tudo; assinar exatamente o que se queria significava não receber sinal de saúde nenhum. Num número Meta isso é a história inteira, porque `number.disconnected` não dispara lá. [Detalhes](/pt-BR/api/webhooks/events#saúde-do-número-—-assinável-desde-15/09/2026)
+  **`number.health_*` já não precisa de `"*"`.** A família — `number.health_degraded`, `number.health_blocked`, `number.health_shadowban`, `number.recovered`, `number.inbound_stalled`, `number.inbound_recovered` — está no seletor de eventos. Ela sempre foi despachada, mas só a quem tinha assinado tudo; assinar exatamente o que se queria significava não receber sinal de saúde nenhum. Num número Meta isso é a história inteira, porque `number.disconnected` não dispara lá. *(Substituído em 27/11/2026: o evento agora dispara também em número oficial (Meta) — veja [27/11/2026](/pt-BR/changelog#2026-11-27).)* [Detalhes](/pt-BR/api/webhooks/events#saúde-do-número-—-assinável-desde-15/09/2026)
 
   **`Idempotency-Key` em número Meta.** O envelope nativo passa a levar o cabeçalho, chaveado `<field>:<wamid>:<type>` — deliberadamente não só o wamid, porque a Meta entrega o mesmo wamid duas vezes com conteúdos diferentes. O corpo do envelope fica **inalterado**: a chave viaja só no cabeçalho, então o que você recebe continua byte a byte o que a Meta mandou.
 

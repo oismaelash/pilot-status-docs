@@ -39,15 +39,15 @@ A integração é configurada **por número** na página **Chatwoot** do painel 
     - **User Access Token** — nas configurações de perfil do seu Chatwoot.
   </Step>
   <Step title="Conecte no Pilot Status">
-    Abra a página **Chatwoot** no painel, selecione o número de WhatsApp e cole os três valores. O Pilot Status **cria automaticamente a inbox e o webhook** na sua conta Chatwoot — você nunca cola uma URL de webhook manualmente. Números não oficiais (web/QR) recebem uma **inbox de API** (espelho de mensagens); **números oficiais Meta Cloud** recebem uma **inbox nativa `whatsapp_cloud`** — veja o pré-requisito abaixo.
+    Abra a página **Chatwoot** no painel, selecione o número de WhatsApp e cole os três valores. O Pilot Status **cria automaticamente a inbox e o webhook** na sua conta Chatwoot — você nunca cola uma URL de webhook manualmente. No **Automático**, todo número recebe uma **inbox de API** (espelho de mensagens, Modelo A), em qualquer Chatwoot, sem configurar nada na Meta nem no Chatwoot. A **inbox nativa `whatsapp_cloud`** (Modelo B, com chamadas) é opção avançada: só vem escolhendo **Nativo**, num Chatwoot self-hosted — veja o pré-requisito abaixo.
   </Step>
   <Step title="Converse">
-    Mensagens recebidas do WhatsApp (incluindo mídia) abrem conversas na nova inbox; as respostas dos agentes voltam para o WhatsApp. O histórico de mensagens e o status de entrega permanecem sincronizados.
+    Mensagens recebidas do WhatsApp (incluindo mídia) abrem conversas na nova inbox; as respostas dos agentes voltam para o WhatsApp. O histórico de mensagens e o [status de entrega](#status-de-entrega-no-chatwoot) permanecem sincronizados.
   </Step>
 </Steps>
 
 <Warning>
-  **Números oficiais (API Meta Cloud) exigem `WHATSAPP_CLOUD_BASE_URL`.** Para um número oficial, o Pilot Status cria uma **inbox nativa `whatsapp_cloud`** (pré-preenchida com o phone number ID, o WABA ID e sua chave `ps_`) para que o Chatwoot fale com a Meta através da camada do Pilot Status. O `WHATSAPP_CLOUD_BASE_URL` global do seu Chatwoot **self-hosted** precisa apontar para a camada Meta do Pilot Status **antes** de conectar:
+  **Números oficiais (API Meta Cloud) exigem `WHATSAPP_CLOUD_BASE_URL`.** Quando um número oficial usa o Modelo B, o Pilot Status cria uma **inbox nativa `whatsapp_cloud`** (pré-preenchida com o phone number ID, o WABA ID e sua chave `ps_`) para que o Chatwoot fale com a Meta através da camada do Pilot Status. O `WHATSAPP_CLOUD_BASE_URL` global do seu Chatwoot **self-hosted** precisa apontar para a camada Meta do Pilot Status **antes** de conectar:
 
   ```env
   WHATSAPP_CLOUD_BASE_URL=https://pilotstatus.com.br/api/layer/meta
@@ -62,7 +62,7 @@ Todo número conecta em um de dois modos. Escolha no seletor **Modo de canal** n
 
 - **Espelho via API (Modelo A)** — o Pilot Status espelha mensagens e mídia para uma **inbox de API** do Chatwoot. Só chat (sem voz nativa). **Não** depende de `WHATSAPP_CLOUD_BASE_URL`, então funciona em Chatwoot **compartilhado**.
 - **Nativo WhatsApp Cloud (Modelo B)** — o Chatwoot fala com a Meta direto pela camada do Pilot Status, via inbox nativa `whatsapp_cloud`. Habilita **voz/chamada nativa** e mensagem nativa (sem espelho). Exige Chatwoot **dedicado** com `WHATSAPP_CLOUD_BASE_URL` apontando para a camada (veja o aviso acima).
-- **Automático** (padrão) — números oficiais → nativo; não oficiais → espelho.
+- **Automático** (padrão) — sempre o espelho (Modelo A), em qualquer Chatwoot e qualquer número. O Modelo B só escolhendo **Nativo**. Uma integração que já roda na inbox nativa continua nela ao reconectar.
 
 Os dois modos entregam texto e mídia (imagem, áudio, vídeo, documento). A escolha depende de três perguntas: o número é oficial ou não oficial, o Chatwoot é compartilhado ou dedicado, e você precisa de voz nativa.
 
@@ -71,8 +71,8 @@ Os dois modos entregam texto e mídia (imagem, áudio, vídeo, documento). A esc
 | Conecta num Chatwoot **compartilhado** que já tem outros números Meta **diretos** | **Espelho via API (A)** | O nativo mudaria uma configuração **global** do Chatwoot e derrubaria esses números (a camada só aceita chave `ps_`). |
 | Usa um número **não oficial** (web/QR) | **Espelho via API (A)** | Mensagem de não oficial só desce por espelho; o nativo aqui serviria só para voz (e ainda exige Chatwoot dedicado). |
 | Tem Chatwoot **dedicado** \+ número **oficial** \+ precisa de **voz/chamada nativa** | **Nativo Cloud (B)** | Único modo com chamada nativa; a mensagem fica nativa (sem espelho = menos partes móveis). |
-| Tem Chatwoot **dedicado** \+ número oficial, **só chat** | Qualquer um — **Automático** leva ao nativo | Fique no espelho se o número puder ir para um Chatwoot compartilhado depois (evita retrabalho). |
-| Quer o **menor atrito**, sem restrição de instância | **Automático** | Acerta o caso comum: oficial → nativo, não oficial → espelho. |
+| Tem Chatwoot **dedicado** \+ número oficial, **só chat** | Espelho — é o que o **Automático** escolhe | Não exige configuração. Escolha Nativo só se precisar de chamadas. |
+| Quer o **menor atrito**, sem restrição de instância | **Automático** | Sempre o espelho (Modelo A). |
 
 <Warning>
   **Trocar de modo = reconexão.** Quando a troca muda o tipo de inbox (espelho via API ↔ nativo WhatsApp Cloud), o Chatwoot ganha uma **inbox nova** e a antiga para de receber mensagens. Os mapeamentos de conversa são resetados, então as mensagens novas abrem conversas novas; conversas abertas não migram e o histórico não é copiado sozinho (use **Enviar histórico para o Chatwoot**, mais abaixo). Uma troca que mantém o mesmo tipo de inbox mantém a atual. O mesmo reset acontece sempre que uma reconexão ou uma atualização de credenciais precisa recriar a inbox (por exemplo, ela foi apagada no Chatwoot). Quando possível, escolha o modo antes de conectar.
@@ -105,6 +105,25 @@ Um [Flow do WhatsApp](/pt-BR/concepts/flows) enviado carrega as respostas em `in
 <Note>
   Uma nota que falha ao ser publicada não é retentada — a bolha e a resposta guardada já estão lá, e repetir o espelho mostraria ao atendente o mesmo formulário duas vezes. O evento é a cópia que retenta.
 </Note>
+
+## Status de entrega no Chatwoot
+
+As mensagens de saída mostram no Chatwoot os tiques de entrega do WhatsApp. Isso vale para as respostas dos atendentes, para as mensagens que você envia pela API do Pilot Status e para as enviadas pelo app do WhatsApp no celular.
+
+| Status no Pilot Status | No Chatwoot |
+| --- | --- |
+| `SENT` | Enviada |
+| `DELIVERED` | Entregue |
+| `READ` | Lida |
+| `FAILED` | Falhou, com o motivo na própria bolha |
+| `QUEUED`, `CANCELED` | Não aparecem: o Chatwoot não tem equivalente, então a bolha fica como foi postada |
+
+- **Só mensagens de saída.** Mensagens do cliente não têm status de entrega.
+- **O status nunca volta atrás.** Um recibo atrasado não desfaz um mais novo: uma mensagem já lida continua lida quando chega um "entregue" atrasado.
+- **A falha mostra o motivo.** A bolha que falhou traz um motivo legível (por exemplo, por que o WhatsApp recusou), e o atendente não precisa abrir os Logs para saber o que houve.
+- **Mão única.** O status vai do WhatsApp para o Chatwoot. Abrir ou ler uma conversa no Chatwoot não marca as mensagens do cliente como lidas no WhatsApp.
+- **Nativo Cloud (Modelo B):** a inbox nativa do Chatwoot recebe os status da Meta direto e os aplica; o Pilot Status não os repassa.
+- **Pausar a integração** (veja [Pausar ou desconectar](#pausar-ou-desconectar)) também para as atualizações de status.
 
 ## O que o atendente vê no Chatwoot
 

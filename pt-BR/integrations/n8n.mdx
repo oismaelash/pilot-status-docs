@@ -24,9 +24,26 @@ Esta página mostra como configurar os dois e traz workflows para importar e ada
     Quais outros campos preencher depende do tipo de chave: veja [Escolha a chave de API](#escolha-a-chave-de-api) abaixo. Deixe a **Base URL** no padrão (`https://pilotstatus.com.br`).
   </Step>
   <Step title="Adicione um node Pilot Status">
-    Escolha um **Resource** (por exemplo **Message**) e uma **Operation** (por exemplo **Send**). O menu **Template ID** carrega os templates do número da credencial.
+    Escolha um **Resource** (por exemplo **Message**) e uma **Operation** (por exemplo **Send**). Logo abaixo do destinatário, escolha o **Message Type**: **Text** para texto livre ou **Template** para um template aprovado; o menu **Template ID** carrega os templates do número da credencial.
   </Step>
 </Steps>
+
+## Escolha o tipo de mensagem
+
+Em **Message → Send**, o campo **Message Type** fica logo abaixo do destinatário (**Send To** e o número, grupo ou canal) e define os campos que aparecem:
+
+| Message Type | Campos | O que vai no corpo |
+| --- | --- | --- |
+| **Template** (padrão) | **Template ID**, **Variables** | `templateId` e `variables` |
+| **Text** | **Text** (obrigatório) | só `text`, sem `templateId` nem `variables` |
+| **Media** | **Media URL** (obrigatório), **Media Type**, **Caption** | `media`, `mediaType` e a legenda em `text` |
+| **Interactive** | **Text** (obrigatório) + botões, lista, carrossel ou Flow em **Additional Fields** | `text` e o bloco interativo |
+
+Texto livre em número oficial só é entregue dentro da janela de 24 horas aberta pelo contato; fora dela, use **Template**.
+
+<Note>
+  O campo existe a partir da versão **2.19.0** do node. Workflows salvos antes dele abrem como **Template** e enviam exatamente o mesmo corpo de antes, inclusive o texto em **Additional Fields → Text**, então não é preciso mexer neles. Os JSONs desta página usam esse formato antigo de propósito, para funcionar em qualquer versão.
+</Note>
 
 ## Escolha a chave de API
 
@@ -65,6 +82,10 @@ O Pilot Status tem três tipos de chave ([detalhes](/pt-BR/concepts/key-types)).
 </Steps>
 
 O Trigger repassa o corpo entregue sem alterar nada: `$json` é exatamente o que o Pilot Status enviou.
+
+<Note>
+  **Trocar o segredo de assinatura.** Para webhooks de workspace, o node tem **Workspace Webhook → Rotate Secret** (`POST /v1/workspace/webhooks/{id}/rotate-secret`, sem corpo). A resposta `{ id, hasSecret: true, secret }` traz o novo `plwh_…` **uma única vez**, e o segredo antigo para de valer na hora: atualize o **Signing Secret** do Trigger logo em seguida, senão ele passa a responder `401`. Com chave de conta (`ps_account_`), preencha o **Workspace ID** da credencial (vai como `x-workspace-id`).
+</Note>
 
 ### Dois formatos de webhook
 
@@ -218,6 +239,8 @@ return $input.all().map(({ json }) => {
 ## Comece pelo seu tipo de número
 
 Cada workflow abaixo responde todo texto que um contato envia com `Recebemos sua mensagem: <o texto dele>`. Importe o do seu número para ver os eventos chegando e depois siga para as receitas. Os quatro começam igual, **Pilot Status Trigger → Normalize → Inbound text?**; só a resposta muda.
+
+Antes de testar, cadastre a **Production URL** do Trigger no painel como mostra [Receba eventos com o Trigger](#receba-eventos-com-o-trigger): **Webhooks → Novo Webhook**, escolha o número, cole a URL, marque os eventos e salve. Sem isso o Trigger nunca recebe nada.
 
 <Tabs>
   <Tab title="API Pilot Status">
@@ -822,6 +845,15 @@ Você envia um template aprovado com dois botões de resposta rápida, **Confirm
 
 O que trocar: o `templateId` (`appointment_confirmation`), o número de destino, as variáveis e os dois rótulos em **Which button?**, que precisam ser iguais aos botões do template (maiúsculas e minúsculas não importam).
 
+<Steps>
+  <Step title="Cadastre a URL do Trigger no Pilot Status">
+    Depois de importar, abra o node **Pilot Status Trigger** e copie a **Production URL**. No painel do Pilot Status, abra **Webhooks → Novo Webhook**, escolha **o mesmo número da credencial**, cole a URL, marque todos os eventos (o Trigger está em **All Events**) e salve. Copie o **segredo de assinatura** que aparece ao salvar e cole em **Signing Secret** no Trigger.
+  </Step>
+  <Step title="Ative o workflow">
+    A **Production URL** só recebe eventos com o workflow ativo. Para testar no editor, cadastre a **Test URL** e clique em **Listen for test event**.
+  </Step>
+</Steps>
+
 <Accordion title="JSON do workflow — receita 1">
 ```json
 {
@@ -1079,6 +1111,15 @@ O que trocar: a mensagem de sistema do **AI Agent**, o modelo e a credencial da 
 <Tip>
   Mensagens de grupo chegam como `message.group` e não são tratadas aqui, então o agente não responde em grupos.
 </Tip>
+
+<Steps>
+  <Step title="Cadastre a URL do Trigger no Pilot Status">
+    Depois de importar, abra o node **Pilot Status Trigger** e copie a **Production URL**. No painel do Pilot Status, abra **Webhooks → Novo Webhook**, escolha **o mesmo número da credencial**, cole a URL, marque todos os eventos (o Trigger está em **All Events**) e salve. Copie o **segredo de assinatura** que aparece ao salvar e cole em **Signing Secret** no Trigger.
+  </Step>
+  <Step title="Ative o workflow">
+    A **Production URL** só recebe eventos com o workflow ativo. Para testar no editor, cadastre a **Test URL** e clique em **Listen for test event**.
+  </Step>
+</Steps>
 
 <Accordion title="JSON do workflow — receita 2">
 ```json
@@ -1704,6 +1745,15 @@ Cada vez que alguém envia um [WhatsApp Flow](/pt-BR/guides/flow-responses), as 
 
 O que trocar: `YOUR_SPREADSHEET_ID`. Para ter uma coluna por pergunta, troque o campo `answers` por um campo por resposta, por exemplo `{{ $json.data.response.nota }}`.
 
+<Steps>
+  <Step title="Cadastre a URL do Trigger no Pilot Status">
+    Depois de importar, abra o node **Pilot Status Trigger** e copie a **Production URL**. No painel do Pilot Status, abra **Webhooks → Novo Webhook**, escolha **o mesmo número da credencial**, cole a URL, marque o evento `flow.response_received` e salve. Copie o **segredo de assinatura** que aparece ao salvar e cole em **Signing Secret** no Trigger.
+  </Step>
+  <Step title="Ative o workflow">
+    A **Production URL** só recebe eventos com o workflow ativo. Para testar no editor, cadastre a **Test URL** e clique em **Listen for test event**.
+  </Step>
+</Steps>
+
 <Accordion title="JSON do workflow — receita 5">
 ```json
 {
@@ -1826,6 +1876,28 @@ O que trocar: `YOUR_SPREADSHEET_ID`. Para ter uma coluna por pergunta, troque o 
 }
 ```
 </Accordion>
+
+## Usar como agente (MCP Client Tool)
+
+O node **Pilot Status** executa passos fixos. Para um **AI Agent** do n8n escolher sozinho a ação no WhatsApp (enviar, ler a conversa, consultar um número…), conecte-o ao [servidor MCP hospedado](/pt-BR/integrations/mcp-server) pelo node **MCP Client Tool** do n8n.
+
+1. No node **AI Agent**, adicione a ferramenta **MCP Client Tool**.
+2. **Endpoint:** `https://mcp.pilotstatus.com.br/mcp`.
+3. **Server Transport:** **HTTP Streamable**. Nunca **SSE**: o servidor não fala SSE e responde `405`.
+4. **Authentication:** **Header Auth**, com uma credencial de **Name** `x-api-key` e **Value** igual à sua chave (`ps_...`). Não use **Bearer Auth** com chave `ps_`: um token Bearer é lido como token OAuth e é recusado.
+5. **Tools to Include:** **All**, ou só as ferramentas de que o agente precisa.
+
+```text
+Endpoint:          https://mcp.pilotstatus.com.br/mcp
+Server Transport:  HTTP Streamable
+Authentication:    Header Auth → Name: x-api-key · Value: ps_SUA_CHAVE
+```
+
+<Note>
+  A documentação do próprio n8n para o MCP Client Tool ainda chama o campo de **SSE Endpoint**. As versões recentes do n8n já vêm com HTTP Streamable; seja qual for o rótulo, escolha **HTTP Streamable**.
+</Note>
+
+Passo a passo com telas: [n8n como agente: o nó MCP Client Tool com o WhatsApp da Pilot Status](https://pilotstatus.com.br/pt/blog/n8n-como-agente-mcp-client-tool-whatsapp).
 
 ## Solução de problemas
 

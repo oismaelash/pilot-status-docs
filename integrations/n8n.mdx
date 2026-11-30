@@ -24,9 +24,26 @@ This page shows how to set both up and gives workflows you can import and adapt:
     Which other fields to fill in depends on the kind of key: see [Choose the API key](#choose-the-api-key) below. Leave **Base URL** at its default (`https://pilotstatus.com.br`).
   </Step>
   <Step title="Add a Pilot Status node">
-    Pick a **Resource** (for example **Message**) and an **Operation** (for example **Send**). The **Template ID** dropdown loads the templates of the credential's number.
+    Pick a **Resource** (for example **Message**) and an **Operation** (for example **Send**). Right below the recipient, choose the **Message Type**: **Text** for free text or **Template** for an approved template; the **Template ID** dropdown loads the templates of the credential's number.
   </Step>
 </Steps>
+
+## Choose the message type
+
+In **Message → Send**, the **Message Type** field sits right below the recipient (**Send To** and the number, group or channel) and decides which fields show:
+
+| Message Type | Fields | What goes in the body |
+| --- | --- | --- |
+| **Template** (default) | **Template ID**, **Variables** | `templateId` and `variables` |
+| **Text** | **Text** (required) | only `text`, no `templateId` or `variables` |
+| **Media** | **Media URL** (required), **Media Type**, **Caption** | `media`, `mediaType` and the caption in `text` |
+| **Interactive** | **Text** (required) + buttons, list, carousel or Flow under **Additional Fields** | `text` and the interactive block |
+
+Free text on an official number is only delivered inside the 24-hour window the contact opened; outside it, use **Template**.
+
+<Note>
+  The field exists from node version **2.19.0**. Workflows saved before it open as **Template** and send exactly the same body as before, including the text under **Additional Fields → Text**, so you don't need to touch them. The JSONs on this page use that older format on purpose, so they work on any version.
+</Note>
 
 ## Choose the API key
 
@@ -65,6 +82,10 @@ Pilot Status has three kinds of key ([details](/concepts/key-types)). The creden
 </Steps>
 
 The Trigger passes the delivered body through untouched: `$json` is exactly what Pilot Status sent.
+
+<Note>
+  **Rotating the signing secret.** For workspace webhooks the node has **Workspace Webhook → Rotate Secret** (`POST /v1/workspace/webhooks/{id}/rotate-secret`, no body). The response `{ id, hasSecret: true, secret }` carries the new `plwh_…` **only once**, and the old secret stops working immediately: update the Trigger's **Signing Secret** right away, or it starts answering `401`. With an account key (`ps_account_`), fill the credential's **Workspace ID** (sent as `x-workspace-id`).
+</Note>
 
 ### Two webhook formats
 
@@ -218,6 +239,8 @@ return $input.all().map(({ json }) => {
 ## Start with your number type
 
 Each workflow below answers every text a contact sends with `We got your message: <their text>`. Import the one for your number to see events arrive, then move on to the recipes. All four use the same **Pilot Status Trigger → Normalize → Inbound text?** start; only the reply differs.
+
+Before testing, register the Trigger's **Production URL** in the dashboard as shown in [Receive events with the Trigger](#receive-events-with-the-trigger): **Webhooks → New Webhook**, pick the number, paste the URL, tick the events and save. Without it the Trigger never receives anything.
 
 <Tabs>
   <Tab title="Pilot Status API">
@@ -822,6 +845,15 @@ You send an approved template with two quick-reply buttons, **Confirm** and **Re
 
 What to change: `templateId` (`appointment_confirmation`), the destination number, the variables, and the two labels in **Which button?**, which must match the template's buttons exactly (case is ignored).
 
+<Steps>
+  <Step title="Register the Trigger URL in Pilot Status">
+    After importing, open the **Pilot Status Trigger** node and copy the **Production URL**. In the Pilot Status dashboard, open **Webhooks → New Webhook**, pick **the same number as the credential**, paste the URL, tick all events (the Trigger is set to **All Events**) and save. Copy the **signing secret** shown when you save and paste it into **Signing Secret** on the Trigger.
+  </Step>
+  <Step title="Activate the workflow">
+    The **Production URL** only receives events while the workflow is active. To test in the editor, register the **Test URL** and click **Listen for test event**.
+  </Step>
+</Steps>
+
 <Accordion title="Workflow JSON — recipe 1">
 ```json
 {
@@ -1079,6 +1111,15 @@ What to change: the system message of **AI Agent**, the model, and the OpenAI cr
 <Tip>
   Group messages arrive as `message.group` and are not handled here, so the agent does not answer in groups.
 </Tip>
+
+<Steps>
+  <Step title="Register the Trigger URL in Pilot Status">
+    After importing, open the **Pilot Status Trigger** node and copy the **Production URL**. In the Pilot Status dashboard, open **Webhooks → New Webhook**, pick **the same number as the credential**, paste the URL, tick all events (the Trigger is set to **All Events**) and save. Copy the **signing secret** shown when you save and paste it into **Signing Secret** on the Trigger.
+  </Step>
+  <Step title="Activate the workflow">
+    The **Production URL** only receives events while the workflow is active. To test in the editor, register the **Test URL** and click **Listen for test event**.
+  </Step>
+</Steps>
 
 <Accordion title="Workflow JSON — recipe 2">
 ```json
@@ -1704,6 +1745,15 @@ Each time someone submits a [WhatsApp Flow](/guides/flow-responses), the answers
 
 What to change: `YOUR_SPREADSHEET_ID`. To get one column per question, replace the `answers` field with one field per answer, for example `{{ $json.data.response.nota }}`.
 
+<Steps>
+  <Step title="Register the Trigger URL in Pilot Status">
+    After importing, open the **Pilot Status Trigger** node and copy the **Production URL**. In the Pilot Status dashboard, open **Webhooks → New Webhook**, pick **the same number as the credential**, paste the URL, tick the `flow.response_received` event and save. Copy the **signing secret** shown when you save and paste it into **Signing Secret** on the Trigger.
+  </Step>
+  <Step title="Activate the workflow">
+    The **Production URL** only receives events while the workflow is active. To test in the editor, register the **Test URL** and click **Listen for test event**.
+  </Step>
+</Steps>
+
 <Accordion title="Workflow JSON — recipe 5">
 ```json
 {
@@ -1826,6 +1876,28 @@ What to change: `YOUR_SPREADSHEET_ID`. To get one column per question, replace t
 }
 ```
 </Accordion>
+
+## Use as an agent (MCP Client Tool)
+
+The **Pilot Status** node runs fixed steps. To let an n8n **AI Agent** choose the WhatsApp action by itself (send, read the chat, check a number…), connect it to the [hosted MCP server](/integrations/mcp-server) with n8n's **MCP Client Tool** node.
+
+1. On the **AI Agent** node, add the **MCP Client Tool** tool.
+2. **Endpoint:** `https://mcp.pilotstatus.com.br/mcp`.
+3. **Server Transport:** **HTTP Streamable**. Never **SSE**: the server does not speak it and answers `405`.
+4. **Authentication:** **Header Auth**, with a credential whose **Name** is `x-api-key` and **Value** is your key (`ps_...`). Do not use **Bearer Auth** with a `ps_` key: a Bearer token is read as an OAuth token and rejected.
+5. **Tools to Include:** **All**, or only the tools the agent needs.
+
+```text
+Endpoint:          https://mcp.pilotstatus.com.br/mcp
+Server Transport:  HTTP Streamable
+Authentication:    Header Auth → Name: x-api-key · Value: ps_YOUR_KEY
+```
+
+<Note>
+  n8n's own documentation for the MCP Client Tool still names the field **SSE Endpoint**. Recent n8n versions default to HTTP Streamable; whatever the label says, pick **HTTP Streamable**.
+</Note>
+
+Step by step with screenshots: [n8n as an agent: the MCP Client Tool node with Pilot Status WhatsApp](https://pilotstatus.com.br/en/blog/n8n-as-an-agent-mcp-client-tool-whatsapp).
 
 ## Troubleshooting
 

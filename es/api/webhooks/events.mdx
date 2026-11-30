@@ -28,7 +28,7 @@ Los webhooks entregan eventos en tiempo real a la URL de tu sistema. Esta págin
 
 Cuatro cosas son iguales en todos los vocabularios:
 
-- **Ciclo de vida del número**: `number.created`, `number.connected`, `number.disconnected`, `number.removed` y `number.restored` se pueden suscribir en cualquier número, sea cual sea su proveedor. (`number.disconnected` solo se *dispara* en números web nativos; consulta [`number.disconnected`](#number-disconnected).)
+- **Ciclo de vida del número**: `number.created`, `number.connected`, `number.disconnected`, `number.removed` y `number.restored` se pueden suscribir en cualquier número, sea cual sea su proveedor. (`number.disconnected` se dispara en números web nativos y, cuando se pierde el acceso en Meta, en números de Meta; consulta [`number.disconnected`](#number-disconnected).)
 - **Eventos de llamada normalizados**: `call.ringing`, `call.connected`, `call.ended` y `call.missed` en cualquier número con capacidad de llamadas.
 - **Meta Lead Ads**: `lead.received`, en el sobre canónico `{ event, data }`, en cualquier número con una Página de Facebook vinculada. Es **opcional (opt-in)**: debes indicarlo por nombre, porque `"*"` no lo incluye. Consulta [Payload `lead.*`](#payload-lead).
 - **`events` nunca es opcional.** Un webhook guardado con un arreglo `events` vacío no entrega **nada**, en ningún vocabulario, y no lo avisa: es un `201` silencioso. Suscríbete a los nombres que quieras o al comodín `"*"`.
@@ -48,7 +48,7 @@ Cada evento llega como JSON:
 }
 ```
 
-**Esquema v3 (camelCase).** Todos los campos de `data` están en camelCase. Los números de teléfono siempre van en **E.164 con `+`** (sin sufijo de dispositivo, sin `@s.whatsapp.net` / `@lid`). Las marcas de tiempo siempre están en **ISO 8601** en el único campo `createdAt` (cuándo ocurrió el mensaje, según el proveedor, no cuándo lo ingerimos).
+**Esquema v3 (camelCase).** Todos los campos de `data` están en camelCase. Los números de teléfono van en **E.164 con `+`** (sin sufijo de dispositivo, sin `@s.whatsapp.net`). **Excepción — `@lid`:** WhatsApp puede identificar a un contacto o miembro de grupo solo por un ID de privacidad (LID). Mientras Pilot Status no conoce el teléfono detrás de ese LID, `from` lleva el LID completo, por ejemplo `"123456789012345@lid"`; si WhatsApp no envió nombre, `fromName` llega como `"Unknown"`. Cuando la ventana de retención de PII de la clave de API vacía el payload, `from` y `to` llegan como `""`. Consulta [el teléfono del contacto detrás de un LID](#resolver-un-lid). Las marcas de tiempo siempre están en **ISO 8601** en el único campo `createdAt` (cuándo ocurrió el mensaje, según el proveedor, no cuándo lo ingerimos).
 
 <Note>
   **Siguen apareciendo nombres de eventos nuevos: ignora los que no conozcas.** Una suscripción `"*"` recibe un evento nuevo en cuanto existe (`number.restored` es uno), con una excepción: el opcional `lead.received`, que `"*"` nunca entrega. Responde con un `2xx` a cualquier evento que tu código no maneje y sigue adelante. A partir de `@pilot-status/sdk` 0.12.0 (Node) y `pilot-status` 1.10.0 (Python), `parseCustomerWebhook` y `parse_customer_webhook` ya no lanzan error con un nombre de evento que no conocen: devuelven `{ type: "unknown", event, data, raw }` (en Python, un dict con las mismas claves), así que un evento nuevo nunca rompe tu integración. Un payload que no sea un objeto con un `event` de tipo string, o un evento conocido con campos inválidos, sigue lanzando error. El trigger de n8n ya deja pasar cualquier evento cuando está seleccionado **All Events**. Consulta [SDKs y n8n](/es/integrations/sdks#eventos-de-webhook-que-el-sdk-no-conoce).
@@ -87,7 +87,7 @@ Actívalo por número con `settings.webhookHistoricalMessages` en [`PATCH /v1/nu
 
 - `number.created`: número creado en Pilot Status
 - `number.connected`: conectado a WhatsApp (estado OPEN)
-- `number.disconnected`: caída de conexión confirmada por la transición de salud del número, en números **web nativos (no oficiales)** (un evento por caída confirmada, no uno por cada microcorte de conectividad).
+- `number.disconnected`: caída de conexión confirmada por la transición de salud del número, en números **web nativos (no oficiales)** (un evento por caída confirmada, no uno por cada microcorte de conectividad), y en números de **Meta Cloud API** cuando Pilot Status pierde el acceso a ellos en Meta (app eliminada de la WABA o WABA desvinculada).
 - `number.removed`: número eliminado
 - `number.restored`: un número eliminado se restauró dentro de su ventana de 30 días; vuelve desconectado (consulta [`number.restored`](#number-restored))
 - `number.recovered`: número recuperado de un estado degradado/bloqueado
@@ -151,8 +151,8 @@ En **`message.reply`**: **`quotedMessageId`** = el **`messageId`** del **`messag
 | Campo | Presencia | Descripción |
 | --- | --- | --- |
 | `event` | siempre | nombre del evento |
-| `from` | siempre | remitente en E.164 |
-| `to` | siempre | destinatario en E.164 |
+| `from` | siempre | remitente: E.164 con `+`, o `<id>@lid` cuando el teléfono es desconocido; `""` con PII censurada |
+| `to` | siempre | destinatario en E.164; `""` con PII censurada |
 | `numberId` | siempre | ID público del número que manejó el mensaje |
 | `messageId` | siempre | ID del mensaje de WhatsApp/proveedor (`null` antes de que el proveedor devuelva uno) |
 | `id` | siempre | ID interno de Pilot Status (= `id` del `HTTP 202`) |
@@ -181,9 +181,13 @@ En **`message.reply`**: **`quotedMessageId`** = el **`messageId`** del **`messag
 **Semántica de dirección de `from`/`to`:**
 
 - **Salientes** (`sent`/`delivered`/`read`/`failed`): `to` = número de destino (E.164); `from` = número propio (presente cuando se puede resolver sin costo, de lo contrario se omite); `fromMe` = `true`.
-- **Entrantes** (`received`/`reply`): `from` = contacto/remitente (E.164); `to` = número propio (E.164); `fromMe` = `false`.
-- **Grupo / canal** (`group`/`newsletter`): `from` = participante (E.164); `to` = número propio; además `groupId`/`groupName` o `newsletterId`/`newsletterName`.
-- **Estado** (`stories`): `from` = el contacto que publicó la historia (E.164). No hay `to`: un Estado se difunde a la lista de contactos de quien lo publica, no va dirigido a tu número.
+- **Entrantes** (`received`/`reply`): `from` = contacto/remitente (E.164, o `<id>@lid`); `to` = número propio (E.164); `fromMe` = `false`.
+- **Grupo / canal** (`group`/`newsletter`): `from` = participante (E.164, o `<id>@lid`; se omite cuando es desconocido); `to` = número propio; además `groupId`/`groupName` o `newsletterId`/`newsletterName`.
+- **Estado** (`stories`): `from` = el contacto que publicó la historia (E.164, o `<id>@lid`). No hay `to`: un Estado se difunde a la lista de contactos de quien lo publica, no va dirigido a tu número.
+
+### Resolver un LID
+
+En un número web nativo (no oficial), un `@lid` en `from` significa que WhatsApp ocultó el teléfono y Pilot Status todavía no vinculó ese LID a un teléfono. No es un error, y es estable: la misma persona conserva el mismo LID en ese número, así que puedes usarlo como clave. Cuando el teléfono pasa a conocerse (por ejemplo, cuando el contacto aparece con el teléfono en un evento posterior), los eventos siguientes traen el teléfono en E.164. Para resolver un `@lid` que ya recibiste, búscalo en [`GET /v1/conversations`](/es/api/conversations): la conversación cuyo `peerLid` es igual a él trae el teléfono en `from` cuando Pilot Status lo conoce, y `null` mientras no lo conoce. Los números de Meta Cloud API no usan LID: su envoltorio nativo identifica al contacto por `wa_id` (dígitos, sin `+`) o por el BSUID (`user_id`) cuando el contacto solo tiene nombre de usuario.
 
 ### message.sent
 
@@ -554,9 +558,16 @@ Campos de `number.created` / `number.connected` / `number.disconnected` / `numbe
 Se emite desde la **transición de salud del número**, que controla la ventana anti-oscilación y la deduplicación de una alerta por transición: recibes **un** evento por caída confirmada, no uno por cada microcorte del socket.
 
 - Números **web nativos (no oficiales)**: este evento se dispara ante una caída de conexión confirmada. Antes, un número no oficial que se desconectaba no producía ningún evento suscribible, solo los eventos de salud exclusivos de `"*"`.
-- Números de **Meta Cloud API**: nunca emiten `number.disconnected`. Una transición de calidad/estado de Meta solo emite su evento de salud del número (`number.health_blocked` / `number.health_degraded` / `number.health_shadowban`), que llega a los webhooks suscritos a él por nombre o a `"*"`.
+- Números de **Meta Cloud API**: desde el 2026-11-27 este evento también se envía cuando Pilot Status pierde el acceso al número en Meta: nuestra app fue eliminada de la WABA o la WABA fue desvinculada (offboarding). Sale **de inmediato** cuando Meta lo notifica (`account_update` `PARTNER_REMOVED` / `ACCOUNT_OFFBOARDED`, `errorCode` `meta_partner_removed` / `meta_account_offboarded`), un evento por cada número activo de esa WABA (los números provisionales/pendientes se omiten), o cuando el health check **confirma** la pérdida de acceso (`errorCode: "meta_access_revoked"`), lo que ocurra primero; nunca dos eventos para la misma caída. No cambia el estado de salud del número. Cuando el acceso vuelve (health check o **Atualizar** en el panel), se envía exactamente un `number.connected`. Limitación conocida: un número ya bloqueado por otro motivo no recibe este evento. Una transición de calidad/estado de Meta sigue emitiendo solo su evento de salud del número (`number.health_blocked` / `number.health_degraded` / `number.health_shadowban`), que llega a los webhooks suscritos a él por nombre o a `"*"`.
 
 `error` y `errorCode` se incluyen cuando la transición de salud trae un motivo.
+
+**Cuándo se dispara para números web nativos (código QR):**
+
+- **Logout** (el número se desconectó desde el teléfono, o se cerró la sesión): el `number.disconnected` se envía **de inmediato**, con `error: "logout"`.
+- **Caída de conexión** (la conexión pasó de abierta a cerrada sin logout): Pilot Status espera unos **65 segundos** para confirmar la caída. Si el número sigue desconectado, el `number.disconnected` se envía con `error: "connection_closed"`; si volvió mientras tanto, no se envía nada.
+- **Reconexión rápida**: si el número se reconecta en menos de **60 segundos** después de una caída, el `number.connected` **no** se vuelve a enviar. La excepción es un nuevo emparejamiento después de un logout: ese siempre envía `number.connected`.
+- **Recuperación tras un reinicio de Pilot Status**: un número que se encuentra desconectado al iniciar envía `number.disconnected` **sin** `error`.
 
 ```json
 {
@@ -659,6 +670,13 @@ Los cuatro eventos comparten el sobre `{ id, event, data }`. `id` es un valor po
   }
 }
 ```
+
+<Note>
+  **El primer cambio en la lista de bloqueo de cada número solo calibra.** Después de que un número se conecta (o después de una actualización de la plataforma), el primer cambio en la lista de bloqueo sirve de punto de partida y no envía `contact.blocked`/`contact.unblocked`; los cambios siguientes sí se envían. Para probar, bloquea y desbloquea un contacto una vez antes del cambio que quieres observar.
+</Note>
+
+**Archivar desde el celular:** el `jid` puede llegar como el id interno del chat (`…@lid`). El `phone` sigue trayendo el número del contacto cuando WhatsApp lo conoce; si no, llega `null`.
+
 
 ```json
 {
@@ -1002,7 +1020,7 @@ Además, las familias que **no** son el sobre de Meta:
 
 - **Respuestas de Flows**: `flow.response_received`, solo números de Meta, en la forma canónica `{ event, data }`. Consulta [Payload `flow.*`](#payload-flow).
 - **Eventos de llamada normalizados**: `call.ringing`, `call.connected`, `call.ended`, `call.missed` y `call.permission_updated` (solo Meta). Son eventos planos de Pilot Status, no el sobre de Meta; consulta [Payload `call.*`](#payload-call).
-- **Ciclo de vida del número**: `number.created`, `number.connected`, `number.removed`, `number.restored`. `number.disconnected` se puede suscribir pero **nunca se dispara en un número de Meta**: una transición de calidad/estado de Meta emite en su lugar un evento de salud del número, y esos solo llegan a las suscripciones `"*"`.
+- **Ciclo de vida del número**: `number.created`, `number.connected`, `number.removed`, `number.restored`. `number.disconnected` solo se dispara en un número de Meta cuando se pierde el acceso a él (app eliminada de la WABA o WABA desvinculada: `errorCode` `meta_partner_removed` / `meta_account_offboarded` / `meta_access_revoked`); una transición de calidad/estado de Meta emite en su lugar un evento de salud del número. Consulta [`number.disconnected`](#number-disconnected).
 
 <Note>
   **Nueve de los campos de Meta nunca se entregan**, ni siquiera a una suscripción `"*"`: `account_alerts`, `automatic_events`, `history`, `messaging_handovers`, `partner_solutions`, `security`, `smb_app_state_sync`, `standby` y `tracking_events`. Son internos (backfill masivo del historial, sincronización de estado de coexistencia) o tráfico de administración/seguridad, y tampoco se ofrecen en el selector de eventos. Todo lo demás que Meta envía para un campo suscrito se reenvía.
@@ -1014,7 +1032,7 @@ Además, las familias que **no** son el sobre de Meta:
 
 ### Salud del número: suscribible desde el 2026-09-15
 
-Un número de Meta nunca emite `number.disconnected`. Lo que emite en su lugar es la **familia de salud del número**, y estos nombres ahora están en el selector de eventos: suscríbete a ellos por nombre, como a cualquier otro evento:
+Un número de Meta solo emite `number.disconnected` cuando se pierde el acceso a él. Para calidad y estado, lo que emite es la **familia de salud del número**, y estos nombres ahora están en el selector de eventos: suscríbete a ellos por nombre, como a cualquier otro evento:
 
 | Evento | Se dispara cuando |
 | --- | --- |
@@ -1169,6 +1187,6 @@ Ambas también llevan las familias normalizadas compartidas `call.*` y `number.*
 - **`message.newsletter`:** `newsletterName` es el nombre visible del canal cuando está disponible; de lo contrario puede omitirse. El identificador del canal es `newsletterId` (JID completo `...@newsletter`). `participantName` es el autor del mensaje en el canal.
 - **Multimedia:** en los eventos entrantes con multimedia, `mediaLink` es una URL duradera y de acceso público al multimedia realojado, para **todos** los proveedores (Meta Cloud API y la API no oficial, conexión por código QR), incluido el multimedia cifrado de extremo a extremo de WhatsApp descifrado en el servidor. `mediaType` es la categoría (`image`/`video`/`audio`/`document`/`sticker`), `mediaCaption` el texto que lo acompaña y `mediaFilename` el nombre de archivo original (documentos). Los cuatro se omiten en los mensajes que solo tienen texto y cuando la ocultación de PII de un número borra el contenido.
 - Los eventos `number.*` no se correlacionan con `POST /v1/messages/send`; úsalos para aprovisionamiento/monitoreo. `data.numberId` siempre es el ID del número de WhatsApp en todos ellos; consulta el [cambio incompatible](#payload-number).
-- `number.disconnected` se emite desde la transición de salud del número (un evento por caída confirmada, no uno por cada oscilación de la conexión), y solo para números web nativos (no oficiales); los números de Meta Cloud API señalan los problemas mediante los eventos de salud del número.
+- `number.disconnected` se emite desde la transición de salud del número (un evento por caída confirmada, no uno por cada oscilación de la conexión), para números web nativos (no oficiales); los números de Meta Cloud API solo lo emiten cuando se pierde el acceso (app eliminada de la WABA o WABA desvinculada) y, fuera de eso, señalan los problemas mediante los eventos de salud del número.
 - La entrega de campos sensibles puede depender de la configuración de retención. Con la retención desactivada, campos condicionales como `content` pueden venir vacíos; los IDs y las marcas de tiempo siguen existiendo.
 - El evento `message.read` (y el estado **Read** en la API/Logs) solo ocurre cuando el destinatario tiene activadas las **confirmaciones de lectura de WhatsApp**.
