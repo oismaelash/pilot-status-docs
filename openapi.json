@@ -12844,7 +12844,7 @@
     "/v1/templates/{id}/insights": {
       "get": {
         "summary": "Get template insights",
-        "description": "Returns Meta's delivery and engagement numbers for a template over the last `days` days (7, 30 or 90; default 30): totals of sent, delivered and read, `readRate` (read / delivered, `null` when nothing was delivered), button clicks and a daily series.\n\nData comes from Meta's template analytics: daily granularity, only the last 90 days, and the most recent days may still be filling in. The first call for a WhatsApp Business Account may enable template insights on that account at Meta.\n\nOnly templates submitted to Meta have insights (`409 TEMPLATE_NOT_ON_META` otherwise). Meta does not provide template insights for WhatsApp Business App / coexistence numbers (`422 TEMPLATE_INSIGHTS_UNAVAILABLE_SMB`). Same access as `GET /v1/templates/{id}`: permission `templates:read` (every role, for account keys and OAuth tokens); a number-scoped key only sees templates of its numbers.\n\n**Requires a number-scoped key.**",
+        "description": "Returns Meta's delivery and engagement numbers for a template over the last `days` days (7, 30 or 90; default 30): totals of sent, delivered and read (compute the read rate as `totals.read / totals.delivered`), button clicks and a daily series.\n\nData comes from Meta's template analytics: daily granularity, only the last 90 days, and the most recent days may still be filling in. The first call for a WhatsApp Business Account may enable template insights on that account at Meta.\n\nOnly templates submitted to Meta have insights (`409 TEMPLATE_NOT_ON_META` otherwise). Meta does not provide template insights for WhatsApp Business App / coexistence numbers (`422 TEMPLATE_INSIGHTS_UNAVAILABLE_SMB`). Same access as `GET /v1/templates/{id}`: permission `templates:read` (every role, for account keys and OAuth tokens); a number-scoped key only sees templates of its numbers.\n\n**Requires a number-scoped key.**",
         "tags": [
           "Templates"
         ],
@@ -12888,7 +12888,6 @@
                     "template",
                     "days",
                     "totals",
-                    "readRate",
                     "clicks",
                     "daily"
                   ],
@@ -12946,13 +12945,6 @@
                           "description": "Messages read."
                         }
                       }
-                    },
-                    "readRate": {
-                      "type": [
-                        "number",
-                        "null"
-                      ],
-                      "description": "`read / delivered`, from 0 to 1. `null` when `delivered` is 0."
                     },
                     "clicks": {
                       "type": "array",
@@ -13017,7 +13009,6 @@
                     "delivered": 1198,
                     "read": 873
                   },
-                  "readRate": 0.7287,
                   "clicks": [
                     {
                       "type": "quick_reply_button",
@@ -13694,7 +13685,7 @@
     "/v1/flows": {
       "get": {
         "summary": "List Flows",
-        "description": "Lists the WhatsApp Flows of the WABA behind the key's bound number, most recently updated first. The WABA is DERIVED from the key — there is no parameter that names one. `id` is the local cuid and is the only id you ever send back to us; `metaFlowId` is Meta's, read-only, and `null` while a Flow exists here but has not reached Meta. Page-based pagination with a `totalPages` envelope. Permission `flows:read`.\n\n**Requires a number-scoped key.** A tenant-scoped key must name the number with the `x-whatsapp-number-id` header, or it gets 403 `TENANT_SCOPE_NOT_ALLOWED`.",
+        "description": "Lists the WhatsApp Flows of the WABA behind the key's bound number, most recently updated first. The WABA is DERIVED from the key — there is no parameter that names one. `id` is the local cuid and is the only id you ever send back to us; `metaFlowId` is Meta's, read-only, and `null` while a Flow exists here but has not reached Meta. Page-based pagination (`total`, `page`, `pageSize`; pages = `ceil(total / pageSize)`). Permission `flows:read`.\n\n**Requires a number-scoped key.** A tenant-scoped key must name the number with the `x-whatsapp-number-id` header, or it gets 403 `TENANT_SCOPE_NOT_ALLOWED`.",
         "tags": [
           "Flows"
         ],
@@ -13751,8 +13742,7 @@
                   ],
                   "total": 1,
                   "page": 1,
-                  "pageSize": 30,
-                  "totalPages": 1
+                  "pageSize": 30
                 }
               }
             }
@@ -15440,7 +15430,7 @@
     "/v1/flows/{id}/preview": {
       "post": {
         "summary": "Get Flow preview link",
-        "description": "Asks Meta for the Flow's web preview link. The body is optional — no body, an empty string and `{}` are all accepted; `invalidate` is the only field, and `true` expires the previous link and mints a new one. `expiresAt` is Meta's value verbatim, or `null` when Meta sends none. Permission `flows:manage`. The response is `Cache-Control: no-store`.\n\n⛔ **The link is public** — anyone holding the URL opens the Flow with no login (`requiresLogin: false`), so forwarding it shares the form. **And the preview is not a sandbox**: on a `data_exchange` Flow Meta calls your endpoint for real. The response repeats this in `warning` / `warningEN`.\n\n`invalidate` must be a real boolean: `\"true\"` is 400 `FLOW_PREVIEW_INVALIDATE_INVALID`, never coerced. A body that is not JSON, or not an object, is 400 `FLOW_BODY_INVALID`; `whatsappNumberId` / `wabaId` are 400 `FLOW_NUMBER_FROM_KEY`; any other field is 400 `FLOW_UNKNOWN_FIELDS`. A Flow that has not reached Meta is 404 `FLOW_NOT_FOUND`; when Meta returns no link the answer is 502 `FLOW_PREVIEW_UNAVAILABLE`.\n\n**Requires a number-scoped key.** A tenant-scoped key must name the number with the `x-whatsapp-number-id` header, or it gets 403 `TENANT_SCOPE_NOT_ALLOWED`.",
+        "description": "Asks Meta for the Flow's web preview link. The body is optional — no body, an empty string and `{}` are all accepted; `invalidate` is the only field, and `true` expires the previous link and mints a new one. `expiresAt` is Meta's value verbatim, or `null` when Meta sends none. Permission `flows:manage`. The response is `Cache-Control: no-store`.\n\n⛔ **The link is public** — anyone holding the URL opens the Flow with no login (`requiresLogin: false`), so forwarding it shares the form. **And the preview is not a sandbox**: on a `data_exchange` Flow Meta calls your endpoint for real. The response repeats this in `warning`, one bilingual `\"English | Português\"` string.\n\n`invalidate` must be a real boolean: `\"true\"` is 400 `FLOW_PREVIEW_INVALIDATE_INVALID`, never coerced. A body that is not JSON, or not an object, is 400 `FLOW_BODY_INVALID`; `whatsappNumberId` / `wabaId` are 400 `FLOW_NUMBER_FROM_KEY`; any other field is 400 `FLOW_UNKNOWN_FIELDS`. A Flow that has not reached Meta is 404 `FLOW_NOT_FOUND`; when Meta returns no link the answer is 502 `FLOW_PREVIEW_UNAVAILABLE`.\n\n**Requires a number-scoped key.** A tenant-scoped key must name the number with the `x-whatsapp-number-id` header, or it gets 403 `TENANT_SCOPE_NOT_ALLOWED`.",
         "tags": [
           "Flows"
         ],
@@ -15484,8 +15474,7 @@
                   "previewUrl": "https://business.facebook.com/wa/manage/flows/1122334455/preview/?token=b9d6b0c8-1c2f-4f0e-9b1a-3c4d5e6f7a8b",
                   "expiresAt": "2026-09-08T12:00:00+0000",
                   "invalidated": false,
-                  "warning": "Este link é público: quem tiver a URL abre o Flow sem nenhum login, então encaminhá-lo é compartilhar o formulário. E o preview não é sandbox: num Flow data_exchange a Meta chama o seu endpoint de verdade, e o que ele gravar fica gravado.",
-                  "warningEN": "This link is public: anyone holding the URL opens the Flow with no login at all, so forwarding it shares the form. And the preview is not a sandbox: on a data_exchange Flow, Meta calls your endpoint for real, and whatever it writes stays written."
+                  "warning": "This link is public: anyone holding the URL opens the Flow with no login at all, so forwarding it shares the form. And the preview is not a sandbox: on a data_exchange Flow, Meta calls your endpoint for real, and whatever it writes stays written. | Este link é público: quem tiver a URL abre o Flow sem nenhum login, então encaminhá-lo é compartilhar o formulário. E o preview não é sandbox: num Flow data_exchange a Meta chama o seu endpoint de verdade, e o que ele gravar fica gravado."
                 }
               }
             }
@@ -17434,9 +17423,6 @@
                     "pageSize": {
                       "type": "integer"
                     },
-                    "totalPages": {
-                      "type": "integer"
-                    },
                     "notice": {
                       "type": "string",
                       "enum": [
@@ -17498,8 +17484,7 @@
                   ],
                   "total": 1,
                   "page": 1,
-                  "pageSize": 30,
-                  "totalPages": 1
+                  "pageSize": 30
                 }
               }
             }
@@ -22496,8 +22481,7 @@
                   "number": {
                     "id": "num_01HZX...",
                     "number": "5511999999999",
-                    "provider": "META",
-                    "isFullyConnected": true
+                    "provider": "META"
                   },
                   "redirectUrl": "https://app.acme.com/done"
                 }
@@ -26558,7 +26542,6 @@
             "content": {
               "application/json": {
                 "example": {
-                  "connected": true,
                   "status": "connected",
                   "enabled": true,
                   "inboxId": "42",
@@ -26750,7 +26733,6 @@
             "content": {
               "application/json": {
                 "example": {
-                  "connected": true,
                   "status": "connected",
                   "enabled": true,
                   "inboxId": "42",
@@ -26945,7 +26927,6 @@
             "content": {
               "application/json": {
                 "example": {
-                  "connected": true,
                   "status": "connected",
                   "enabled": true,
                   "inboxId": "42",
@@ -27104,7 +27085,6 @@
             "content": {
               "application/json": {
                 "example": {
-                  "connected": false,
                   "status": "disconnected",
                   "enabled": false,
                   "inboxId": null,
@@ -30362,8 +30342,7 @@
                   ],
                   "total": 2,
                   "page": 1,
-                  "pageSize": 30,
-                  "totalPages": 1
+                  "pageSize": 30
                 }
               }
             }
@@ -30907,8 +30886,7 @@
                   ],
                   "total": 2,
                   "page": 1,
-                  "pageSize": 30,
-                  "totalPages": 1
+                  "pageSize": 30
                 }
               }
             }
