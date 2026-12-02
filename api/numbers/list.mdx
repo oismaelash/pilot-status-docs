@@ -20,7 +20,7 @@ List every WhatsApp number in your account, or fetch the full detail of one numb
 Lists all WhatsApp instances for the API key's **tenant** as a JSON array.
 
 - Does **not** return session credentials.
-- Each number exposes its flat connection `state`. An unofficial (QR) number is **one item per number**, however many connections it has: `state` is `OPEN` when every connection is open, `PARTIAL` when only some are, `DISCONNECTED` when none is, and `SHADOWBAN` (with a `reason` string) when Meta is refusing sends over the web connection. To know whether it is fully connected, check `state === "OPEN"`. A Meta item reads `OPEN` or `DISCONNECTED` from `health.sendable`.
+- Each number exposes its flat connection `state` and an `isFullyConnected` flag. An unofficial (QR) number is **one item per number**, however many connections it has: `state` is `OPEN` when every connection is open, `PARTIAL` when only some are, `DISCONNECTED` when none is, and `SHADOWBAN` (with a `reason` string) when Meta is refusing sends over the web connection — `isFullyConnected` is `true` only for `OPEN`. A Meta item reads `OPEN` or `DISCONNECTED` from `health.sendable`.
 - The list does **not** force a mass refresh of connection state — use `GET /v1/numbers/{id}/status` per number when you need a live check.
 - Each item's `apiKeys` entries include only `name`, `keyPrefix`, and `keyLast4` (no API key `id`).
 - Meta (Cloud API) items also carry a `coexistence` block — see [Coexistence](#coexistence-—-and-why-platformtype-does-not-answer-it) below.
@@ -33,7 +33,7 @@ curl "https://pilotstatus.com.br/v1/numbers" \
 
 ## GET /v1/numbers/{id} — Full detail of one number
 
-Returns the flat `state`, a `health` block (see [The `health` block](#the-health-block)), and — for **Meta** numbers — a nested camelCase `meta` block with `phone`, `profile`, and `waba` info pulled from the Meta Graph. For non-Meta numbers `meta` is `null`.
+Returns the flat `state`/`isFullyConnected`, a `health` block (see [The `health` block](#the-health-block)), and — for **Meta** numbers — a nested camelCase `meta` block with `phone`, `profile`, and `waba` info pulled from the Meta Graph. For non-Meta numbers `meta` is `null`.
 
 <ParamField query="refresh" type="string">
   Add `?refresh=1` to force a live Meta Graph fetch and persist the snapshot. By default the response is cached (last `meta` snapshot).
@@ -62,6 +62,7 @@ Response (Meta number):
   "name": "My WhatsApp",
   "provider": "META",
   "state": "OPEN",
+  "isFullyConnected": true,
   "createdAt": "2026-02-24T15:00:00.000Z",
   "updatedAt": "2026-06-30T09:18:33.000Z",
   "health": {
@@ -133,7 +134,7 @@ Both are final. Meta hands a number's history over **once**, and deleting and re
 One block on sending lives **outside** `health`: an unpaid extra-number charge. It is reported by `extraChargeUnpaidSince`, at the top level of the number — see [Unpaid extra-number charge](#unpaid-extra-number-charge).
 
 <ResponseField name="health.sendable" type="boolean">
-  **Our verdict, not Meta's.** `state` on a Meta number is derived from it (`sendable → "OPEN"`, otherwise `"DISCONNECTED"`).
+  **Our verdict, not Meta's.** `state` / `isFullyConnected` on a Meta number are derived from it (`sendable → "OPEN"`, otherwise `"DISCONNECTED"`).
 
   Read it as *"does Pilot Status currently believe this number can send"* — which is what the fields below add up to, and not the same question as *"will Meta accept the next send"*. Only Meta answers the second one, and it answers it per message, in the response to that send.
 
@@ -213,13 +214,14 @@ An extra number — a number past the capacity your workspace has paid for — i
   "id": "wa_abc",
   "provider": "PILOT_STATUS",
   "state": "OPEN",
+  "isFullyConnected": true,
   "extraChargeUnpaidSince": "2026-10-10T12:00:00.000Z",
   "extraChargeDisconnectAt": "2026-10-17T12:00:00.000Z"
 }
 ```
 
 <Warning>
-  **These fields are not part of `health`.** The block is about billing, not about the connection: `state` and `health.sendable` keep describing the connection alone, and `health.code` never shows `extra_charge_unpaid`. A number can read `state: "OPEN"` and `health.sendable: true` and still refuse every send. Check `extraChargeUnpaidSince` too.
+  **These fields are not part of `health`.** The block is about billing, not about the connection: `state`, `isFullyConnected` and `health.sendable` keep describing the connection alone, and `health.code` never shows `extra_charge_unpaid`. A number can read `state: "OPEN"` and `health.sendable: true` and still refuse every send. Check `extraChargeUnpaidSince` too.
 </Warning>
 
 To lift the block, call [`POST /v1/numbers/{id}/pay`](/api/numbers/pay), top the wallet up or save a card. Once paid, both fields go back to `null`.

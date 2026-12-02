@@ -226,6 +226,7 @@
                       }
                     ],
                     "state": "OPEN",
+                    "isFullyConnected": true,
                     "createdAt": "2026-06-01T11:59:00.000Z",
                     "updatedAt": "2026-06-01T12:00:00.000Z",
                     "extraChargeUnpaidSince": null,
@@ -397,7 +398,8 @@
                     "number": "5511999999999",
                     "name": "Suporte",
                     "provider": "PILOT_STATUS",
-                    "status": "CONNECTING"
+                    "status": "CONNECTING",
+                    "isFullyConnected": false
                   },
                   "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
                   "pairingCode": "ABCD-1234"
@@ -1242,6 +1244,7 @@
                   "name": "Atendimento",
                   "provider": "META",
                   "state": "OPEN",
+                  "isFullyConnected": true,
                   "settings": {
                     "historyImportEnabled": false,
                     "webhookHistoricalMessages": false,
@@ -1560,6 +1563,7 @@
                   "name": "Atendimento",
                   "provider": "WEB",
                   "state": "OPEN",
+                  "isFullyConnected": true,
                   "piiMode": "STORE_X_DAYS",
                   "piiRetentionDays": 30,
                   "settings": {
@@ -5066,6 +5070,9 @@
                     "total": {
                       "type": "integer"
                     },
+                    "totalPages": {
+                      "type": "integer"
+                    },
                     "notice": {
                       "type": "string",
                       "enum": [
@@ -5098,7 +5105,8 @@
                   ],
                   "page": 1,
                   "pageSize": 30,
-                  "total": 1
+                  "total": 1,
+                  "totalPages": 1
                 }
               }
             }
@@ -7282,6 +7290,9 @@
                     "pageSize": {
                       "type": "integer"
                     },
+                    "totalPages": {
+                      "type": "integer"
+                    },
                     "notice": {
                       "type": "string",
                       "enum": [
@@ -7314,7 +7325,8 @@
                   ],
                   "total": 1,
                   "page": 1,
-                  "pageSize": 30
+                  "pageSize": 30,
+                  "totalPages": 1
                 }
               }
             }
@@ -7623,6 +7635,9 @@
                     "pageSize": {
                       "type": "integer"
                     },
+                    "totalPages": {
+                      "type": "integer"
+                    },
                     "notice": {
                       "type": "string",
                       "enum": [
@@ -7659,7 +7674,8 @@
                   ],
                   "total": 1,
                   "page": 1,
-                  "pageSize": 30
+                  "pageSize": 30,
+                  "totalPages": 1
                 }
               }
             }
@@ -7968,6 +7984,9 @@
                     "pageSize": {
                       "type": "integer"
                     },
+                    "totalPages": {
+                      "type": "integer"
+                    },
                     "notice": {
                       "type": "string",
                       "enum": [
@@ -8004,7 +8023,8 @@
                   ],
                   "total": 1,
                   "page": 1,
-                  "pageSize": 30
+                  "pageSize": 30,
+                  "totalPages": 1
                 }
               }
             }
@@ -8339,6 +8359,9 @@
                     "pageSize": {
                       "type": "integer"
                     },
+                    "totalPages": {
+                      "type": "integer"
+                    },
                     "notice": {
                       "type": "string",
                       "enum": [
@@ -8388,6 +8411,7 @@
                   "total": 3,
                   "page": 1,
                   "pageSize": 30,
+                  "totalPages": 1,
                   "nextCursor": null
                 }
               }
@@ -15853,7 +15877,7 @@
       },
       "put": {
         "summary": "Definir destino do endpoint do Flow",
-        "description": "Guarda o webhook PRÓPRIO do cliente — o destino para onde encaminhamos cada troca decifrada do Flow. **Isto NÃO mexe na Meta.** Registrar o `endpoint_uri` no Flow é um ato separado, num sistema separado (`POST` neste mesmo recurso); fazê-lo aqui re-apontaria em silêncio o Flow de um tenant que já roda o endpoint dele, num pedido que parecia uma renomeação. O que isto devolve em vez disso é para onde a Meta ESTÁ apontando — `metaEndpointUri`, `drift` e `warnings`.\n\n⛔ `url` tem de ser `https://`. O corpo encaminhado para lá são as respostas do formulário do USUÁRIO FINAL, decifradas por nós do envelope da Meta um salto antes; em `http://` isso é PII em texto puro, e não há flag que o permita (400 `FLOW_ENDPOINT_URL_NOT_HTTPS`). A URL recusada não é ecoada de volta — pode levar um token na query string.\n\n⚠️ `url` é OBRIGATÓRIO e pode ser `null` EXPLICITAMENTE, nunca por omissão. Um campo ausente e um `null` significam coisas opostas — \"te mandei um corpo parcial\" e \"remove o destino\" — por isso um `url` omitido dá 400 `FLOW_ENDPOINT_URL_REQUIRED` em vez de apagar uma configuração que funciona. `\"url\": null` LIMPA o destino e MANTÉM o segredo; `rotateSecret: true` é a saída para um segredo que vazou.\n\n⚠️ `secret` volta em exatamente UMA resposta na vida de um segredo: a do pedido que o cunhou. É cifrado em repouso e não há caminho de leitura de volta, portanto `secret: null` significa \"já existia um e foi mantido\", não \"não há nenhum\" — quem responde a isso é `hasSecret`.\n\nCorpo truncado não é lido como corpo vazio: `{\"url\": \"https://x\"` (faltando uma chave de fechamento) dá 400 `FLOW_BODY_INVALID`. Só `url` e `rotateSecret` são aceitos; o número vem da CHAVE, por isso nomeá-lo no corpo dá 400 `FLOW_NUMBER_FROM_KEY`. Permissão `flows:manage`.\n\n🔐 **Por um token OAuth, todo segredo que esta rota cria é registrado numa trilha de auditoria** (usuário, cliente OAuth, workspace, Flow, IP, user agent — nunca o segredo), sob a regra de papel da própria rota (`flows:manage`: ADMIN e OWNER). `rotateSecret: true` é registrado ANTES de rotacionar: se a linha de auditoria não puder ser gravada, nada é rotacionado e a resposta é 500 `OAUTH_SECRET_AUDIT_UNAVAILABLE`. Um segredo criado pela primeira gravação é registrado DEPOIS dela: se a linha não puder ser gravada, o destino continua salvo mas o segredo é retido — `secret: null` mais `secretWithheld: true` e `secretWithheldCode: \"OAUTH_SECRET_AUDIT_UNAVAILABLE\"`; rotacione para obter um novo. Chaves de API nunca passam por essa trilha.\n\n**Exige chave com escopo de número.** Uma chave de tenant precisa nomear o número no header `x-whatsapp-number-id`, senão recebe 403 `TENANT_SCOPE_NOT_ALLOWED`.",
+        "description": "Guarda o webhook PRÓPRIO do cliente — o destino para onde encaminhamos cada troca decifrada do Flow. **Isto NÃO mexe na Meta.** Registrar o `endpoint_uri` no Flow é um ato separado, num sistema separado (`POST` neste mesmo recurso); fazê-lo aqui re-apontaria em silêncio o Flow de um tenant que já roda o endpoint dele, num pedido que parecia uma renomeação. O que isto devolve em vez disso é para onde a Meta ESTÁ apontando — `metaEndpointUri`, `drift` e `warnings`.\n\n⛔ `url` tem de ser `https://`. O corpo encaminhado para lá são as respostas do formulário do USUÁRIO FINAL, decifradas por nós do envelope da Meta um salto antes; em `http://` isso é PII em texto puro, e não há flag que o permita (400 `FLOW_ENDPOINT_URL_NOT_HTTPS`). A URL recusada não é ecoada de volta — pode levar um token na query string.\n\n⚠️ `url` é OBRIGATÓRIO e pode ser `null` EXPLICITAMENTE, nunca por omissão. Um campo ausente e um `null` significam coisas opostas — \"te mandei um corpo parcial\" e \"remove o destino\" — por isso um `url` omitido dá 400 `FLOW_ENDPOINT_URL_REQUIRED` em vez de apagar uma configuração que funciona. `\"url\": null` LIMPA o destino e MANTÉM o segredo; `rotateSecret: true` é a saída para um segredo que vazou.\n\n⚠️ `secret` volta em exatamente UMA resposta na vida de um segredo: a do pedido que o cunhou. É cifrado em repouso e não há caminho de leitura de volta, portanto `secret: null` significa \"já existia um e foi mantido\", não \"não há nenhum\" — quem responde a isso é `hasSecret`.\n\nCorpo truncado não é lido como corpo vazio: `{\"url\": \"https://x\"` (faltando uma chave de fechamento) dá 400 `FLOW_BODY_INVALID`. Só `url` e `rotateSecret` são aceitos; o número vem da CHAVE, por isso nomeá-lo no corpo dá 400 `FLOW_NUMBER_FROM_KEY`. Permissão `flows:manage`.\n\n🔐 **Por um token OAuth, todo segredo que esta rota cria é registrado numa trilha de auditoria** (usuário, cliente OAuth, workspace, Flow, IP, user agent — nunca o segredo), sob a regra de papel da própria rota (`flows:manage`: ADMIN e OWNER). `rotateSecret: true` é registrado ANTES de rotacionar: se a linha de auditoria não puder ser gravada, nada é rotacionado e a resposta é 500 `OAUTH_SECRET_AUDIT_UNAVAILABLE`. Um segredo criado pela primeira gravação é registrado DEPOIS dela: se a linha não puder ser gravada, o destino continua salvo mas o segredo é retido — `secret: null` mais `secretWithheld: true`, `secretWithheldReason` e `secretWithheldCode: \"OAUTH_SECRET_AUDIT_UNAVAILABLE\"`; rotacione para obter um novo. Chaves de API nunca passam por essa trilha.\n\n**Exige chave com escopo de número.** Uma chave de tenant precisa nomear o número no header `x-whatsapp-number-id`, senão recebe 403 `TENANT_SCOPE_NOT_ALLOWED`.",
         "tags": [
           "Flows"
         ],
@@ -15897,7 +15921,7 @@
         },
         "responses": {
           "200": {
-            "description": "Destino guardado. `secret` só vem presente quando este pedido cunhou um — uma rotação, ou a primeira gravação neste Flow. Por OAuth, quando o segredo criado não pôde ser registrado na auditoria: `secret: null` mais `secretWithheld: true` e `secretWithheldCode`",
+            "description": "Destino guardado. `secret` só vem presente quando este pedido cunhou um — uma rotação, ou a primeira gravação neste Flow. Por OAuth, quando o segredo criado não pôde ser registrado na auditoria: `secret: null` mais `secretWithheld: true`, `secretWithheldReason` e `secretWithheldCode`",
             "content": {
               "application/json": {
                 "example": {
@@ -16151,7 +16175,7 @@
         },
         "responses": {
           "200": {
-            "description": "Destino guardado. `secret` só vem presente quando este pedido cunhou um — uma rotação, ou a primeira gravação neste Flow. Por OAuth, quando o segredo criado não pôde ser registrado na auditoria: `secret: null` mais `secretWithheld: true` e `secretWithheldCode`",
+            "description": "Destino guardado. `secret` só vem presente quando este pedido cunhou um — uma rotação, ou a primeira gravação neste Flow. Por OAuth, quando o segredo criado não pôde ser registrado na auditoria: `secret: null` mais `secretWithheld: true`, `secretWithheldReason` e `secretWithheldCode`",
             "content": {
               "application/json": {
                 "example": {
@@ -19583,7 +19607,7 @@
       },
       "post": {
         "summary": "Criar webhook",
-        "description": "Cria um webhook inscrito em UM número de WhatsApp. O número vem do escopo da key (key de número), do cabeçalho `x-whatsapp-number-id` ou do campo `whatsappNumberId` no corpo — se o corpo contradisser o escopo da key → `400 NUMBER_MISMATCH`; sem número resolvível → `400 NUMBER_REQUIRED`; número de outro workspace → `404 NUMBER_NOT_FOUND`. `events` escolhe o que será entregue: lista vazia/omitida NÃO dispara nada (não há \"assinar tudo\" implícito; use `\"*\"` para todos — todos os eventos exceto o `lead.received`, que é opt-in e precisa ser listado pelo nome) e eventos que o provedor do número não emite são descartados silenciosamente. Campos desconhecidos no corpo são ignorados.\n\n**O `201` traz o `secret` de assinatura em claro, junto com `hasSecret: true` — a única resposta que o traz, fora o `rotate-secret`.** Guarde-o na hora (a resposta é enviada com `Cache-Control: no-store`). Via OAuth/MCP a criação é registrada antes na auditoria; se esse registro não puder ser gravado, o webhook é criado mesmo assim, mas `secret` volta `null` com `secretWithheld: true` e `secretWithheldCode: \"OAUTH_SECRET_AUDIT_UNAVAILABLE\"` — rotacione-o para obter um.\n\nLimites: a mesma `url` duas vezes no mesmo número → `409 WEBHOOK_DUPLICATE`; no máximo 50 webhooks por workspace → `409 WEBHOOK_LIMIT_REACHED`.\n\nPermissões: `webhooks:manage` (Proprietário ou Admin com chave de conta ou token OAuth/MCP).",
+        "description": "Cria um webhook inscrito em UM número de WhatsApp. O número vem do escopo da key (key de número), do cabeçalho `x-whatsapp-number-id` ou do campo `whatsappNumberId` no corpo — se o corpo contradisser o escopo da key → `400 NUMBER_MISMATCH`; sem número resolvível → `400 NUMBER_REQUIRED`; número de outro workspace → `404 NUMBER_NOT_FOUND`. `events` escolhe o que será entregue: lista vazia/omitida NÃO dispara nada (não há \"assinar tudo\" implícito; use `\"*\"` para todos — todos os eventos exceto o `lead.received`, que é opt-in e precisa ser listado pelo nome) e eventos que o provedor do número não emite são descartados silenciosamente. Campos desconhecidos no corpo são ignorados.\n\n**O `201` traz o `secret` de assinatura em claro, junto com `hasSecret: true` — a única resposta que o traz, fora o `rotate-secret`.** Guarde-o na hora (a resposta é enviada com `Cache-Control: no-store`). Via OAuth/MCP a criação é registrada antes na auditoria; se esse registro não puder ser gravado, o webhook é criado mesmo assim, mas `secret` volta `null` com `secretWithheld: true`, `secretWithheldReason` e `secretWithheldCode: \"OAUTH_SECRET_AUDIT_UNAVAILABLE\"` — rotacione-o para obter um.\n\nLimites: a mesma `url` duas vezes no mesmo número → `409 WEBHOOK_DUPLICATE`; no máximo 50 webhooks por workspace → `409 WEBHOOK_LIMIT_REACHED`.\n\nPermissões: `webhooks:manage` (Proprietário ou Admin com chave de conta ou token OAuth/MCP).",
         "tags": [
           "Webhooks"
         ],
@@ -19738,6 +19762,10 @@
                       "type": "boolean",
                       "description": "Presente (`true`) só quando, via OAuth/MCP, a criação não pôde ser gravada na auditoria: o webhook FOI criado, mas o segredo não é devolvido. Chame `POST /v1/webhooks/{id}/rotate-secret` para obter um."
                     },
+                    "secretWithheldReason": {
+                      "type": "string",
+                      "description": "Explicação bilíngue, presente junto com `secretWithheld`."
+                    },
                     "secretWithheldCode": {
                       "type": "string",
                       "description": "`OAUTH_SECRET_AUDIT_UNAVAILABLE`, presente junto com `secretWithheld`."
@@ -19782,6 +19810,7 @@
                       "hasSecret": true,
                       "secret": null,
                       "secretWithheld": true,
+                      "secretWithheldReason": "The secret could not be recorded in the audit trail, so it was not returned. Rotate it to obtain a new one | Não foi possível registrar o segredo na auditoria, então ele não foi devolvido. Rotacione-o para obter um novo",
                       "secretWithheldCode": "OAUTH_SECRET_AUDIT_UNAVAILABLE"
                     }
                   }
@@ -39384,7 +39413,7 @@
       },
       "post": {
         "summary": "Criar um webhook de linha",
-        "description": "⚠️ **Efeito colateral real — isto NÃO é uma simulação, inclusive pelo playground.** Cria um webhook de linha e responde **`201`** com `{ \"webhook\": { … } }`, incluindo o **`secret`** — o segredo de assinatura `plwh_…`. **É a única vez que ele é devolvido**: guarde-o na hora (a resposta é enviada com `Cache-Control: no-store`). Não há rotação: para trocá-lo, crie um novo webhook, passe o seu receptor a usar o segredo dele e exclua o antigo.\n\nVia OAuth/MCP a criação é registrada antes na auditoria; se esse registro não puder ser gravado, o webhook é criado mesmo assim, mas `secret` volta `null` com `secretWithheld: true` e `secretWithheldCode: \"OAUTH_SECRET_AUDIT_UNAVAILABLE\"`.\n\nNão é idempotente: duas chamadas criam dois webhooks, cada um com o seu segredo. Um workspace pode ter mais de um webhook de linha; cada um recebe os eventos que assinou. Eventos nunca são reenviados a um webhook criado depois deles.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/phone-lines` aceita só uma chave **com escopo de tenant**: os webhooks das linhas pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks das linhas** — um cadastro separado de `/v1/webhooks`: recebem só eventos `phone_line.*`, e um webhook de número nunca recebe um deles.\n\n**Requer uma chave com escopo de tenant.**",
+        "description": "⚠️ **Efeito colateral real — isto NÃO é uma simulação, inclusive pelo playground.** Cria um webhook de linha e responde **`201`** com `{ \"webhook\": { … } }`, incluindo o **`secret`** — o segredo de assinatura `plwh_…`. **É a única vez que ele é devolvido**: guarde-o na hora (a resposta é enviada com `Cache-Control: no-store`). Não há rotação: para trocá-lo, crie um novo webhook, passe o seu receptor a usar o segredo dele e exclua o antigo.\n\nVia OAuth/MCP a criação é registrada antes na auditoria; se esse registro não puder ser gravado, o webhook é criado mesmo assim, mas `secret` volta `null` com `secretWithheld: true`, `secretWithheldReason` e `secretWithheldCode: \"OAUTH_SECRET_AUDIT_UNAVAILABLE\"`.\n\nNão é idempotente: duas chamadas criam dois webhooks, cada um com o seu segredo. Um workspace pode ter mais de um webhook de linha; cada um recebe os eventos que assinou. Eventos nunca são reenviados a um webhook criado depois deles.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/phone-lines` aceita só uma chave **com escopo de tenant**: os webhooks das linhas pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks das linhas** — um cadastro separado de `/v1/webhooks`: recebem só eventos `phone_line.*`, e um webhook de número nunca recebe um deles.\n\n**Requer uma chave com escopo de tenant.**",
         "tags": [
           "Phone Lines"
         ],
@@ -39505,6 +39534,10 @@
                         "secretWithheld": {
                           "type": "boolean",
                           "description": "Presente (`true`) só quando, via OAuth/MCP, a criação não pôde ser gravada na auditoria: o webhook FOI criado, mas o segredo não é devolvido. Aqui não há rotação — exclua-o e crie outro."
+                        },
+                        "secretWithheldReason": {
+                          "type": "string",
+                          "description": "Explicação bilíngue, presente junto com `secretWithheld`."
                         },
                         "secretWithheldCode": {
                           "type": "string",
@@ -43450,7 +43483,7 @@
       },
       "post": {
         "summary": "Criar um webhook do workspace",
-        "description": "**Webhooks do workspace** — o mesmo cadastro de `/v1/phone-lines/webhooks` (mesmas linhas, segredo `plwh_`, assinatura, retentativas e entregas), com mais eventos: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa só os eventos das linhas: `wallet.topup_paid` é opcional, liste-o pelo nome (por exemplo `[\"*\", \"wallet.topup_paid\"]`). Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\n⚠️ **Efeito colateral real — isto NÃO é uma simulação, inclusive pelo playground.** Cria um webhook de linha e responde **`201`** com `{ \"webhook\": { … } }`, incluindo o **`secret`** — o segredo de assinatura `plwh_…`. **É a única vez que ele é devolvido**: guarde-o na hora (a resposta é enviada com `Cache-Control: no-store`). Não há rotação: para trocá-lo, crie um novo webhook, passe o seu receptor a usar o segredo dele e exclua o antigo.\n\nVia OAuth/MCP a criação é registrada antes na auditoria; se esse registro não puder ser gravado, o webhook é criado mesmo assim, mas `secret` volta `null` com `secretWithheld: true` e `secretWithheldCode: \"OAUTH_SECRET_AUDIT_UNAVAILABLE\"`.\n\nNão é idempotente: duas chamadas criam dois webhooks, cada um com o seu segredo. Um workspace pode ter mais de um webhook de linha; cada um recebe os eventos que assinou. Eventos nunca são reenviados a um webhook criado depois deles.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
+        "description": "**Webhooks do workspace** — o mesmo cadastro de `/v1/phone-lines/webhooks` (mesmas linhas, segredo `plwh_`, assinatura, retentativas e entregas), com mais eventos: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa só os eventos das linhas: `wallet.topup_paid` é opcional, liste-o pelo nome (por exemplo `[\"*\", \"wallet.topup_paid\"]`). Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\n⚠️ **Efeito colateral real — isto NÃO é uma simulação, inclusive pelo playground.** Cria um webhook de linha e responde **`201`** com `{ \"webhook\": { … } }`, incluindo o **`secret`** — o segredo de assinatura `plwh_…`. **É a única vez que ele é devolvido**: guarde-o na hora (a resposta é enviada com `Cache-Control: no-store`). Não há rotação: para trocá-lo, crie um novo webhook, passe o seu receptor a usar o segredo dele e exclua o antigo.\n\nVia OAuth/MCP a criação é registrada antes na auditoria; se esse registro não puder ser gravado, o webhook é criado mesmo assim, mas `secret` volta `null` com `secretWithheld: true`, `secretWithheldReason` e `secretWithheldCode: \"OAUTH_SECRET_AUDIT_UNAVAILABLE\"`.\n\nNão é idempotente: duas chamadas criam dois webhooks, cada um com o seu segredo. Um workspace pode ter mais de um webhook de linha; cada um recebe os eventos que assinou. Eventos nunca são reenviados a um webhook criado depois deles.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
         "tags": [
           "Workspace"
         ],
@@ -43572,6 +43605,10 @@
                         "secretWithheld": {
                           "type": "boolean",
                           "description": "Presente (`true`) só quando, via OAuth/MCP, a criação não pôde ser gravada na auditoria: o webhook FOI criado, mas o segredo não é devolvido. Aqui não há rotação — exclua-o e crie outro."
+                        },
+                        "secretWithheldReason": {
+                          "type": "string",
+                          "description": "Explicação bilíngue, presente junto com `secretWithheld`."
                         },
                         "secretWithheldCode": {
                           "type": "string",
