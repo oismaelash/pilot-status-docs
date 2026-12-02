@@ -44,46 +44,39 @@ curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts?search=ana&page=1&pa
   "contacts": [
     {
       "phone": "+5511999990000",
-      "lid": "123456789012345@lid",
-      "jid": "5511999990000@s.whatsapp.net",
       "name": "Ana Souza",
-      "firstName": "Ana",
-      "fullName": "Ana Souza",
-      "pushName": "Ana",
-      "businessName": null,
-      "found": true
+      "whatsappName": "Ana"
+    },
+    {
+      "phone": "123456789012345@lid",
+      "name": "Bruno",
+      "whatsappName": "Bruno"
     }
   ],
-  "total": 1,
+  "total": 2,
   "page": 1,
-  "pageSize": 30,
-  "totalPages": 1
+  "pageSize": 30
 }
 ```
 
 </CodeGroup>
 
-Los contactos se ordenan por nombre visible (contactos con nombre primero), luego por teléfono, luego por JID.
+Los contactos se ordenan por nombre (contactos con nombre primero), luego por teléfono. Los contactos que WhatsApp solo conoce por LID siguen en la lista y cuentan en `total`.
 
 ### Campos del contacto
 
 | Campo | Tipo | Significado |
 | --- | --- | --- |
-| `phone` | string \| null | Teléfono E.164, o `null` cuando WhatsApp solo expone el LID. |
-| `lid` | string \| null | LID de WhatsApp, o `null`. |
-| `jid` | string | JID de WhatsApp. |
-| `name` | string \| null | Nombre visible: el nombre guardado en la agenda, o el nombre del perfil de WhatsApp. |
-| `firstName`, `fullName` | string \| null | Nombre tal como está guardado en la agenda del teléfono. |
-| `pushName` | string \| null | Nombre que el contacto puso en su propio perfil de WhatsApp. |
-| `businessName` | string \| null | Nombre de la empresa, para contactos de WhatsApp Business. |
-| `found` | boolean | Si el contacto está en WhatsApp. |
+| `phone` | string | El número en E.164 o, cuando WhatsApp aún no expuso el número, el identificador `<id>@lid`; trátalo como opaco, o `null` si no se conoce ninguno de los dos. |
+| `name` | string \| null | Mejor nombre resuelto: nombre completo, si no el primer nombre, si no el nombre comercial, si no el nombre del perfil de WhatsApp. |
+| `whatsappName` | string \| null | Nombre que el contacto definió en su propio perfil de WhatsApp, o `null`. |
 
 ## Obtener un contacto
 
 La respuesta es `{ contact, inAddressBook }`; `contact` tiene los mismos campos que un elemento de la lista.
 
 - **En la agenda:** `inAddressBook: true`.
-- **Fuera de la agenda, pero en WhatsApp:** `inAddressBook: false`, `found: true`, y `name` / `businessName` son el nombre comercial verificado, o `null`.
+- **Fuera de la agenda, pero en WhatsApp:** `inAddressBook: false`, y `name` es el nombre comercial verificado o el nombre del perfil de WhatsApp, o `null`.
 - **Ninguno de los dos:** `404 CONTACT_NOT_FOUND`.
 
 ```bash
@@ -95,14 +88,8 @@ curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts/%2B5511999990000" \
 {
   "contact": {
     "phone": "+5511999990000",
-    "lid": "123456789012345@lid",
-    "jid": "5511999990000@s.whatsapp.net",
     "name": "Ana Souza",
-    "firstName": "Ana",
-    "fullName": "Ana Souza",
-    "pushName": "Ana",
-    "businessName": null,
-    "found": true
+    "whatsappName": "Ana"
   },
   "inAddressBook": true
 }
@@ -118,14 +105,11 @@ curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts/%2B5511999990000/pic
 ```json
 {
   "phone": "+5511999990000",
-  "jid": "5511999990000@s.whatsapp.net",
-  "url": "https://pps.whatsapp.net/v/t61.24694-24/123_n.jpg?oh=abc&oe=6750A1B2",
-  "pictureId": "77",
-  "cachedForSeconds": 300
+  "url": "https://pps.whatsapp.net/v/t61.24694-24/123_n.jpg?oh=abc&oe=6750A1B2"
 }
 ```
 
-La `url` es **temporal**: WhatsApp la hace expirar. La API la guarda en caché unos minutos; `cachedForSeconds` indica cuánto (`0` = sin caché). Descarga la imagen si necesitas conservarla. Cuando no hay foto que devolver: `404 PICTURE_NOT_FOUND` con `reason: "none"` (sin foto) o `reason: "hidden"` (el contacto la oculta).
+La `url` es **temporal**: WhatsApp la hace expirar. La API la guarda en caché unos minutos. Descarga la imagen si necesitas conservarla. Cuando no hay foto que devolver: `404 PICTURE_NOT_FOUND` con `reason: "none"` (sin foto) o `reason: "hidden"` (el contacto la oculta).
 
 ## Qué números
 
