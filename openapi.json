@@ -707,10 +707,6 @@
                     "id": "num_01HZX...",
                     "number": "5511999999999",
                     "name": "Atendimento",
-                    "provider": "META",
-                    "metaPhoneId": "123456789012345",
-                    "metaWabaId": "987654321098765",
-                    "isFullyConnected": true,
                     "createdAt": "2026-06-20T10:00:00.000Z"
                   },
                   "webhook": {
@@ -8883,7 +8879,7 @@
     "/v1/groups": {
       "get": {
         "summary": "List groups",
-        "description": "Lists the groups of the credential's number as `{ groups: [{ id, name }] }` (`id` is the `@g.us` JID; `name` may be `null`). Works on unofficial numbers and on Meta Cloud API numbers that are an approved OBA (otherwise `META_GROUPS_NOT_ELIGIBLE`). The list is cached for up to 1 hour. When the provider fails and an answer from the last 24 hours exists, that answer is served with `stale: true` and `asOf` (ISO instant it was fetched). Returns `{ groups: [] }` when the number has no WhatsApp session behind it. Unofficial numbers must be connected (`409 WHATSAPP_INSTANCE_NOT_CONNECTED`). A provider timeout with no recent list → `503 WHATSAPP_GROUPS_UPSTREAM_TIMEOUT`. Provider failures surface as `WHATSAPP_UPSTREAM_ERROR` (or, on Meta numbers, the mapped Meta code) with the provider's HTTP status and `details: { status, body }`.\n\n**Auth:** a number key (`ps_number_`), or a workspace key (`ps_workspace_`) / account key (`ps_account_`, plus `x-workspace-id`) / OAuth token that names the number in `x-whatsapp-number-id`. Without a number → `403 TENANT_SCOPE_NOT_ALLOWED`. With an account key or OAuth token, the user's workspace role must allow `groups:manage` (AGENT, ADMIN or OWNER) → otherwise `403 PERMISSION_DENIED`.",
+        "description": "Lists the groups of the credential's number as `{ groups: [{ id, name }] }` (`id` is the `@g.us` JID; `name` may be `null`). Works on unofficial numbers and on Meta Cloud API numbers that are an approved OBA (otherwise `META_GROUPS_NOT_ELIGIBLE`). The list is cached for up to 1 hour. When the provider fails and an answer from the last 24 hours exists, that answer is served as is, with no staleness marker in the body. Returns `{ groups: [] }` when the number has no WhatsApp session behind it. Unofficial numbers must be connected (`409 WHATSAPP_INSTANCE_NOT_CONNECTED`). A provider timeout with no recent list → `503 WHATSAPP_GROUPS_UPSTREAM_TIMEOUT`. Provider failures surface as `WHATSAPP_UPSTREAM_ERROR` (or, on Meta numbers, the mapped Meta code) with the provider's HTTP status and `details: { status, body }`.\n\n**Auth:** a number key (`ps_number_`), or a workspace key (`ps_workspace_`) / account key (`ps_account_`, plus `x-workspace-id`) / OAuth token that names the number in `x-whatsapp-number-id`. Without a number → `403 TENANT_SCOPE_NOT_ALLOWED`. With an account key or OAuth token, the user's workspace role must allow `groups:manage` (AGENT, ADMIN or OWNER) → otherwise `403 PERMISSION_DENIED`.",
         "tags": [
           "Groups"
         ],
@@ -21033,7 +21029,7 @@
     "/v1/webhooks/{id}/logs": {
       "get": {
         "summary": "Webhook delivery events",
-        "description": "Lists a webhook's recent delivery attempts, newest first (read-only). Each item carries `event`, `status` (`SUCCESS`|`FAILED`), `statusCode`, `payload`, `response`, `durationMs`, `whatsappNumberId`, `messageId`, `correlationId` and `createdAt` (UTC). On a delivered attempt `response` holds your endpoint's body (truncated to 1000 characters) and `statusCode` the HTTP status. When the request never completed — DNS, refused connection, timeout, TLS — `statusCode` is `null` and `response` holds the reason chain, innermost cause last, joined by ` <- ` and tagged with the system error code, e.g. `fetch failed <- getaddrinfo EAI_AGAIN hooks.example.com [EAI_AGAIN]`. Treat `response` as a diagnostic string: its wording comes from the runtime and is not a stable contract. Use `limit` (1–50) and `event` to filter. `404 WEBHOOK_NOT_FOUND` if the webhook isn't visible to the caller; honours the same number scope as `GET /v1/webhooks`.\n\nPermissions: `webhooks:read` (Owner or Admin with an account key or OAuth/MCP token).",
+        "description": "Lists a webhook's recent delivery attempts, newest first (read-only). The body is `{ logs: [...] }`; each item carries `event`, `status` (`SUCCESS`|`FAILED`), `statusCode`, `payload`, `response`, `durationMs`, `messageId` and `createdAt` (UTC). On a delivered attempt `response` holds your endpoint's body (truncated to 1000 characters) and `statusCode` the HTTP status. When the request never completed — DNS, refused connection, timeout, TLS — `statusCode` is `null` and `response` holds the reason chain, innermost cause last, joined by ` <- ` and tagged with the system error code, e.g. `fetch failed <- getaddrinfo EAI_AGAIN hooks.example.com [EAI_AGAIN]`. Treat `response` as a diagnostic string: its wording comes from the runtime and is not a stable contract. Use `limit` (1–50) and `event` to filter. `404 WEBHOOK_NOT_FOUND` if the webhook isn't visible to the caller; honours the same number scope as `GET /v1/webhooks`.\n\nPermissions: `webhooks:read` (Owner or Admin with an account key or OAuth/MCP token).",
         "tags": [
           "Webhooks"
         ],
@@ -21097,34 +21093,27 @@
             "content": {
               "application/json": {
                 "example": {
-                  "webhookId": "wh_01HZX...",
                   "logs": [
                     {
                       "id": "whl_01HZX...",
-                      "webhookId": "wh_01HZX...",
                       "event": "message.delivered",
                       "status": "SUCCESS",
                       "statusCode": 200,
                       "payload": "{\"event\":\"message.delivered\",\"data\":{}}",
                       "response": "ok",
                       "durationMs": 142,
-                      "whatsappNumberId": "num_01HZX...",
                       "messageId": "msg_01HZX...",
-                      "correlationId": "corr_01HZX...",
                       "createdAt": "2026-06-28T09:59:00.000Z"
                     },
                     {
                       "id": "whl_01HZY...",
-                      "webhookId": "wh_01HZX...",
                       "event": "message.delivered",
                       "status": "FAILED",
                       "statusCode": null,
                       "payload": "{\"event\":\"message.delivered\",\"data\":{}}",
                       "response": "fetch failed <- getaddrinfo EAI_AGAIN hooks.example.com [EAI_AGAIN]",
                       "durationMs": 21,
-                      "whatsappNumberId": "num_01HZX...",
                       "messageId": "msg_01HZY...",
-                      "correlationId": null,
                       "createdAt": "2026-06-28T10:02:00.000Z"
                     }
                   ]
