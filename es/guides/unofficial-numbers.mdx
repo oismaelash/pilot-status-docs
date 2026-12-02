@@ -22,7 +22,7 @@ No se necesita nada más: ni app de Meta, ni App Review, ni SDK de Facebook. El 
 
 ```text
 Navegador (tu página)
-   │ 1. POST /api/numbers        → { instanceId, qrcodeBase64, pairingCode }
+   │ 1. POST /api/numbers        → { numberId, qrcodeBase64, pairingCode }
    │ 2. <img src={qrcodeBase64}>  ← tu propio modal, tu propio estilo
    │ 3. GET  /api/numbers/:id/connect  (renovar el QR)
    │ 4. GET  /api/numbers/:id/status   → { state } … hasta "OPEN"
@@ -78,37 +78,21 @@ Si todavía estás decidiendo si el no oficial es el tipo de conexión correcto,
 
     ```json
     {
-      "instance": {
-        "id": "cmm04obm46zz0qv4ycjp8x6r2",
-        "instanceName": "PS-5511999999999-0",
-        "number": "5511999999999",
-        "displayName": "Acme Sales",
-        "name": "Acme Sales",
-        "provider": "PILOT_STATUS",
-        "status": "CONNECTING",
-        "quality": "UNKNOWN",
-        "integration": "WHATSAPP-BAILEYS",
-        "tenantId": "cmneu67400001oa8pp4dtmwem",
-        "createdAt": "2026-07-21T12:00:00.000Z",
-        "updatedAt": "2026-07-21T12:00:00.000Z",
-        "isFullyConnected": false
-      },
+      "numberId": "cmm04obm46zz0qv4ycjp8x6r2",
       "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
       "pairingCode": "ABCD-EFGH"
     }
     ```
 
-    Pilot Status genera `instanceName` como `PS-{digits}-{n}`, donde `{n}` es el siguiente índice libre para ese número en tu cuenta (una segunda conexión del mismo número es `PS-5511999999999-1`). Nunca se deriva de `name`, y `name` nunca se convierte en slug: se guarda tal cual como `displayName` y se devuelve como `displayName` y como `name`.
+    Puedes enviar `number` con o sin `+` inicial; se elimina un único `+` inicial y todo lo que la API guarda y devuelve (`GET /v1/numbers`) son solo dígitos. El único lugar donde reaparece un `+` es el webhook `number.created`, cuyo campo `phone` está en E.164 completo (`+5511999999999`).
 
-    Puedes enviar `number` con o sin `+` inicial; se elimina un único `+` inicial y todo lo que la API guarda y devuelve (`instance.number`, `GET /v1/numbers`) son solo dígitos. El único lugar donde reaparece un `+` es el webhook `number.created`, cuyo campo `phone` está en E.164 completo (`+5511999999999`).
-
-    Todos los ids de esta respuesta son cuid de 25 caracteres: letras minúsculas y dígitos, siempre empezando con `c`, sin prefijo (`cmm04obm46zz0qv4ycjp8x6r2`). Eso vale por igual para `instance.id` y `tenantId`, así que no los distingas por un prefijo. El único valor con prefijo en toda la API es la clave de API misma: `ps_` seguido de 48 caracteres hexadecimales.
+    `numberId` es un cuid de 25 caracteres: letras minúsculas y dígitos, siempre empezando con `c`, sin prefijo (`cmm04obm46zz0qv4ycjp8x6r2`). El único valor con prefijo en toda la API es la clave de API misma: `ps_` seguido de 48 caracteres hexadecimales.
 
     <Note>
       `provider: "PILOT_STATUS"` aparece en la **respuesta**, nunca en el cuerpo de tu solicitud: el endpoint fija el proveedor no oficial. No lo envíes.
     </Note>
 
-    **`instance.id` es el id que usan todas las llamadas posteriores de esta guía.** Guárdalo junto al registro de tu cliente antes de mostrar nada en pantalla.
+    **`numberId` es el id que usan todas las llamadas posteriores de esta guía**: el mismo `id` que lista `GET /v1/numbers` y que los webhooks llevan en `data.numberId`. Guárdalo junto al registro de tu cliente antes de mostrar nada en pantalla. La respuesta ya no trae el objeto `instance`: la instancia del proveedor detrás del número es interna.
 
     La respuesta no trae `linkedApiKeyId`: la vinculación de claves se retiró (consulta `linkToApiKey` arriba), así que aquí nunca se asocia ninguna clave. **También significa que el número nuevo no tiene una clave de API propia**: `POST /v1/numbers` nunca crea una. Nada en la ruta de creación escribe una fila `ApiKey`.
 
@@ -128,7 +112,7 @@ Si todavía estás decidiendo si el no oficial es el tipo de conexión correcto,
 
     No hay opción `?format=` ni de payload en bruto: el campo es esa data URL o `null`. El texto subyacente del QR (lo que codificaría una librería de QR) nunca se expone; solo el PNG renderizado.
 
-    Un QR dura poco. Para entregar uno nuevo, llama a `GET /v1/numbers/{id}/connect` con el **id de la instancia**:
+    Un QR dura poco. Para entregar uno nuevo, llama a `GET /v1/numbers/{id}/connect` con el **`numberId`**:
 
     ```bash cURL
     curl "https://pilotstatus.com.br/v1/numbers/cmm04obm46zz0qv4ycjp8x6r2/connect" \
@@ -242,7 +226,7 @@ Si todavía estás decidiendo si el no oficial es el tipo de conexión correcto,
       headers: {
         "Content-Type": "application/json",
         "x-api-key": process.env.PILOT_TENANT_KEY,
-        "x-whatsapp-number-id": instanceId,
+        "x-whatsapp-number-id": numberId,
       },
       body: JSON.stringify({ destinationNumber, text }),
     });
@@ -270,7 +254,7 @@ Si todavía estás decidiendo si el no oficial es el tipo de conexión correcto,
 
     Cada entrada es `{ numberId, number, displayName, keyId, keyLast4, key, revealable }`. `key` lleva el valor real solo cuando `revealable` es `true`. Es `null` con `revealable: false` en dos casos: la clave se creó antes de que se habilitara el cifrado reversible para tu cuenta (no hay nada que descifrar), o el texto cifrado guardado ya no se puede descifrar. Hay **una entrada por número**, no por clave: cuando un número tiene varias claves (algo común), solo se lista la **creada más recientemente**. Las más antiguas **no se revocan**; siguen autenticando exactamente como antes, solo dejan de aparecer aquí. Las claves sin número asociado se siguen listando individualmente. Un número que **no** tiene clave limitada al número no aparece en este arreglo en absoluto; no se devuelve con `revealable: false`. Si creaste el número con una clave de tenant, ese es el caso normal: `GET /v1/api-keys` no lo listará.
 
-    Aquí `numberId` es el id del **WhatsAppNumber**, un valor distinto del `instance.id` que guardaste. Conserva ambos si necesitas llamar a `/v1/numbers/{id}` (id del número) y a `/connect` o `/status` (id de la instancia). Compara por el `number` del teléfono además de por `numberId`: para los números no oficiales, `GET /v1/numbers` devuelve el id de la instancia, que no es el `numberId` de esta respuesta. La demo resuelve la clave en tiempo de ejecución de esta forma y la guarda en memoria.
+    Aquí `numberId` es el mismo id del **WhatsAppNumber** que devolvió `POST /v1/numbers`, así que puedes relacionar la clave directamente con tu registro. La demo resuelve la clave en tiempo de ejecución de esta forma y la guarda en memoria.
 
     <Warning>
       `POST /v1/api-keys { "whatsappNumberId": … }` no rota una clave en el lugar: crea una clave **nueva** (nuevo `keyId`) y luego elimina **todas las demás** claves limitadas a ese número, incluida cualquier clave que hayan creado antes tu panel o tus pruebas de plantillas. Esas claves dejan de funcionar en la siguiente solicitud, sin periodo de gracia. Si el número está conectado a una bandeja nativa de Chatwoot y Pilot Status no puede enviarle la nueva clave, las claves antiguas se dejan válidas a propósito para que la bandeja no se rompa, así que después de una rotación fallida puede que más de una clave siga funcionando. Acepta el id del número o el id de la instancia, y devuelve el `numberId` canónico junto con `{ keyId, keyPrefix, keyLast4, key, createdAt }`. Si el número todavía no tenía clave, simplemente **crea** la primera y no se invalida nada. Úsalo como alternativa cuando la revelación volvió como no revelable: no lo llames en cada solicitud.
@@ -377,7 +361,7 @@ Eliminar libera el espacio, no el dinero. El número se elimina y su espacio se 
   </Accordion>
 
   <Accordion title="404 en /connect o /status">
-    El id no pertenece a tu tenant, o no es un id de instancia. `/connect` acepta **solo** un id de WhatsAppInstance, y `/status` acepta un id de instancia (más, solo para números oficiales/Meta, el id del WhatsAppNumber). Usa `instance.id` de la respuesta de creación, no la cadena del número ni el id del WhatsAppNumber que obtienes de `GET /v1/api-keys` como `numberId`. No hay un camino de éxito silencioso: un id incorrecto es siempre un 404, nunca una llamada que parece funcionar. El cuerpo en estas dos rutas es `{ "error": "Not found" }`; solo `/v1/numbers/{id}` (GET/PATCH/DELETE) responde `{ "error": "Number not found" }`.
+    El id no pertenece a tu tenant. `/connect` y `/status` reciben el `numberId` de la respuesta de creación (un id de instancia antiguo todavía se resuelve), no la cadena del número. No hay un camino de éxito silencioso: un id incorrecto es siempre un 404, nunca una llamada que parece funcionar. El cuerpo en estas dos rutas es `{ "error": "Not found" }`; solo `/v1/numbers/{id}` (GET/PATCH/DELETE) responde `{ "error": "Number not found" }`.
   </Accordion>
 
   <Accordion title="503 en /status: revisa el código antes de reintentar">
@@ -400,7 +384,7 @@ Eliminar libera el espacio, no el dinero. El número se elimina y su espacio se 
   </Accordion>
 
   <Accordion title="404 NUMBER_NOT_FOUND al enviar">
-    El `x-whatsapp-number-id` que enviaste no se pudo resolver a un número de tu tenant. Verifica que guardaste `instance.id`.
+    El `x-whatsapp-number-id` que enviaste no se pudo resolver a un número de tu tenant. Verifica que guardaste `numberId`.
   </Accordion>
 
   <Accordion title='429 { "error": "Rate limit exceeded" } en POST /v1/messages/send'>

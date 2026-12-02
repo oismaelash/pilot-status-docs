@@ -22,7 +22,7 @@ São só duas peças:
 
 ```text
 Browser (sua tela)
-   │ 1. POST /api/numbers        → { instanceId, qrcodeBase64, pairingCode }
+   │ 1. POST /api/numbers        → { numberId, qrcodeBase64, pairingCode }
    │ 2. <img src={qrcodeBase64}> + botão "gerar novo QR"
    │ 3. polling GET /api/numbers/:id/status  (a cada 3s, até OPEN)
    ▼
@@ -83,35 +83,19 @@ Se ainda estiver decidindo entre número oficial e não-oficial, leia [Oficial v
 
     ```json
     {
-      "instance": {
-        "id": "cmm04obm46zz0qv4ycjp8x6r2",
-        "instanceName": "PS-5511999999999-0",
-        "number": "5511999999999",
-        "displayName": "Atendimento Acme",
-        "name": "Atendimento Acme",
-        "provider": "PILOT_STATUS",
-        "status": "CONNECTING",
-        "quality": "UNKNOWN",
-        "integration": "WHATSAPP-BAILEYS",
-        "tenantId": "cmneu67400001oa8pp4dtmwem",
-        "createdAt": "2026-07-21T12:00:00.000Z",
-        "updatedAt": "2026-07-21T12:00:00.000Z",
-        "isFullyConnected": false
-      },
+      "numberId": "cmm04obm46zz0qv4ycjp8x6r2",
       "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
       "pairingCode": "ABCD-EFGH"
     }
     ```
 
-    O `instanceName` é gerado pela Pilot Status no formato `PS-{dígitos}-{n}`, em que `{n}` é o próximo índice livre daquele número na sua conta (uma segunda conexão do mesmo número vira `PS-5511999999999-1`). Ele nunca vem do `name`, e o `name` não é "slugificado": é gravado literalmente como `displayName` e devolvido em `displayName` e `name`.
+    Você pode enviar `number` com ou sem `+`; um único `+` inicial é removido e tudo que a API grava e devolve (`GET /v1/numbers`) são só dígitos. O `+` só reaparece no webhook `number.created`, cujo campo `phone` vem em E.164 completo (`+5511999999999`).
 
-    Você pode enviar `number` com ou sem `+`; um único `+` inicial é removido e tudo que a API grava e devolve (`instance.number`, `GET /v1/numbers`) são só dígitos. O `+` só reaparece no webhook `number.created`, cujo campo `phone` vem em E.164 completo (`+5511999999999`).
-
-    Todo id desta resposta é um cuid de 25 caracteres — letras minúsculas e dígitos, sempre começando com `c`, sem prefixo (`cmm04obm46zz0qv4ycjp8x6r2`). Vale para `instance.id` e `tenantId`, então não tente distinguir um do outro pelo prefixo. O único valor com prefixo na API é a própria chave: `ps_` seguido de 48 caracteres hexadecimais.
+    `numberId` é um cuid de 25 caracteres — letras minúsculas e dígitos, sempre começando com `c`, sem prefixo (`cmm04obm46zz0qv4ycjp8x6r2`). O único valor com prefixo na API é a própria chave: `ps_` seguido de 48 caracteres hexadecimais.
 
     A resposta não traz `linkedApiKeyId` — o vínculo de chave foi aposentado (veja `linkToApiKey` acima), então nenhuma chave é vinculada aqui. **Significa também que o número novo não tem chave de API própria** — `POST /v1/numbers` nunca cria uma.
 
-    Guarde `instance.id`: é o id da **instância WhatsApp**, e é ele que todas as chamadas seguintes deste guia usam.
+    Guarde `numberId`: é o id do **número** — o mesmo `id` que o `GET /v1/numbers` lista e que os webhooks trazem em `data.numberId` —, e é ele que todas as chamadas seguintes deste guia usam. A resposta não traz mais o objeto `instance`: a instância do provedor por trás do número é interna.
 
     <Warning>
       **Criar o número não consome capacidade e não cobra nada.** Um número passa a contar na sua capacidade — e, quando está acima da capacidade que você já pagou, o número extra é cobrado — a partir da **primeira conexão**: veja [Cobrado na primeira conexão](/pt-BR/api/extra-numbers#cobrado-na-primeira-conexão). O que continua sendo checado **antes** de a linha ser gravada é se mais um número cabe. **Em um plano pago**, a chamada falha com **`402`** quando ele seria um número extra que você não consegue custear — o saldo da carteira não cobre o valor proporcional e não há cartão salvo —, e o campo `error` diz em qual parede você bateu: `PLAN_NUMBER_LIMIT_REACHED` quando a cota do próprio plano está cheia e você nunca comprou extra, ou `INSUFFICIENT_FUNDS` quando o número é mais um extra pago. Adicione créditos ou salve um cartão e as duas somem. **No plano Free**, um número acima da cota do plano sempre falha com `402 PLAN_NUMBER_LIMIT_REACHED` — **crédito não resolve**, porque o Free nunca compra um número extra sozinho: libere um slot, compre um número extra por conta própria ou suba de plano. No Free, a mesma recusa também responde o `GET /v1/numbers/{id}/connect` de um número que nunca conectou quando a cota já está cheia ([Plano Free](/pt-BR/api/extra-numbers#plano-free)). O corpo traz `plan`, `maxNumbers`, `currentNumberCount`, `proratedTotal` e `walletBalance` — veja [erros de capacidade](/pt-BR/api/numbers/create#erros-de-capacidade-e-como-resolver). Dentro do teto já custeado, a criação é sempre liberada. É a mesma regra do fluxo Meta: criar não custa nada, e o número conta a partir da primeira conexão.
@@ -130,7 +114,7 @@ Se ainda estiver decidindo entre número oficial e não-oficial, leia [Oficial v
 
     Não existe parâmetro para pedir o payload sem prefixo: o campo é essa data URL ou `null`. O texto bruto do QR (o que uma biblioteca de QR codificaria) nunca é exposto — só o PNG já renderizado.
 
-    QR Code do WhatsApp expira rápido. Para pegar um novo (ou um novo código de pareamento), chame `GET /v1/numbers/{id}/connect` com o `instance.id`:
+    QR Code do WhatsApp expira rápido. Para pegar um novo (ou um novo código de pareamento), chame `GET /v1/numbers/{id}/connect` com o `numberId`:
 
     <CodeGroup>
 
@@ -141,7 +125,7 @@ Se ainda estiver decidindo entre número oficial e não-oficial, leia [Oficial v
 
     ```js Seu backend
     const r = await fetch(
-      `https://pilotstatus.com.br/v1/numbers/${instanceId}/connect`,
+      `https://pilotstatus.com.br/v1/numbers/${numberId}/connect`,
       { headers: { "x-api-key": process.env.PILOT_API_KEY } }
     );
     const { qrcodeBase64, pairingCode } = await r.json();
@@ -301,7 +285,7 @@ Se ainda estiver decidindo entre número oficial e não-oficial, leia [Oficial v
     const numberKey = entry?.key; // guarde em memória, nunca mande ao browser
     ```
 
-    Case também pelo telefone (`number`), não só pelo `numberId` — para números não-oficiais o `GET /v1/numbers` devolve o id da instância, que não é o `numberId` desta resposta. O `numberId` aqui é o id do **`WhatsAppNumber`**, um valor diferente do `instance.id` que você guardou. Guarde os dois se precisar chamar `/v1/numbers/{id}` (id do número) e também `/connect` ou `/status` (id da instância).
+    O `numberId` aqui é o mesmo id do **`WhatsAppNumber`** que o `POST /v1/numbers` devolveu, então dá para casar a chave direto com o seu registro.
 
     Como plano B, `POST /v1/api-keys { "whatsappNumberId": "..." }` devolve `{ numberId, keyId, keyPrefix, keyLast4, key, createdAt }`. Se o número ainda não tinha chave, isso apenas **cria** a primeira e nada é invalidado.
 
@@ -429,7 +413,7 @@ Remover libera a vaga, não o dinheiro. O número some e a vaga fica imediatamen
   </Accordion>
 
   <Accordion title="404 em connect ou status">
-    O id não pertence ao seu tenant, ou não é um id de instância. O `/connect` aceita **somente** o id da instância; o `/status` aceita o id da instância (e, apenas para números oficiais/Meta, o id do `WhatsAppNumber`). Use o `instance.id` devolvido na criação — não o `numberId` que aparece em `GET /v1/api-keys`, não o nome da instância, não o número de telefone. Um id errado sempre dá 404, nunca "funciona em silêncio".
+    O id não pertence ao seu tenant. O `/connect` e o `/status` recebem o `numberId` devolvido na criação (um id de instância antigo ainda resolve) — não o número de telefone. Um id errado sempre dá 404, nunca "funciona em silêncio".
   </Accordion>
 
   <Accordion title="503 no status — olhe o code antes de repetir">

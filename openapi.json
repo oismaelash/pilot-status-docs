@@ -393,14 +393,6 @@
               "application/json": {
                 "example": {
                   "numberId": "cmm0abc123",
-                  "instance": {
-                    "id": "num_01HZX...",
-                    "number": "5511999999999",
-                    "name": "Suporte",
-                    "provider": "PILOT_STATUS",
-                    "status": "CONNECTING",
-                    "isFullyConnected": false
-                  },
                   "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
                   "pairingCode": "ABCD-1234"
                 },
@@ -409,11 +401,7 @@
                   "properties": {
                     "numberId": {
                       "type": "string",
-                      "description": "The number id — the same `id` as `GET /v1/numbers`, the one `DELETE /v1/numbers/{id}` takes and the webhooks' `data.numberId`. Not the same as `instance.id` (the instance id, unchanged)."
-                    },
-                    "instance": {
-                      "type": "object",
-                      "description": "The created instance. Unchanged; `instance.id` is the instance id."
+                      "description": "The number id — the same `id` as `GET /v1/numbers`, the one `DELETE /v1/numbers/{id}` takes and the webhooks' `data.numberId`."
                     },
                     "qrcodeBase64": {
                       "type": [
@@ -2187,7 +2175,6 @@
                 "example": {
                   "instances": [
                     {
-                      "instanceId": "inst_01HZX...",
                       "ok": true
                     }
                   ]
@@ -13685,7 +13672,7 @@
     "/v1/flows": {
       "get": {
         "summary": "List Flows",
-        "description": "Lists the WhatsApp Flows of the WABA behind the key's bound number, most recently updated first. The WABA is DERIVED from the key — there is no parameter that names one. `id` is the local cuid and is the only id you ever send back to us; `metaFlowId` is Meta's, read-only, and `null` while a Flow exists here but has not reached Meta. Page-based pagination (`total`, `page`, `pageSize`; pages = `ceil(total / pageSize)`). Permission `flows:read`.\n\n**Requires a number-scoped key.** A tenant-scoped key must name the number with the `x-whatsapp-number-id` header, or it gets 403 `TENANT_SCOPE_NOT_ALLOWED`.",
+        "description": "Lists the WhatsApp Flows of the WABA behind the key's bound number, most recently updated first. The WABA is DERIVED from the key — there is no parameter that names one. `id` is the local cuid and is the only id you ever send back to us. Page-based pagination (`total`, `page`, `pageSize`; pages = `ceil(total / pageSize)`). Permission `flows:read`.\n\n**Requires a number-scoped key.** A tenant-scoped key must name the number with the `x-whatsapp-number-id` header, or it gets 403 `TENANT_SCOPE_NOT_ALLOWED`.",
         "tags": [
           "Flows"
         ],
@@ -13726,15 +13713,12 @@
                   "flows": [
                     {
                       "id": "cmf1a2b3c4d5e6f7g8h9i0j1",
-                      "metaFlowId": "1122334455",
                       "name": "Agendamento",
                       "metaStatus": "PUBLISHED",
                       "healthStatus": "AVAILABLE",
                       "categories": [
                         "APPOINTMENT_BOOKING"
                       ],
-                      "jsonVersion": "7.1",
-                      "clonedFromFlowId": null,
                       "supersededByFlowId": null,
                       "createdAt": "2026-08-30T12:00:00.000Z",
                       "updatedAt": "2026-09-01T09:12:00.000Z"
@@ -13899,7 +13883,7 @@
       },
       "post": {
         "summary": "Create or clone Flow",
-        "description": "Creates a Flow in `DRAFT`, or clones an existing one. Answers `201` with `{id, metaFlowId}` — the two fields only, not the whole Flow. Accepts exactly `name`, `categories` and `cloneFromFlowId`: any other key is REFUSED with 400 `FLOW_UNKNOWN_FIELDS`, never ignored, so `{\"status\":\"PUBLISHED\"}` cannot answer 201 and let you conclude you published. The number and its WABA come from the key — sending `whatsappNumberId`, `wabaId` or `metaWabaId` is 400 `FLOW_NUMBER_FROM_KEY`. Permission `flows:manage` (ADMIN and above).\n\n**Requires a number-scoped key.** A tenant-scoped key must name the number with the `x-whatsapp-number-id` header, or it gets 403 `TENANT_SCOPE_NOT_ALLOWED`.",
+        "description": "Creates a Flow in `DRAFT`, or clones an existing one. Answers `201` with `{id}` — the local id only, not the whole Flow. Accepts exactly `name`, `categories` and `cloneFromFlowId`: any other key is REFUSED with 400 `FLOW_UNKNOWN_FIELDS`, never ignored, so `{\"status\":\"PUBLISHED\"}` cannot answer 201 and let you conclude you published. The number and its WABA come from the key — sending `whatsappNumberId`, `wabaId` or `metaWabaId` is 400 `FLOW_NUMBER_FROM_KEY`. Permission `flows:manage` (ADMIN and above).\n\n**Requires a number-scoped key.** A tenant-scoped key must name the number with the `x-whatsapp-number-id` header, or it gets 403 `TENANT_SCOPE_NOT_ALLOWED`.",
         "tags": [
           "Flows"
         ],
@@ -13958,8 +13942,7 @@
             "content": {
               "application/json": {
                 "example": {
-                  "id": "cmf1a2b3c4d5e6f7g8h9i0j1",
-                  "metaFlowId": "1122334455"
+                  "id": "cmf1a2b3c4d5e6f7g8h9i0j1"
                 }
               }
             }
@@ -14174,7 +14157,7 @@
     "/v1/flows/meta/sync": {
       "post": {
         "summary": "Sync Flows from Meta",
-        "description": "Pulls the Flow catalogue of the key's WABA from Meta into Pilot Status now, instead of waiting for the hourly sync — useful after creating or editing Flows directly in Meta's Business Manager. `created` and `updated` count local rows, `seen` the Flows Meta listed. `truncated: true` means the WABA has more Flows than one sync reads (20 pages of 100); the rest arrive on the next run — it is not an error. Permission `flows:manage`.\n\nIt takes **no fields**: send no body or `{}`. A body that is not a JSON object is 400 `FLOW_BODY_INVALID`; `whatsappNumberId` / `wabaId` / `metaWabaId` are 400 `FLOW_NUMBER_FROM_KEY`; any other field is 400 `FLOW_UNKNOWN_FIELDS`.\n\n⚠️ **One sync per number at a time.** A second request while one is running answers 429 `FLOW_SYNC_IN_PROGRESS` with `Retry-After: 120`.\n\n**Requires a number-scoped key.** A tenant-scoped key must name the number with the `x-whatsapp-number-id` header, or it gets 403 `TENANT_SCOPE_NOT_ALLOWED`.",
+        "description": "Pulls the Flow catalogue of the key's WABA from Meta into Pilot Status now, instead of waiting for the hourly sync — useful after creating or editing Flows directly in Meta's Business Manager. `created` and `updated` count local rows. One sync reads up to 20 pages of 100 Flows; on a WABA with more, the rest arrive on the next run. Permission `flows:manage`.\n\nIt takes **no fields**: send no body or `{}`. A body that is not a JSON object is 400 `FLOW_BODY_INVALID`; `whatsappNumberId` / `wabaId` / `metaWabaId` are 400 `FLOW_NUMBER_FROM_KEY`; any other field is 400 `FLOW_UNKNOWN_FIELDS`.\n\n⚠️ **One sync per number at a time.** A second request while one is running answers 429 `FLOW_SYNC_IN_PROGRESS` with `Retry-After: 120`.\n\n**Requires a number-scoped key.** A tenant-scoped key must name the number with the `x-whatsapp-number-id` header, or it gets 403 `TENANT_SCOPE_NOT_ALLOWED`.",
         "tags": [
           "Flows"
         ],
@@ -14186,9 +14169,7 @@
               "application/json": {
                 "example": {
                   "created": 1,
-                  "updated": 4,
-                  "seen": 5,
-                  "truncated": false
+                  "updated": 4
                 }
               }
             }
@@ -30715,7 +30696,7 @@
     "/v1/leads": {
       "get": {
         "summary": "List Meta Lead Ads leads",
-        "description": "Lists the leads captured from Meta Lead Ads Instant Forms (Facebook / Instagram) on the Facebook Pages linked, in the Pilot Status dashboard, to the key's WhatsApp number — newest first by Meta's `created_time` (ties broken by `id`, descending). Erased leads are never listed nor counted.\n\n**Requires a number-scoped key** (or an account-wide key narrowed with `x-whatsapp-number-id`). OAuth/MCP tokens also need the `chat:read` permission: the ANALYST role is refused.\n\n`id` is the Pilot Status lead id (use it on `GET /v1/leads/{id}`); `leadgenId` is Meta's id. `createdAt` is when the person submitted the form on Meta, not when Pilot Status stored it — a backfilled lead keeps its original date.\n\n`consentGiven` has three states: `true` = the person ticked the consent checkbox configured for that form; `false` = they left it unticked; `null` = UNKNOWN (no checkbox configured for the form when the lead was stored, or no answer) — never read `null` as a refusal.\n\nPrivacy (PII): a redacted lead (`redacted: true`) keeps its ids, its attribution (page, form, ad and the resolved ad names) and its status fields, but `fullName`, `email` and `phone` come back null and `fields` empty. On a RELAY_ONLY number every lead is redacted and the response carries `notice: \"PII_RELAY_ONLY\"`; on STORE_X_DAYS only leads whose `createdAt` is older than the window are redacted. `total` always counts every lead that matches the filter.",
+        "description": "Lists the leads captured from Meta Lead Ads Instant Forms (Facebook / Instagram) on the Facebook Pages linked, in the Pilot Status dashboard, to the key's WhatsApp number — newest first by Meta's `created_time` (ties broken by `id`, descending). Erased leads are never listed nor counted.\n\n**Requires a number-scoped key** (or an account-wide key narrowed with `x-whatsapp-number-id`). OAuth/MCP tokens also need the `chat:read` permission: the ANALYST role is refused.\n\n`id` is the Pilot Status lead id (use it on `GET /v1/leads/{id}`). `createdAt` is when the person submitted the form on Meta, not when Pilot Status stored it — a backfilled lead keeps its original date.\n\n`consentGiven` has three states: `true` = the person ticked the consent checkbox configured for that form; `false` = they left it unticked; `null` = UNKNOWN (no checkbox configured for the form when the lead was stored, or no answer) — never read `null` as a refusal.\n\nPrivacy (PII): a redacted lead (`redacted: true`) keeps its ids, its attribution (page, form, ad and the resolved ad names) and its status fields, but `fullName`, `email` and `phone` come back null and `fields` empty. On a RELAY_ONLY number every lead is redacted and the response carries `notice: \"PII_RELAY_ONLY\"`; on STORE_X_DAYS only leads whose `createdAt` is older than the window are redacted. `total` always counts every lead that matches the filter.",
         "tags": [
           "Conversations"
         ],
@@ -30818,9 +30799,7 @@
                   "leads": [
                     {
                       "id": "cmg4x2k9a0001ab12cd34ef56",
-                      "leadgenId": "1234567890123456",
                       "whatsappNumberId": "num_01HZX...",
-                      "pageId": "102345678901234",
                       "pageName": "MM Design",
                       "formId": "987654321098765",
                       "formName": "Orçamento — Outubro",
@@ -30854,14 +30833,11 @@
                       "conversationId": null,
                       "autoSendStatus": "none",
                       "autoSendReason": null,
-                      "source": "webhook",
                       "redacted": false
                     },
                     {
                       "id": "cmg4x2k9a0002ab12cd34ef57",
-                      "leadgenId": "1234567890654321",
                       "whatsappNumberId": "num_01HZX...",
-                      "pageId": "102345678901234",
                       "pageName": "MM Design",
                       "formId": "987654321098765",
                       "formName": "Orçamento — Outubro",
@@ -30880,7 +30856,6 @@
                       "conversationId": null,
                       "autoSendStatus": "none",
                       "autoSendReason": null,
-                      "source": "backfill",
                       "redacted": true
                     }
                   ],
@@ -31040,9 +31015,7 @@
                 "example": {
                   "lead": {
                     "id": "cmg4x2k9a0001ab12cd34ef56",
-                    "leadgenId": "1234567890123456",
                     "whatsappNumberId": "num_01HZX...",
-                    "pageId": "102345678901234",
                     "pageName": "MM Design",
                     "formId": "987654321098765",
                     "formName": "Orçamento — Outubro",
@@ -31076,7 +31049,6 @@
                     "conversationId": null,
                     "autoSendStatus": "none",
                     "autoSendReason": null,
-                    "source": "webhook",
                     "redacted": false
                   }
                 }
