@@ -50,7 +50,7 @@ curl -X POST "https://pilotstatus.com.br/v1/numbers" \
 </ParamField>
 
 <ParamField body="linkToApiKey" type="boolean" deprecated>
-  **Retirado: se acepta pero no hace nada.** Enviarlo no es un error, y no se toca ninguna clave de API: `linkedApiKeyId` en la respuesta es **siempre `null`**. Antes redirigía una clave limitada a un número hacia el número que acababas de crear, desvinculándola en silencio del número al que estaba asociada.
+  **Retirado: se acepta pero no hace nada.** Enviarlo no es un error, y no se toca ninguna clave de API, y la respuesta no trae `linkedApiKeyId`. Antes redirigía una clave limitada a un número hacia el número que acababas de crear, desvinculándola en silencio del número al que estaba asociada.
 </ParamField>
 
 La respuesta incluye `qrcodeBase64` y `pairingCode` (código de vinculación por letras de WhatsApp; puede ser `null` si el proveedor no devuelve uno). Muestra el código QR a la persona dueña del teléfono, o deja que escriba el código de vinculación.
@@ -66,8 +66,7 @@ La respuesta incluye `qrcodeBase64` y `pairingCode` (código de vinculación por
     "status": "CONNECTING"
   },
   "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
-  "pairingCode": "ABCD-1234",
-  "linkedApiKeyId": null
+  "pairingCode": "ABCD-1234"
 }
 ```
 
@@ -146,7 +145,7 @@ curl -X POST "https://pilotstatus.com.br/v1/numbers/meta" \
 </ParamField>
 
 <ParamField body="linkToApiKey" type="boolean" deprecated>
-  **Retirado: se acepta pero no hace nada**, exactamente como en `POST /v1/numbers` arriba. `linkedApiKeyId` en la respuesta es siempre `null`.
+  **Retirado: se acepta pero no hace nada**, exactamente como en `POST /v1/numbers` arriba. La respuesta no trae `linkedApiKeyId`.
 </ParamField>
 
 Errores:
@@ -239,10 +238,10 @@ curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wa_abc" \
 ```
 
 ```json
-{ "ok": true, "restorableUntil": "2026-10-23T12:33:06.604Z" }
+{ "restorableUntil": "2026-10-23T12:33:06.604Z" }
 ```
 
-`{id}` puede ser el id del número o el id de la instancia. Id desconocido: `404` `{ "error": "Number not found" }`.
+`{id}` puede ser el id del número o el id de la instancia. Cuando el id es de una instancia huérfana (sin número detrás), la instancia se elimina definitivamente y la respuesta es `{ "id": "<id de la instancia>" }`. Id desconocido: `404` `{ "error": "Number not found" }`.
 
 Es una **eliminación lógica de 30 días**, no un borrado:
 
@@ -262,10 +261,10 @@ curl -X POST "https://pilotstatus.com.br/v1/numbers/wa_abc/restore" \
 ```
 
 ```json
-{ "ok": true, "requiresReconnect": true }
+{ "id": "wa_abc" }
 ```
 
-Recupera el número dentro de su ventana de 30 días, con el mismo id, claves de API, webhooks e historial. Restaura el **registro, no la conexión**: el dispositivo cerró sesión al eliminar, así que vuelve a conectarlo después con `GET /v1/numbers/{id}/connect` (o vuelve a aprovisionar un número de Meta). Una restauración exitosa emite `number.restored` a los webhooks del número.
+El cuerpo trae el `id` del número restaurado. Recupera el número dentro de su ventana de 30 días, con el mismo id, claves de API, webhooks e historial. Restaura el **registro, no la conexión**: el dispositivo cerró sesión al eliminar, así que vuelve a conectarlo después con `GET /v1/numbers/{id}/connect` (o vuelve a aprovisionar un número de Meta). Una restauración exitosa emite `number.restored` a los webhooks del número.
 
 * **`404`** con `code: RESTORE_WINDOW_EXPIRED` una vez que pasaron los 30 días.
 * **`409 NUMBER_ALREADY_ACTIVE`** cuando el mismo teléfono se volvió a conectar mientras tanto: usa el número activo.
@@ -280,7 +279,7 @@ curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wa_abc/purge" \
 ```
 
 ```json
-{ "ok": true }
+{ "id": "wa_abc" }
 ```
 
 <Warning>
