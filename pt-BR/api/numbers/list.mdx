@@ -20,7 +20,7 @@ Liste todos os números de WhatsApp da sua conta ou obtenha o detalhe completo d
 Lista todas as instâncias de WhatsApp do **tenant** da chave de API como um array JSON.
 
 - **Não** retorna credenciais de sessão.
-- Cada número expõe seu `state` de conexão plano e uma flag `isFullyConnected`. Um número não oficial (QR) é **um item por número**, quantas conexões ele tiver: `state` é `OPEN` quando todas as conexões estão abertas, `PARTIAL` quando só algumas estão, `DISCONNECTED` quando nenhuma está, e `SHADOWBAN` (com uma string `reason`) quando a Meta está recusando envios pela conexão web — `isFullyConnected` só é `true` em `OPEN`. Um item Meta lê `OPEN` ou `DISCONNECTED` a partir de `health.sendable`.
+- Cada número expõe seu `state` de conexão plano. Um número não oficial (QR) é **um item por número**, quantas conexões ele tiver: `state` é `OPEN` quando todas as conexões estão abertas, `PARTIAL` quando só algumas estão, `DISCONNECTED` quando nenhuma está, e `SHADOWBAN` (com uma string `reason`) quando a Meta está recusando envios pela conexão web. Para saber se está totalmente conectado, confira `state === "OPEN"`. Um item Meta lê `OPEN` ou `DISCONNECTED` a partir de `health.sendable`.
 - A listagem **não** força uma atualização em massa do estado de conexão — use `GET /v1/numbers/{id}/status` por número quando precisar de uma verificação em tempo real.
 - As entradas `apiKeys` de cada item incluem apenas `name`, `keyPrefix` e `keyLast4` (sem o `id` da chave de API).
 - Itens Meta (Cloud API) também trazem um bloco `coexistence` — veja a seção de Coexistência abaixo.
@@ -33,7 +33,7 @@ curl "https://pilotstatus.com.br/v1/numbers" \
 
 ## GET /v1/numbers/{id} — Detalhe completo de um número
 
-Retorna o `state`/`isFullyConnected` plano, um bloco `health` (veja [O bloco `health`](#o-bloco-health)) e — para números **Meta** — um bloco aninhado em camelCase `meta` com informações de `phone`, `profile` e `waba` obtidas do Meta Graph. Para números não-Meta, `meta` é `null`.
+Retorna o `state` plano, um bloco `health` (veja [O bloco `health`](#o-bloco-health)) e — para números **Meta** — um bloco aninhado em camelCase `meta` com informações de `phone`, `profile` e `waba` obtidas do Meta Graph. Para números não-Meta, `meta` é `null`.
 
 <ParamField query="refresh" type="string">
   Adicione `?refresh=1` para forçar uma busca em tempo real no Meta Graph e persistir o snapshot. Por padrão, a resposta é armazenada em cache (último snapshot `meta`).
@@ -62,7 +62,6 @@ Resposta (número Meta):
   "name": "My WhatsApp",
   "provider": "META",
   "state": "OPEN",
-  "isFullyConnected": true,
   "createdAt": "2026-02-24T15:00:00.000Z",
   "updatedAt": "2026-06-30T09:18:33.000Z",
   "health": {
@@ -130,7 +129,7 @@ Os dois são definitivos. A Meta entrega o histórico de um número **uma vez s�
 Um bloqueio de envio fica **fora** de `health`: a cobrança de número extra sem pagamento. Ela é informada por `extraChargeUnpaidSince`, no nível de cima do número — veja [Cobrança de número extra sem pagamento](#cobrança-de-número-extra-sem-pagamento).
 
 <ResponseField name="health.sendable" type="boolean">
-  **É o nosso veredito, não o da Meta.** O `state` / `isFullyConnected` de um número Meta são derivados dela (`sendable → "OPEN"`, caso contrário `"DISCONNECTED"`).
+  **É o nosso veredito, não o da Meta.** O `state` de um número Meta é derivado dela (`sendable → "OPEN"`, caso contrário `"DISCONNECTED"`).
 
   Leia como *"a Pilot Status acredita, agora, que este número consegue enviar"* — que é a soma dos campos abaixo, e não a mesma pergunta que *"a Meta vai aceitar o próximo envio"*. A segunda só a Meta responde, e responde por mensagem, na resposta àquele envio.
 
@@ -210,14 +209,13 @@ Um número extra — um número acima da capacidade que o seu workspace já pago
   "id": "wa_abc",
   "provider": "PILOT_STATUS",
   "state": "OPEN",
-  "isFullyConnected": true,
   "extraChargeUnpaidSince": "2026-10-10T12:00:00.000Z",
   "extraChargeDisconnectAt": "2026-10-17T12:00:00.000Z"
 }
 ```
 
 <Warning>
-  **Esses campos não fazem parte de `health`.** O bloqueio é de cobrança, não de conexão: `state`, `isFullyConnected` e `health.sendable` continuam descrevendo só a conexão, e `extra_charge_unpaid` nunca aparece em `health.code`. Um número pode mostrar `state: "OPEN"` e `health.sendable: true` e ainda assim recusar todo envio. Confira também o `extraChargeUnpaidSince`.
+  **Esses campos não fazem parte de `health`.** O bloqueio é de cobrança, não de conexão: `state` e `health.sendable` continuam descrevendo só a conexão, e `extra_charge_unpaid` nunca aparece em `health.code`. Um número pode mostrar `state: "OPEN"` e `health.sendable: true` e ainda assim recusar todo envio. Confira também o `extraChargeUnpaidSince`.
 </Warning>
 
 Para remover o bloqueio, chame [`POST /v1/numbers/{id}/pay`](/pt-BR/api/numbers/pay), recarregue a carteira ou salve um cartão. Depois do pagamento, os dois campos voltam a `null`.

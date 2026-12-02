@@ -7,6 +7,21 @@ icon: "clock-rotate-left"
 What's new on the Pilot Status platform — API additions, changes and notable fixes. Subscribe via the RSS icon above.
 
 <Update label="2026-12-02" tags={["API", "SDK", "Breaking"]}>
+  ## Derived and duplicate fields removed from `/v1` responses
+
+  **Third pass: `2xx` responses no longer carry fields you can compute from another field of the same body, or that repeated another field.** No status code changes. The change ships with the next backend deploy. If your integration reads any of these, switch to the replacement:
+
+  - `totalPages` on `GET /v1/messages`, `/v1/conversations`, `/v1/messages/history`, `/v1/messages/group`, `/v1/messages/unread`, `/v1/flows`, `/v1/flows/{id}/responses`, `/v1/leads` and `/v1/referrals`. Use instead: `Math.ceil(total / pageSize)`. (`GET /v1/numbers/{id}/contacts` keeps it.)
+  - `isFullyConnected` on `GET /v1/numbers`, `GET` / `PATCH /v1/numbers/{id}` and the `instance` of `POST /v1/numbers`. Use instead: `state === "OPEN"` (`status === "OPEN"` on the `instance`). (`GET /v1/remote-pairing/{token}/status` keeps it.)
+  - `warningEN` on `POST /v1/flows/{id}/preview`. Use instead: `warning`. **Its text changed:** it was Portuguese only and is now one bilingual `"English | Português"` string, the same convention as public error messages.
+  - `secretWithheldReason` on every creation that can withhold a secret (`POST /v1/webhooks`, `/v1/workspace/webhooks`, `/v1/phone-lines/webhooks`, `/v1/numbers/meta`, `PUT /v1/flows/{id}/endpoint`). Use instead: `secretWithheldCode` (`OAUTH_SECRET_AUDIT_UNAVAILABLE`) together with `secretWithheld`.
+  - `connected` on `GET` / `POST` / `PATCH` / `DELETE /v1/chatwoot`. Use instead: `status === "connected"`.
+  - `readRate` on `GET /v1/templates/{id}/insights`. Use instead: `totals.read / totals.delivered` (`null` when `delivered` is 0).
+
+  SDK types (Node and Python), MCP tool descriptions and the n8n node follow the new responses.
+</Update>
+
+<Update label="2026-12-02" tags={["API", "SDK", "Breaking"]}>
   ## Constants and echoes removed from `/v1` responses
 
   **Second pass: `2xx` responses no longer carry fields that were always the same value (`true`, `null`, a fixed string) or that echoed the path or the request.** No status code changes — every action still answers `200` (or `201`/`202`). Where the body would be empty, the route answers the smallest identifying body (usually `{ id }`). The change ships with the next backend deploy. If your integration reads any of these, stop reading it:
