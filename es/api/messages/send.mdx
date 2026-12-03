@@ -176,6 +176,52 @@ En un número **oficial (Meta Cloud API)**, `markRead: false` envía el mensaje 
   Botón de WhatsApp Flow dinámico para un envío de texto libre: **solo números de Meta Cloud API** (`422 FLOW_REQUIRES_META_NUMBER` en otros), dentro de una ventana de 24 horas abierta (`422 FLOW_WINDOW_CLOSED`). Requiere `text`; mutuamente excluyente con `templateId`, `list`, `carousel`, `buttons`, `header` y medios directos. El `flow_token` lo genera Pilot Status: un cuerpo que trae uno se rechaza con `422 FLOW_TOKEN_NOT_ACCEPTED`. Consulta [Flows dinámicos](/es/guides/send-flow-dynamic).
 </ParamField>
 
+<ParamField body="location" type="object">
+  Pin de ubicación para un envío de texto libre: `{ latitude, longitude, name?, address? }`. Consulta [Ubicación y contactos](#ubicación-y-contactos).
+</ParamField>
+
+<ParamField body="contacts" type="array">
+  De 1 a 257 tarjetas de contacto para un envío de texto libre, cada una estructurada o un `vcard` crudo. Consulta [Ubicación y contactos](#ubicación-y-contactos).
+</ParamField>
+
+### Ubicación y contactos
+
+Dos tipos de contenido más, enviados por el mismo endpoint, con los mismos campos de destino y la misma respuesta `202` que cualquier envío.
+
+**`location`** — un pin en el mapa:
+
+| Campo | Tipo | Reglas |
+| --- | --- | --- |
+| `latitude` | number | **Obligatorio**, de -90 a 90 |
+| `longitude` | number | **Obligatorio**, de -180 a 180 |
+| `name` | string | Opcional, nombre del lugar |
+| `address` | string | Opcional, dirección del lugar |
+
+**`contacts`** — un array de **1 a 257** tarjetas. Cada tarjeta es una de estas:
+
+- **Estructurada:** `{ name: { formattedName, first?, last? }, phones: [{ phone, type? }], emails?: [{ email, type? }], org?: { company?, title? } }` — `name.formattedName` es obligatorio y `phones` tiene de 1 a 20 elementos.
+- **vCard:** `{ vcard: "BEGIN:VCARD..." }` — un texto vCard 3.0 o 4.0; Pilot Status lo convierte al formato del proveedor.
+
+Reglas comunes a ambos:
+
+- `location` y `contacts` son **mutuamente excluyentes** con `templateId`, `text`, `media`, `buttons`, `list`, `carousel`, `flow`, `header`, `footer`, `caption`, `replyToMessageId` y entre sí (`400 Validation error`).
+- Se cobran como **1 mensaje**, cuentan para el límite del plan y siguen las mismas reglas de opt-in que cualquier envío.
+- En números **oficiales** son mensajes de texto libre: solo dentro de la ventana de atención de 24 horas (`422 SERVICE_WINDOW_CLOSED` fuera de ella — usa una plantilla).
+
+| | Número QR | Número oficial |
+| --- | --- | --- |
+| **Ubicación** | Sí (Evolution GO `POST /send/location`). Evolution GO rechaza una `latitude` o `longitude` exactamente `0` | Sí ([`type: "location"`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/location-messages.md)) |
+| **Contactos** | Sí. En Evolution GO **cada contacto sale como un mensaje propio de WhatsApp** (la ruta de GO acepta un vCard por llamada); aun así se cobra como 1 mensaje | Sí ([`type: "contacts"`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/contacts-messages.md), estructurado, hasta 257) |
+
+Desde los clientes:
+
+- **SDK Node:** `client.messages.send({ destinationNumber, location })` o `{ destinationNumber, contacts }`
+- **SDK Python:** `client.messages.send({"destinationNumber": ..., "location": {...}})` o `"contacts": [...]`
+- **MCP:** `messages_send` con `location` o `contacts`
+- **n8n:** **Send** → **Location** / **Contact**
+
+Para reaccionar a un mensaje, consulta [Reacciones](/es/api/messages/reaction).
+
 ### Restricciones del texto libre
 
 - `media` y `mediaType` no se pueden usar con `text` (texto libre).
@@ -370,6 +416,51 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
     "templateId": "order-confirmed",
     "destinationNumber": "+5511999999999",
     "variables": { "order_id": "48213" }
+  }'
+```
+
+
+```bash Ubicación
+curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{
+    "destinationNumber": "+5511999999999",
+    "location": {
+      "latitude": -23.5614,
+      "longitude": -46.6559,
+      "name": "Pilot Status",
+      "address": "Av. Paulista, 1000 - São Paulo"
+    }
+  }'
+```
+
+```bash Contactos (estructurado)
+curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{
+    "destinationNumber": "+5511999999999",
+    "contacts": [
+      {
+        "name": { "formattedName": "Maria Silva", "first": "Maria", "last": "Silva" },
+        "phones": [{ "phone": "+5511988887777", "type": "CELL" }],
+        "emails": [{ "email": "maria@example.com", "type": "WORK" }],
+        "org": { "company": "Example Ltda", "title": "Sales" }
+      }
+    ]
+  }'
+```
+
+```bash Contactos (vCard)
+curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{
+    "destinationNumber": "+5511999999999",
+    "contacts": [
+      { "vcard": "BEGIN:VCARD\nVERSION:3.0\nFN:Maria Silva\nTEL;TYPE=CELL:+5511988887777\nEND:VCARD" }
+    ]
   }'
 ```
 
