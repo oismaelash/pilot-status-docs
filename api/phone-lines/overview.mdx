@@ -1,7 +1,7 @@
 ---
 title: "Phone Lines API — Overview"
 sidebarTitle: "Overview"
-description: "Rent Brazilian landline numbers to activate WhatsApp Business accounts: key scope, permissions, holder verification, pricing, the line lifecycle, the activation-code flow, idempotency and every error code of /v1/phone-lines, phone-line webhooks included."
+description: "Rent Brazilian landline numbers to activate WhatsApp Business accounts: key scope, permissions, holder verification, pricing, the line lifecycle, the activation-code flow, idempotency and every error code of /v1/phone-lines, and where their webhook events go."
 mode: "wide"
 ---
 
@@ -42,15 +42,8 @@ Lines are **receive-only**: they do not place calls or send SMS, and a landline 
 | `GET` | `/v1/phone-lines/activations/{activationId}/audio` | [Download the call recording](/api/phone-lines/activation-codes#download-the-recording) of a code request. |
 | `GET` | `/v1/phone-lines/{id}/activations` | [Code history of a line](/api/phone-lines/activation-codes#code-history). |
 | `POST` | `/v1/phone-lines/{id}/activations/{activationId}/cancel` | [Cancel a wait](/api/phone-lines/activation-codes#cancel-a-wait) to ask for a new code right away. |
-| `GET` | `/v1/phone-lines/webhooks` | [List the phone-line webhooks](/api/phone-lines/webhooks#through-the-api) and the event catalogue. |
-| `POST` | `/v1/phone-lines/webhooks` | [Create a phone-line webhook](/api/phone-lines/webhooks#create-a-webhook). Returns the signing secret once. |
-| `GET` | `/v1/phone-lines/webhooks/{id}` | [Get a phone-line webhook](/api/phone-lines/webhooks#list-and-get). |
-| `PATCH` | `/v1/phone-lines/webhooks/{id}` | [Edit, pause or resume](/api/phone-lines/webhooks#edit-pause-and-delete) a phone-line webhook. |
-| `DELETE` | `/v1/phone-lines/webhooks/{id}` | [Delete a phone-line webhook](/api/phone-lines/webhooks#edit-pause-and-delete). |
-| `GET` | `/v1/phone-lines/webhooks/{id}/deliveries` | [The delivery log](/api/phone-lines/webhooks#delivery-log) of a phone-line webhook. |
-| `GET` | `/v1/phone-lines/webhooks/{id}/deliveries/{deliveryId}` | [One delivery in full](/api/phone-lines/webhooks#delivery-log), with the body that was sent. |
 
-Events (`phone_line.purchased`, `phone_line.code_received`, …) are delivered to **phone-line webhooks**, a registry separate from your number webhooks, which you manage in the dashboard or with the `/v1/phone-lines/webhooks` endpoints above — see [Phone line webhooks](/api/phone-lines/webhooks). For the whole flow inside your own product — verification, search, purchase, code and webhook — follow the [Phone lines in your app via the API](/guides/phone-lines-api) guide.
+Events (`phone_line.purchased`, `phone_line.code_received`, …) are delivered to **workspace webhooks**, a registry separate from your number webhooks, which you manage in the dashboard or with the `/v1/workspace/webhooks` endpoints — see [Workspace webhooks](/api/workspace-webhooks). For the whole flow inside your own product — verification, search, purchase, code and webhook — follow the [Phone lines in your app via the API](/guides/phone-lines-api) guide.
 
 ## Credentials and permissions
 
@@ -70,7 +63,7 @@ A classic `ps_` key has no user and therefore no role: its authority is its scop
 | `GET /v1/phone-lines/available`, `POST /v1/phone-lines` | `phone_lines:purchase` | ✅ | — | — | — |
 | `DELETE /v1/phone-lines/{id}` | `phone_lines:cancel` | ✅ | — | — | — |
 | Every `/v1/phone-lines/verification…` endpoint | `phone_lines:purchase` | ✅ | — | — | — |
-| Every `/v1/phone-lines/webhooks…` endpoint | `phone_lines:webhooks` | ✅ | ✅ | — | — |
+| Every `/v1/workspace/webhooks…` endpoint | `phone_lines:webhooks` | ✅ | ✅ | — | — |
 
 A role that lacks the permission gets **403 `PERMISSION_DENIED`**.
 
@@ -93,7 +86,7 @@ An unverified workspace can search numbers and try to buy; the purchase then ans
 
 **A rejected review takes back what it let through.** Buying while the verification is under manual review is allowed, but it depends on the review. If the review is rejected, the lines bought during it go back: **3 days after the rejection** — the deadline the rejection notice announces — each one you still hold is returned to the carrier (`phone_line.returned` with `reason: "verification_rejected"`), and every charge those lines paid — purchase and renewals, card portions included — is **refunded to the wallet**. Until then they keep working, and they are not renewed. Lines bought under an earlier, approved verification are not affected.
 
-Changes of verification state are also delivered as the `phone_line.verification_updated` [webhook event](/api/phone-lines/webhooks).
+Changes of verification state are also delivered as the `phone_line.verification_updated` [webhook event](/api/workspace-webhooks).
 
 ## Pricing and payment
 
@@ -189,7 +182,7 @@ Every error body has the same envelope. The `error` string carries an English se
 }
 ```
 
-Validation errors raised by the routes themselves may add a `details` object (`unknownFields`, `invalidNumbers`, `maxLength`). The authentication and scope errors shared by the whole API are the exception to the bilingual rule: a `401` carries only `error` (no `code`), and the `403`s for scope and role carry an English-only `error`. Other errors shared by the whole API can also answer here — for example `403 WORKSPACE_ARCHIVED` for an archived workspace, or `404 NUMBER_NOT_FOUND` when an `x-whatsapp-number-id` header names no number of your account. The verification endpoints have codes of their own, listed in [Verification → Errors](/api/phone-lines/verification#errors), and so do the webhook endpoints, in [Phone line webhooks → Errors](/api/phone-lines/webhooks#errors).
+Validation errors raised by the routes themselves may add a `details` object (`unknownFields`, `invalidNumbers`, `maxLength`). The authentication and scope errors shared by the whole API are the exception to the bilingual rule: a `401` carries only `error` (no `code`), and the `403`s for scope and role carry an English-only `error`. Other errors shared by the whole API can also answer here — for example `403 WORKSPACE_ARCHIVED` for an archived workspace, or `404 NUMBER_NOT_FOUND` when an `x-whatsapp-number-id` header names no number of your account. The verification endpoints have codes of their own, listed in [Verification → Errors](/api/phone-lines/verification#errors), and so do the webhook endpoints, in [Phone line webhooks → Errors](/api/workspace-webhooks#errors).
 
 | Status | `code` | Where | What happened | What to do |
 | --- | --- | --- | --- | --- |

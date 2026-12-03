@@ -188,10 +188,10 @@ Solo tu backend toca la API de Pilot Status. Las rutas `/api/...` de arriba son 
     Referencia completa: [Códigos de activación](/es/api/phone-lines/activation-codes).
   </Step>
   <Step title="Registra el webhook de líneas mediante la API">
-    Para que tu sistema se entere de inmediato de que llegó un código, falló una renovación o se suspendió una línea, registra un **webhook de líneas**. Es un registro separado de los webhooks de números: el `POST /v1/webhooks` de los números **no** recibe eventos `phone_line.*`. El registro de líneas es `POST /v1/phone-lines/webhooks`:
+    Para que tu sistema se entere de inmediato de que llegó un código, falló una renovación o se suspendió una línea, registra un **webhook de líneas**. Es un registro separado de los webhooks de números: el `POST /v1/webhooks` de los números **no** recibe eventos `phone_line.*`. El registro de líneas son los webhooks del workspace, `POST /v1/workspace/webhooks`:
 
     ```bash cURL
-    curl -X POST "https://pilotstatus.com.br/v1/phone-lines/webhooks" \
+    curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks" \
       -H "Content-Type: application/json" \
       -H "x-api-key: ps_your_tenant_key" \
       -d '{
@@ -215,10 +215,10 @@ Solo tu backend toca la API de Pilot Status. Las rutas `/api/...` de arriba son 
     }
     ```
 
-    Dentro de este registro, `"*"` significa **todos los eventos de líneas telefónicas**. La URL debe ser `https` y pública: `localhost`, una IP privada o un nombre que resuelva a una se rechaza con **400 `WEBHOOK_URL_REFUSED`**; durante el desarrollo, usa un túnel con una URL pública en `PUBLIC_BASE_URL`.
+    `"*"` significa **todos los eventos de líneas telefónicas** (los eventos de billetera son opt-in). La URL debe ser `https` y pública: `localhost`, una IP privada o un nombre que resuelva a una se rechaza con **400 `WEBHOOK_URL_REFUSED`**; durante el desarrollo, usa un túnel con una URL pública en `PUBLIC_BASE_URL`.
 
     <Warning>
-      **El secreto `plwh_` aparece una sola vez, en esta respuesta.** Guárdalo en tu servidor de inmediato: ninguna lectura lo devuelve después y no hay rotación. Para cambiarlo, crea un webhook nuevo, mueve tu receptor a su secreto y elimina el anterior. La creación **no** es idempotente: dos `POST` crean dos webhooks con dos secretos; lista los existentes con `GET /v1/phone-lines/webhooks` antes de crear otro.
+      **El secreto `plwh_` aparece una sola vez, en esta respuesta.** Guárdalo en tu servidor de inmediato: ninguna lectura lo devuelve después. ¿Lo perdiste o se filtró? Rótalo con `POST /v1/workspace/webhooks/{id}/rotate-secret`. La creación **no** es idempotente: dos `POST` crean dos webhooks con dos secretos; lista los existentes con `GET /v1/workspace/webhooks` antes de crear otro.
     </Warning>
 
     **Verifica la firma y deduplica.** Cada entrega lleva `x-pilot-status-signature`: el HMAC-SHA256 del **body crudo**, codificado en hex, con el secreto completo como clave (incluido `plwh_`). Calcúlalo sobre los bytes exactamente como se recibieron, antes de parsear el JSON, y compara en tiempo constante:
@@ -254,7 +254,7 @@ Solo tu backend toca la API de Pilot Status. Las rutas `/api/...` de arriba son 
     - **Responde `2xx` en menos de 10 segundos.** Cualquier otra cosa cuenta como falla; hay **6 intentos** durante unos 15 minutos, y una redirección `3xx` no se sigue.
     - **Los eventos son notificaciones, no la fuente de verdad.** Un `phone_line.code_received` te ahorra la consulta periódica del paso 4, pero si tu endpoint estuvo caído más tiempo que los reintentos, lee el estado actual con `GET /v1/phone-lines` o `GET /v1/phone-lines/activations/{activationId}`.
 
-    Editar (nombre, URL, eventos), pausar con `active: false`, eliminar y leer el registro de entregas también están en la API: `PATCH` y `DELETE /v1/phone-lines/webhooks/{id}` y `GET …/{id}/deliveries`. Todos los eventos, payloads y endpoints: [Webhooks de líneas telefónicas](/es/api/phone-lines/webhooks).
+    Editar (nombre, URL, eventos), pausar con `active: false`, eliminar y leer el registro de entregas también están en la API: `PATCH` y `DELETE /v1/workspace/webhooks/{id}` y `GET …/{id}/deliveries`. Todos los eventos, payloads y endpoints: [Webhooks del workspace](/es/api/workspace-webhooks).
   </Step>
 </Steps>
 
@@ -387,7 +387,7 @@ La API es el camino para poner líneas dentro de tu propio producto. Según tu c
 - Verifica al titular desde código: [Verificación del titular de la cuenta](/es/api/phone-lines/verification)
 - Compra e idempotencia en detalle: [Comprar líneas](/es/api/phone-lines/purchase)
 - Estados de la solicitud de código: [Códigos de activación](/es/api/phone-lines/activation-codes)
-- Eventos, payloads y endpoints del webhook: [Webhooks de líneas telefónicas](/es/api/phone-lines/webhooks)
+- Eventos, payloads y endpoints del webhook: [Webhooks del workspace](/es/api/workspace-webhooks)
 - Precio y renovación: [Precios de las líneas telefónicas](/es/phone-lines-pricing)
 - Alcances de las claves y encabezados: [Autenticación de la API](/es/api/authentication)
 - Prompts para constructores con IA: [Líneas telefónicas para constructores con IA](/es/guides/phone-lines-api-ai-builders)

@@ -38,7 +38,7 @@ WhatsApp verifies a landline **by calling it** and speaking a 6-digit code. Thes
     We check the line **about every 15 seconds** while the window is open, and once more right after it closes. When a recording appears we store it (`CAPTURED`), transcribe it and extract the code (`TRANSCRIBED`). A failed transcription is retried from the stored recording — up to **3 attempts** in all — so reading the code usually takes seconds, but can take a few minutes.
   </Step>
   <Step title="Read the code">
-    Poll `GET /v1/phone-lines/activations/{activationId}` every few seconds — or listen for the [`phone_line.code_received`](/api/phone-lines/webhooks) webhook — and type `code` into WhatsApp.
+    Poll `GET /v1/phone-lines/activations/{activationId}` every few seconds — or listen for the [`phone_line.code_received`](/api/workspace-webhooks) webhook — and type `code` into WhatsApp.
   </Step>
 </Steps>
 
@@ -138,7 +138,7 @@ Polling every few seconds is plenty: the status can only move after our next 15-
 - **Same credentials as polling:** a **tenant-scoped** key, or an OAuth / MCP token of an **Owner or Admin** (`phone_lines:read`).
 - **Headers:** `Content-Type` is the recording's own format — usually `audio/wav` or `audio/mpeg`, since the carrier's format varies from call to call — with its `Content-Length`. `Content-Disposition: attachment; filename="activation-{activationId}.wav"` (`.mp3` for an MP3; no extension for any other format). `Cache-Control: private, no-store`: the recording speaks the activation code.
 - **404 `ACTIVATION_NOT_FOUND`** answers, all alike: a request of another workspace or an unknown id; a request **without a recording** (`hasAudio: false` — the wait timed out or was cancelled before any call, or the call could not be downloaded or stored); and any request of a line that is `RETURNED` or `CANCELED` — a line that leaves your workspace has its recordings deleted.
-- **You rarely need to build this URL.** The [`phone_line.audio_received`, `phone_line.code_received` and `phone_line.code_failed` webhooks](/api/phone-lines/webhooks#the-recording-url) carry it as `audioUrl` whenever the request has a recording. The URL holds no credential — send your key with it.
+- **You rarely need to build this URL.** The [`phone_line.audio_received`, `phone_line.code_received` and `phone_line.code_failed` webhooks](/api/workspace-webhooks#the-recording-url) carry it as `audioUrl` whenever the request has a recording. The URL holds no credential — send your key with it.
 
 <CodeGroup>
 
@@ -162,7 +162,7 @@ cache-control: private, no-store
 
 `POST https://pilotstatus.com.br/v1/phone-lines/{id}/activations/{activationId}/cancel` — no body. Ends a request that is still `WAITING`, so the next `POST /v1/phone-lines/{id}/activations` is accepted at once instead of answering `409 ACTIVATION_IN_PROGRESS` until the window closes. Same credentials and permission as the other activation endpoints (`phone_lines:read`).
 
-Answers **`200`** with `{ "activation": { … } }`, now `TIMED_OUT` with `failureReason: "canceled_by_customer"`, sent with `Cache-Control: no-store`. The line is no longer watched for that request. Like any request that ends without a code, it sends [`phone_line.code_failed`](/api/phone-lines/webhooks#payloads) and [`phone_line.code_received`](/api/phone-lines/webhooks#payloads) (with `code: null`) once, with `canceled_by_customer` — so an integration waiting on the webhook learns about a wait cancelled from the dashboard, too.
+Answers **`200`** with `{ "activation": { … } }`, now `TIMED_OUT` with `failureReason: "canceled_by_customer"`, sent with `Cache-Control: no-store`. The line is no longer watched for that request. Like any request that ends without a code, it sends [`phone_line.code_failed`](/api/workspace-webhooks#payloads) and [`phone_line.code_received`](/api/workspace-webhooks#payloads) (with `code: null`) once, with `canceled_by_customer` — so an integration waiting on the webhook learns about a wait cancelled from the dashboard, too.
 
 - **A call that already arrived is never thrown away.** Once the call is captured the request is no longer `WAITING`, and the cancel answers **409 `ACTIVATION_NOT_WAITING`** — keep polling: its code is being read. The same 409 answers a request that already ended. Nothing changes in either case.
 - `{id}` must be the line the request belongs to. A line that is not in your workspace answers **404 `LINE_NOT_FOUND`**; a request that is not on that line — or not in your workspace — answers **404 `ACTIVATION_NOT_FOUND`**.

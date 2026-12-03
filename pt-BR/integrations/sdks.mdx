@@ -92,26 +92,9 @@ const pages = await client.leadPages.list();          // GET /v1/lead-pages
 
 **`seatLimit` agora é `number | null`** em `WorkspaceDetail` e `WorkspaceMemberList`: os membros do workspace são ilimitados em todos os planos, e a API devolve sempre `null`. Se o seu TypeScript faz conta com `seatLimit`, trate o `null`. `seatsUsed` é só informativo.
 
-### Webhooks das linhas (0.18.0)
+### Webhooks das linhas (removido)
 
-A partir da **0.18.0**, `client.phoneLines.webhooks` gerencia os [webhooks das linhas](/pt-BR/api/phone-lines/webhooks) — um cadastro separado dos webhooks de número (`client.webhooks`), que recebe só eventos `phone_line.*`. Exige uma chave da conta inteira (escopo de tenant) de um **Proprietário ou Administrador** (`phone_lines:webhooks`). Cada método devolve o corpo da resposta como veio:
-
-```typescript
-const { webhook } = await client.phoneLines.webhooks.create({
-  url: "https://hooks.example.com/lines",                         // https e público
-  events: ["phone_line.code_received", "phone_line.code_failed"], // ou ["*"]
-  name: "Códigos de ativação",                                    // opcional
-});
-// webhook.secret ("plwh_...") só vem aqui — guarde agora
-
-const { webhooks, events } = await client.phoneLines.webhooks.list();   // nunca o segredo
-await client.phoneLines.webhooks.update(webhook.id, { active: false }); // pausar
-const { deliveries } = await client.phoneLines.webhooks.listDeliveries(webhook.id, { limit: 20 });
-const { delivery } = await client.phoneLines.webhooks.getDelivery(webhook.id, deliveries[0].id);
-await client.phoneLines.webhooks.delete(webhook.id);                    // { id }
-```
-
-Os métodos são `list()`, `get(id)`, `create()`, `update(id, input)`, `delete(id)`, `listDeliveries(id, { limit })` (1–200, padrão 50, mais recentes primeiro, sem o payload) e `getDelivery(id, deliveryId)`. `create()` não é idempotente: duas chamadas criam dois webhooks com dois segredos, e o SDK nunca o repete sozinho. `delivery.payload` é a string JSON exata que foi assinada, para você conferir com `verifyWebhookSignature` e o segredo `plwh_`. O payload de um `phone_line.code_received` contém o código de ativação: trate-o como credencial.
+`client.phoneLines.webhooks` (adicionado na 0.18.0) chamava `/v1/phone-lines/webhooks`, que foi removido em AAAA-MM-DD; ele também foi removido do SDK. Gerencie esses webhooks — as mesmas linhas, ids e segredos `plwh_` — com [`/v1/workspace/webhooks`](/pt-BR/api/workspace-webhooks). O `verifyWebhookSignature` com o segredo `plwh_` continua funcionando sem mudança.
 
 ## Python
 
@@ -172,19 +155,9 @@ leads = client.with_number("num_01HZY...").leads.list()
 
 Antes da 1.14.0, uma chave da conta inteira não alcançava pelo Python os endpoints que atuam num número (origens de anúncio, leads, histórico).
 
-A partir da **1.16.0**, `client.phone_lines.webhooks` gerencia os [webhooks das linhas](/pt-BR/api/phone-lines/webhooks), com as mesmas regras do SDK Node: `list()`, `get(webhook_id)`, `create(url=..., events=[...], name=None)`, `update(webhook_id, name=..., url=..., events=..., active=...)` (só os argumentos passados são enviados), `delete(webhook_id)`, `list_deliveries(webhook_id, limit=None)` e `get_delivery(webhook_id, delivery_id)`. As respostas são os corpos da API como dicts com as chaves em camelCase.
+`client.phone_lines.webhooks` (adicionado na 1.16.0) chamava `/v1/phone-lines/webhooks`, que foi removido em AAAA-MM-DD; ele também foi removido do SDK. Gerencie esses webhooks com [`/v1/workspace/webhooks`](/pt-BR/api/workspace-webhooks).
 
-```python
-created = client.phone_lines.webhooks.create(
-    url="https://hooks.example.com/lines",
-    events=["phone_line.code_received"],
-)
-secret = created["webhook"]["secret"]  # "plwh_..." — só vem aqui
-
-client.phone_lines.webhooks.update(created["webhook"]["id"], active=False)
-```
-
-Também a partir da **1.16.0**, `verify_webhook_signature(raw_body, signature_header, secret)` confere o cabeçalho `x-pilot-status-signature` — a contraparte Python do `verifyWebhookSignature`. É o mesmo HMAC-SHA256 (hex, sobre o corpo cru) para os [webhooks de número](/pt-BR/api/webhooks/configure#verifique-a-assinatura) e os [webhooks das linhas](/pt-BR/api/phone-lines/webhooks#verificar-a-assinatura) (segredo `plwh_`). A comparação é em tempo constante e a função devolve `False` — nunca lança exceção — para cabeçalho ausente ou malformado, segredo vazio ou corpo adulterado. Passe o corpo **exatamente como chegou** (`bytes`, ou `str` codificada em UTF-8), nunca o JSON re-serializado:
+Também a partir da **1.16.0**, `verify_webhook_signature(raw_body, signature_header, secret)` confere o cabeçalho `x-pilot-status-signature` — a contraparte Python do `verifyWebhookSignature`. É o mesmo HMAC-SHA256 (hex, sobre o corpo cru) para os [webhooks de número](/pt-BR/api/webhooks/configure#verifique-a-assinatura) e os [webhooks do workspace](/pt-BR/api/workspace-webhooks#verificar-a-assinatura) (segredo `plwh_`). A comparação é em tempo constante e a função devolve `False` — nunca lança exceção — para cabeçalho ausente ou malformado, segredo vazio ou corpo adulterado. Passe o corpo **exatamente como chegou** (`bytes`, ou `str` codificada em UTF-8), nunca o JSON re-serializado:
 
 ```python
 from pilot_status import WEBHOOK_SIGNATURE_HEADER, verify_webhook_signature
@@ -207,7 +180,7 @@ Instale pela interface do n8n: **Settings → Community Nodes → Install → `n
 
 A partir da **2.8.0**, o node ganha os recursos **Referral** (Get Many, Summary), **Ads Summary** (Get), **Ad Account** (Get Many, Link, Unlink), **Lead Page** (Get Many, Link, Update, Unlink, Resync) e **Lead Form** (Get Many, Update). **Lead Page → Unlink** é destrutivo: apaga todo lead captado pela Página e as configurações de formulário dela.
 
-A partir da **2.10.0**, o recurso **Phone Line Webhook** (Create, Delete, Get, Get Many, Update, Get Deliveries, Get Delivery) gerencia os [webhooks das linhas](/pt-BR/api/phone-lines/webhooks) com uma chave da conta inteira de um Proprietário ou Administrador. **Create** devolve o segredo de assinatura `plwh_` uma única vez — guarde-o na mesma execução.
+O recurso **Phone Line Webhook** (adicionado na 2.10.0) chamava `/v1/phone-lines/webhooks`, que foi removido em AAAA-MM-DD; ele também foi removido do node. Gerencie esses webhooks com [`/v1/workspace/webhooks`](/pt-BR/api/workspace-webhooks).
 
 Em **Message → Send**, o campo opcional **Idempotency Key** é enviado no header [`Idempotency-Key`](/pt-BR/api/messages/send#idempotência). Use uma expressão que continue a **mesma** quando o n8n repetir o item (por exemplo, um id dos seus dados de entrada, como `{{ $json.orderId }}-{{ $json.phone }}`): uma execução repetida então devolve a primeira resposta em vez de enviar a mensagem duas vezes.
 

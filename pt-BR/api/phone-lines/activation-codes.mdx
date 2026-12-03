@@ -38,7 +38,7 @@ O WhatsApp verifica um número fixo **ligando para ele** e falando um código de
     Verificamos a linha **a cada 15 segundos, aproximadamente,** enquanto a janela está aberta, e mais uma vez logo depois que ela fecha. Quando aparece uma gravação, nós a armazenamos (`CAPTURED`), a transcrevemos e extraímos o código (`TRANSCRIBED`). Uma transcrição que falha é refeita a partir da gravação armazenada — até **3 tentativas** no total —, então ler o código costuma levar segundos, mas pode levar alguns minutos.
   </Step>
   <Step title="Leia o código">
-    Consulte `GET /v1/phone-lines/activations/{activationId}` a cada alguns segundos — ou aguarde o webhook [`phone_line.code_received`](/pt-BR/api/phone-lines/webhooks) — e digite o `code` no WhatsApp.
+    Consulte `GET /v1/phone-lines/activations/{activationId}` a cada alguns segundos — ou aguarde o webhook [`phone_line.code_received`](/pt-BR/api/workspace-webhooks) — e digite o `code` no WhatsApp.
   </Step>
 </Steps>
 
@@ -138,7 +138,7 @@ Consultar a cada alguns segundos é suficiente: o status só pode mudar depois d
 - **Mesmas credenciais da consulta:** uma chave **com escopo de tenant**, ou um token OAuth / MCP de um **Proprietário ou Administrador** (`phone_lines:read`).
 - **Headers:** `Content-Type` é o formato da própria gravação — em geral `audio/wav` ou `audio/mpeg`, porque o formato da operadora varia de uma ligação para outra —, com o `Content-Length`. `Content-Disposition: attachment; filename="activation-{activationId}.wav"` (`.mp3` para um MP3; sem extensão para qualquer outro formato). `Cache-Control: private, no-store`: a gravação fala o código de ativação.
 - **404 `ACTIVATION_NOT_FOUND`** responde, sem distinção: um pedido de outro workspace ou um id desconhecido; um pedido **sem gravação** (`hasAudio: false` — a espera expirou ou foi cancelada antes de qualquer ligação, ou a ligação não pôde ser baixada ou armazenada); e qualquer pedido de uma linha `RETURNED` ou `CANCELED` — uma linha que sai do seu workspace tem as gravações apagadas.
-- **Raramente você precisa montar esta URL.** Os [webhooks `phone_line.audio_received`, `phone_line.code_received` e `phone_line.code_failed`](/pt-BR/api/phone-lines/webhooks#a-url-da-gravação) a trazem como `audioUrl` sempre que o pedido tem gravação. A URL não contém credencial — envie a sua chave junto.
+- **Raramente você precisa montar esta URL.** Os [webhooks `phone_line.audio_received`, `phone_line.code_received` e `phone_line.code_failed`](/pt-BR/api/workspace-webhooks#a-url-da-gravação) a trazem como `audioUrl` sempre que o pedido tem gravação. A URL não contém credencial — envie a sua chave junto.
 
 <CodeGroup>
 
@@ -162,7 +162,7 @@ cache-control: private, no-store
 
 `POST https://pilotstatus.com.br/v1/phone-lines/{id}/activations/{activationId}/cancel` — sem corpo. Encerra um pedido que ainda está em `WAITING`, para que o próximo `POST /v1/phone-lines/{id}/activations` seja aceito na hora, em vez de responder `409 ACTIVATION_IN_PROGRESS` até a janela fechar. Mesmas credenciais e mesma permissão dos outros endpoints de ativação (`phone_lines:read`).
 
-Responde **`200`** com `{ "activation": { … } }`, agora `TIMED_OUT` com `failureReason: "canceled_by_customer"`, enviado com `Cache-Control: no-store`. A linha deixa de ser monitorada para esse pedido. Como todo pedido que termina sem código, ele envia [`phone_line.code_failed`](/pt-BR/api/phone-lines/webhooks#payloads) e [`phone_line.code_received`](/pt-BR/api/phone-lines/webhooks#payloads) (com `code: null`) uma vez, com `canceled_by_customer` — assim uma integração que aguarda o webhook também fica sabendo de uma espera cancelada pelo painel.
+Responde **`200`** com `{ "activation": { … } }`, agora `TIMED_OUT` com `failureReason: "canceled_by_customer"`, enviado com `Cache-Control: no-store`. A linha deixa de ser monitorada para esse pedido. Como todo pedido que termina sem código, ele envia [`phone_line.code_failed`](/pt-BR/api/workspace-webhooks#payloads) e [`phone_line.code_received`](/pt-BR/api/workspace-webhooks#payloads) (com `code: null`) uma vez, com `canceled_by_customer` — assim uma integração que aguarda o webhook também fica sabendo de uma espera cancelada pelo painel.
 
 - **Uma ligação que já chegou nunca é descartada.** Depois que a ligação é capturada, o pedido não está mais em `WAITING`, e o cancelamento responde **409 `ACTIVATION_NOT_WAITING`** — continue consultando: o código dele está sendo lido. O mesmo 409 responde a um pedido que já terminou. Nada muda em nenhum dos casos.
 - `{id}` precisa ser a linha à qual o pedido pertence. Uma linha que não é do seu workspace responde **404 `LINE_NOT_FOUND`**; um pedido que não é dessa linha — ou não é do seu workspace — responde **404 `ACTIVATION_NOT_FOUND`**.

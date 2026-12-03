@@ -188,10 +188,10 @@ Only your backend touches the Pilot Status API. The `/api/...` routes above are 
     Full reference: [Activation codes](/api/phone-lines/activation-codes).
   </Step>
   <Step title="Register the line webhook through the API">
-    For your system to learn right away that a code arrived, a renewal failed or a line was suspended, register a **line webhook**. It is a registry separate from the number webhooks: the numbers' `POST /v1/webhooks` does **not** receive `phone_line.*` events. The line registry is `POST /v1/phone-lines/webhooks`:
+    For your system to learn right away that a code arrived, a renewal failed or a line was suspended, register a **line webhook**. It is a registry separate from the number webhooks: the numbers' `POST /v1/webhooks` does **not** receive `phone_line.*` events. The line registry is the workspace webhooks, `POST /v1/workspace/webhooks`:
 
     ```bash cURL
-    curl -X POST "https://pilotstatus.com.br/v1/phone-lines/webhooks" \
+    curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks" \
       -H "Content-Type: application/json" \
       -H "x-api-key: ps_your_tenant_key" \
       -d '{
@@ -215,10 +215,10 @@ Only your backend touches the Pilot Status API. The `/api/...` routes above are 
     }
     ```
 
-    Inside this registry, `"*"` means **every phone-line event**. The URL must be `https` and public: `localhost`, a private IP or a name that resolves to one is refused with **400 `WEBHOOK_URL_REFUSED`** — during development, use a tunnel with a public URL in `PUBLIC_BASE_URL`.
+    `"*"` means **every phone-line event** (wallet events are opt-in). The URL must be `https` and public: `localhost`, a private IP or a name that resolves to one is refused with **400 `WEBHOOK_URL_REFUSED`** — during development, use a tunnel with a public URL in `PUBLIC_BASE_URL`.
 
     <Warning>
-      **The `plwh_` secret appears once, in this response.** Store it on your server right away: no read returns it later, and there is no rotation. To change it, create a new webhook, move your receiver to its secret and delete the old one. Creating is **not** idempotent: two `POST`s create two webhooks with two secrets — list the existing ones with `GET /v1/phone-lines/webhooks` before creating another.
+      **The `plwh_` secret appears once, in this response.** Store it on your server right away: no read returns it later. Lost or leaked it? Rotate it with `POST /v1/workspace/webhooks/{id}/rotate-secret`. Creating is **not** idempotent: two `POST`s create two webhooks with two secrets — list the existing ones with `GET /v1/workspace/webhooks` before creating another.
     </Warning>
 
     **Verify the signature and deduplicate.** Every delivery carries `x-pilot-status-signature`: the HMAC-SHA256 of the **raw body**, hex-encoded, keyed with the whole secret (including `plwh_`). Compute it over the bytes exactly as received, before parsing the JSON, and compare in constant time:
@@ -254,7 +254,7 @@ Only your backend touches the Pilot Status API. The `/api/...` routes above are 
     - **Answer `2xx` within 10 seconds.** Anything else counts as a failure; there are **6 attempts** over about 15 minutes, and a `3xx` redirect is not followed.
     - **Events are notifications, not the source of truth.** A `phone_line.code_received` saves you the polling of step 4, but if your endpoint was down for longer than the retries, read the current state with `GET /v1/phone-lines` or `GET /v1/phone-lines/activations/{activationId}`.
 
-    Editing (name, URL, events), pausing with `active: false`, deleting and reading the delivery log are in the API too — `PATCH` and `DELETE /v1/phone-lines/webhooks/{id}` and `GET …/{id}/deliveries`. Every event, payload and endpoint: [Phone line webhooks](/api/phone-lines/webhooks).
+    Editing (name, URL, events), pausing with `active: false`, deleting and reading the delivery log are in the API too — `PATCH` and `DELETE /v1/workspace/webhooks/{id}` and `GET …/{id}/deliveries`. Every event, payload and endpoint: [Workspace webhooks](/api/workspace-webhooks).
   </Step>
 </Steps>
 
@@ -387,7 +387,7 @@ The API is the path for putting lines inside your own product. Depending on your
 - Verify the holder from code: [Account holder verification](/api/phone-lines/verification)
 - Purchase and idempotency in detail: [Buy lines](/api/phone-lines/purchase)
 - Code request states: [Activation codes](/api/phone-lines/activation-codes)
-- Webhook events, payloads and endpoints: [Phone line webhooks](/api/phone-lines/webhooks)
+- Webhook events, payloads and endpoints: [Workspace webhooks](/api/workspace-webhooks)
 - Price and renewal: [Phone line pricing](/phone-lines-pricing)
 - Key scopes and headers: [API authentication](/api/authentication)
 - Prompts for AI builders: [Phone lines for AI builders](/guides/phone-lines-api-ai-builders)
