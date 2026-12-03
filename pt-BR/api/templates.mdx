@@ -89,11 +89,12 @@ Até **10** botões no total; botões de resposta rápida e CTA podem ser combin
 | `QUICK_REPLY` | `text` | até 10 |
 | `URL` | `text`, `url` (estática ou dinâmica) | até 2 |
 | `PHONE_NUMBER` | `text`, `phone_number` (E.164) | até 1 |
-| `COPY_CODE` | `example` (código a copiar — só uma amostra em números oficiais) | até 1 |
-| `PAYMENT_REQUEST` | `text`, `paymentType`, `example` (código PIX) | até 1 |
+| `COPY_CODE` | `example` (código a copiar — só uma amostra em números oficiais) | até 1 (números por QR code: um botão de copiar no total, este ou `PAYMENT_REQUEST`) |
+| `PAYMENT_REQUEST` | `text`, `paymentType`, `example` (código PIX) | até 1 (números por QR code: um botão de copiar no total, este ou `COPY_CODE`) |
 
 - **Botão de URL dinâmica**: a URL **termina com uma variável** (ex.: `https://loja.com/promo/{{link}}`) — no máximo uma variável, nunca no domínio. O valor de exemplo vai em `examples`. No envio, ela é preenchida pelo nome (`variables.link`). Um template criado no painel da Meta com placeholder numerado (`https://ctlnk.io/{{1}}`) é preenchido por `button_<N>` — veja [Placeholders de botão em templates criados na Meta](#placeholders-de-botão-em-templates-criados-na-meta).
 - **Copy-code**: o valor vai no botão como `example` (array, ex.: `["PROMO10"]`), somente alfanumérico, até **15** caracteres. Não serve para chave PIX ou e-mail — para PIX use o botão `PAYMENT_REQUEST` abaixo. Em um **número oficial** esse `example` é só uma amostra: o código que o cliente copia vai em `variables` como `button_<N>` a cada envio — veja [Botões de copiar código em números oficiais](#botões-de-copiar-código-em-números-oficiais).
+- **Números por QR code**: um botão de copiar por template — Pix ou cupom, não os dois. Veja [Botões de copiar em números por QR code](#botões-de-copiar-em-números-por-qr-code).
 
 ### Botão de pagamento PIX (`PAYMENT_REQUEST`)
 
@@ -115,6 +116,22 @@ Num número por QR code (conexão atual), o cliente recebe o botão nativo do Wh
 <Warning>
   Ao enviar, a variável do código PIX é **obrigatória**. Se ela faltar, o envio é recusado em vez de seguir: sem o parâmetro a Meta usaria o código de **exemplo** cadastrado no template, e o cliente pagaria para a conta errada.
 </Warning>
+
+### Botões de copiar em números por QR code
+
+Num número conectado por QR code (não oficial), o template leva **um** botão de copiar: um botão de Pix (`PAYMENT_REQUEST`) ou um botão de cupom (`COPY_CODE`) — nunca os dois, nem dois do mesmo tipo. No celular, o WhatsApp mostra o botão de copiar da conexão por QR code atual como o mesmo botão **Copiar código Pix**, seja qual for o tipo ([Botão de pagamento PIX](/pt-BR/concepts/templates#botão-de-pagamento-pix-payment_request)), e o cliente não teria como diferenciar dois deles.
+
+`POST /v1/templates` e `PUT /v1/templates/{id}` recusam qualquer outra combinação com `400 TEMPLATE_QR_SINGLE_COPY_BUTTON` e não salvam nada. `error` traz "inglês | português" e `errorEn` a frase em inglês:
+
+```json
+400 {
+  "code": "TEMPLATE_QR_SINGLE_COPY_BUTTON",
+  "error": "QR (unofficial) numbers accept only one copy button per template: either the Pix copy-and-paste (PAYMENT_REQUEST) or the coupon code (COPY_CODE), never both and never two of the same kind (this one has 2). WhatsApp shows every copy button as \"Copiar código Pix\", so the customer could not tell them apart. Keep only one. | Números QR (não oficiais) aceitam só um botão de copiar por template: ou o Pix copia e cola (PAYMENT_REQUEST) ou o código de cupom (COPY_CODE), nunca os dois nem dois do mesmo tipo (este tem 2). No WhatsApp, todo botão de copiar aparece como \"Copiar código Pix\", e o cliente não teria como diferenciá-los. Deixe só um.",
+  "errorEn": "QR (unofficial) numbers accept only one copy button per template: either the Pix copy-and-paste (PAYMENT_REQUEST) or the coupon code (COPY_CODE), never both and never two of the same kind (this one has 2). WhatsApp shows every copy button as \"Copiar código Pix\", so the customer could not tell them apart. Keep only one."
+}
+```
+
+Um template salvo antes dessa regra com os dois botões não é recusado no envio; [Botão de pagamento PIX](/pt-BR/concepts/templates#botão-de-pagamento-pix-payment_request) diz qual botão sai. Números oficiais (Meta) seguem os limites da Meta.
 
 O `ORDER_DETAILS` (card de pedido itemizado) pode ser montado, pré-visualizado e salvo — veja [Card de pedido itemizado](/pt-BR/concepts/templates#card-de-pedido-itemizado-orderdetails).
 
@@ -226,6 +243,7 @@ Qualquer outro campo no topo da requisição é recusado — veja `TEMPLATE_UNKN
 | `400` | — | `{ "error": "Validation error", "details": { ... } }`: um campo não passou na validação (nome, categoria, idioma, limites do body); `details` traz as mensagens por campo. |
 | `400` | `TEMPLATE_EXAMPLES_REQUIRED` | Uma variável está sem valor de exemplo em `examples`; `details.missing` lista quais. |
 | `400` | `TEMPLATE_WEB_BUTTON_NOT_SUPPORTED` | O número da chave, que não é Meta, não consegue enviar um dos botões. `error` em português, `errorEn` em inglês. |
+| `400` | `TEMPLATE_QR_SINGLE_COPY_BUTTON` | O número da chave é conectado por QR code e o template tem mais de um botão de copiar (Pix e cupom, ou dois do mesmo tipo). Nada é salvo. `error` vem como "inglês \| português", `errorEn` em inglês. Veja [Botões de copiar em números por QR code](#botões-de-copiar-em-números-por-qr-code). |
 | `400` | `META_TEMPLATE_SUBMIT_FAILED` | A Meta recusou o template; `error` traz o motivo. Nada é salvo. |
 | `404` | — | O número da chave não existe mais (só `error`). |
 | `409` | — | Já existe um template com esse nome para este número. Só `error`, em português. |
@@ -246,7 +264,7 @@ Qualquer outro campo no topo da requisição é recusado — veja `TEMPLATE_UNKN
 }
 ```
 
-`metaStatus` fica de fora quando o template não tem status (um template de número que não é Meta). Outros erros: `404 TEMPLATE_NOT_FOUND`, `400 INVALID_BODY`, `400` `Validation error`, `400 TEMPLATE_EXAMPLES_REQUIRED`, `400 TEMPLATE_WEB_BUTTON_NOT_SUPPORTED` (também para um botão `FLOW`, que este endpoint não consegue criar), `400 TEMPLATE_LIST_NOT_SUPPORTED_BY_META` (botão de lista num template que já está na Meta; a metade em inglês vem em `errorEN`), `422 TEMPLATE_MEDIA_UPLOAD_FAILED` e `400` só com `error` quando a Meta recusa o reenvio por outro motivo.
+`metaStatus` fica de fora quando o template não tem status (um template de número que não é Meta). Outros erros: `404 TEMPLATE_NOT_FOUND`, `400 INVALID_BODY`, `400` `Validation error`, `400 TEMPLATE_EXAMPLES_REQUIRED`, `400 TEMPLATE_WEB_BUTTON_NOT_SUPPORTED` (também para um botão `FLOW`, que este endpoint não consegue criar), `400 TEMPLATE_QR_SINGLE_COPY_BUTTON` (mais de um botão de copiar num número por QR code; o template não muda), `400 TEMPLATE_LIST_NOT_SUPPORTED_BY_META` (botão de lista num template que já está na Meta; a metade em inglês vem em `errorEN`), `422 TEMPLATE_MEDIA_UPLOAD_FAILED` e `400` só com `error` quando a Meta recusa o reenvio por outro motivo.
 
 Quem decide se um template pode ser editado é a Meta. A regra publicada por ela é que um template aprovado pode ser editado no máximo uma vez a cada 24 horas e 10 vezes a cada 30 dias, mas na prática a Meta ainda pode recusar. Quando a Meta recusa por causa do estado atual do template (código `100`, subcódigo `2388003` da Graph: "Message templates can only be edited if they have been rejected."), a API retorna `409`:
 
@@ -534,6 +552,7 @@ Botões de link/URL aceitam uma única variável que deve estar no **final** da 
 | Causa | Correção | Código Meta |
 | --- | --- | --- |
 | Variáveis demais em relação ao texto fixo | Adicione texto ou reduza as variáveis | `2388293` |
+| Mais de um botão de copiar (Pix e cupom, ou dois do mesmo tipo) num número por QR code | Deixe um só: Pix ou cupom — a resposta é `400 TEMPLATE_QR_SINGLE_COPY_BUTTON` ([Botões de copiar em números por QR code](#botões-de-copiar-em-números-por-qr-code)) | — |
 | Corpo de `POST /v1/templates` ou `PUT /v1/templates/{id}` não é JSON válido, inclusive vazio | Envie um objeto JSON válido — a resposta é `400 INVALID_BODY` antes de qualquer gravação ([Corpo JSON malformado](/pt-BR/api/overview#corpo-json-malformado)) | — |
 
 ### A Meta rejeitou o envio

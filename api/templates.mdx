@@ -89,11 +89,12 @@ Up to **10** buttons total; quick-reply and CTA buttons can be mixed.
 | `QUICK_REPLY` | `text` | up to 10 |
 | `URL` | `text`, `url` (static or dynamic) | up to 2 |
 | `PHONE_NUMBER` | `text`, `phone_number` (E.164) | up to 1 |
-| `COPY_CODE` | `example` (code to copy — only a sample on official numbers) | up to 1 |
-| `PAYMENT_REQUEST` | `text`, `paymentType`, `example` (PIX code) | up to 1 |
+| `COPY_CODE` | `example` (code to copy — only a sample on official numbers) | up to 1 (QR code numbers: one copy button in total, this or `PAYMENT_REQUEST`) |
+| `PAYMENT_REQUEST` | `text`, `paymentType`, `example` (PIX code) | up to 1 (QR code numbers: one copy button in total, this or `COPY_CODE`) |
 
 - **Dynamic URL button**: URL **ends with a variable** (e.g. `https://loja.com/promo/{{link}}`) — one variable max, never in the domain. Sample value goes in `examples`. On send, it is filled by its name (`variables.link`). A template created in Meta's console with a numbered placeholder (`https://ctlnk.io/{{1}}`) is filled by `button_<N>` instead — see [Button placeholders in templates created in Meta](#button-placeholders-in-templates-created-in-meta).
 - **Copy-code**: value goes on the button as `example` (array, e.g. `["PROMO10"]`), alphanumeric only, up to **15** chars. Not for PIX keys or e-mails — for PIX, use the `PAYMENT_REQUEST` button below. On an **official number** this `example` is only a sample: the code the customer copies goes in `variables` as `button_<N>` on every send — see [Copy-code buttons on official numbers](#copy-code-buttons-on-official-numbers).
+- **QR code numbers**: one copy button per template — Pix or coupon, not both. See [Copy buttons on QR code numbers](#copy-buttons-on-qr-code-numbers).
 
 ### PIX payment button (`PAYMENT_REQUEST`)
 
@@ -115,6 +116,22 @@ On a QR code number (current connection), the customer gets WhatsApp's native **
 <Warning>
   The PIX code variable is **required** at send time. If it is missing the send is refused rather than delivered: without the parameter Meta would fall back to the **sample** code stored on the template, and the customer would pay the wrong account.
 </Warning>
+
+### Copy buttons on QR code numbers
+
+On a number connected by QR code (unofficial), a template takes **one** copy button: either a Pix button (`PAYMENT_REQUEST`) or a coupon button (`COPY_CODE`) — never both, and never two of the same kind. On the phone, WhatsApp shows a copy button from the current QR code connection as the same **Copiar código Pix** button whatever its type ([PIX payment button](/concepts/templates#pix-payment-button-payment_request)), so the customer could not tell two of them apart.
+
+`POST /v1/templates` and `PUT /v1/templates/{id}` refuse any other combination with `400 TEMPLATE_QR_SINGLE_COPY_BUTTON` and save nothing. `error` carries "English | Portuguese" and `errorEn` the English sentence:
+
+```json
+400 {
+  "code": "TEMPLATE_QR_SINGLE_COPY_BUTTON",
+  "error": "QR (unofficial) numbers accept only one copy button per template: either the Pix copy-and-paste (PAYMENT_REQUEST) or the coupon code (COPY_CODE), never both and never two of the same kind (this one has 2). WhatsApp shows every copy button as \"Copiar código Pix\", so the customer could not tell them apart. Keep only one. | Números QR (não oficiais) aceitam só um botão de copiar por template: ou o Pix copia e cola (PAYMENT_REQUEST) ou o código de cupom (COPY_CODE), nunca os dois nem dois do mesmo tipo (este tem 2). No WhatsApp, todo botão de copiar aparece como \"Copiar código Pix\", e o cliente não teria como diferenciá-los. Deixe só um.",
+  "errorEn": "QR (unofficial) numbers accept only one copy button per template: either the Pix copy-and-paste (PAYMENT_REQUEST) or the coupon code (COPY_CODE), never both and never two of the same kind (this one has 2). WhatsApp shows every copy button as \"Copiar código Pix\", so the customer could not tell them apart. Keep only one."
+}
+```
+
+A template saved before this rule with both buttons is not refused at send time; [PIX payment button](/concepts/templates#pix-payment-button-payment_request) says which button goes out. Official (Meta) numbers keep Meta's limits.
 
 `ORDER_DETAILS` (the itemized order card) can be built, previewed and saved — see [Itemized order card](/concepts/templates#itemized-order-card-orderdetails).
 
@@ -226,6 +243,7 @@ Any other top-level field is refused — see `TEMPLATE_UNKNOWN_FIELDS` below. He
 | `400` | — | `{ "error": "Validation error", "details": { ... } }`: a field failed validation (name, category, language, limits of the body); `details` has the messages per field. |
 | `400` | `TEMPLATE_EXAMPLES_REQUIRED` | A variable has no sample value in `examples`; `details.missing` lists them. |
 | `400` | `TEMPLATE_WEB_BUTTON_NOT_SUPPORTED` | The key's non-Meta number cannot send one of the buttons. `error` in Portuguese, `errorEn` in English. |
+| `400` | `TEMPLATE_QR_SINGLE_COPY_BUTTON` | The key's number is connected by QR code and the template has more than one copy button (Pix and coupon, or two of the same kind). Nothing is saved. `error` is "English \| Portuguese", `errorEn` is English. See [Copy buttons on QR code numbers](#copy-buttons-on-qr-code-numbers). |
 | `400` | `META_TEMPLATE_SUBMIT_FAILED` | Meta refused the template; `error` has the reason. Nothing is saved. |
 | `404` | — | The key's number no longer exists (`error` only). |
 | `409` | — | A template with that name already exists for this number. `error` only, in Portuguese. |
@@ -246,7 +264,7 @@ Any other top-level field is refused — see `TEMPLATE_UNKNOWN_FIELDS` below. He
 }
 ```
 
-`metaStatus` is left out when the template has none (a template of a non-Meta number). Other errors: `404 TEMPLATE_NOT_FOUND`, `400 INVALID_BODY`, `400` `Validation error`, `400 TEMPLATE_EXAMPLES_REQUIRED`, `400 TEMPLATE_WEB_BUTTON_NOT_SUPPORTED` (also for a `FLOW` button, which this endpoint cannot author), `400 TEMPLATE_LIST_NOT_SUPPORTED_BY_META` (a list button on a template already on Meta; the English half is in `errorEN`), `422 TEMPLATE_MEDIA_UPLOAD_FAILED`, and `400` with only `error` when Meta refuses the re-submission for another reason.
+`metaStatus` is left out when the template has none (a template of a non-Meta number). Other errors: `404 TEMPLATE_NOT_FOUND`, `400 INVALID_BODY`, `400` `Validation error`, `400 TEMPLATE_EXAMPLES_REQUIRED`, `400 TEMPLATE_WEB_BUTTON_NOT_SUPPORTED` (also for a `FLOW` button, which this endpoint cannot author), `400 TEMPLATE_QR_SINGLE_COPY_BUTTON` (more than one copy button on a QR code number; the template is not changed), `400 TEMPLATE_LIST_NOT_SUPPORTED_BY_META` (a list button on a template already on Meta; the English half is in `errorEN`), `422 TEMPLATE_MEDIA_UPLOAD_FAILED`, and `400` with only `error` when Meta refuses the re-submission for another reason.
 
 Meta decides whether a template can be edited. Its published rule is that an approved template can be edited at most once every 24 hours and 10 times every 30 days, but in practice Meta may still refuse. When Meta refuses because of the template's current state (Graph code `100`, subcode `2388003`: "Message templates can only be edited if they have been rejected."), the API returns `409`:
 
@@ -534,6 +552,7 @@ Link/URL buttons accept a single variable that must be at the **end** of the URL
 | Cause | Fix | Meta code |
 | --- | --- | --- |
 | Too many variables vs fixed text | Add wording or reduce variables | `2388293` |
+| More than one copy button (Pix and coupon, or two of the same kind) on a QR code number | Keep one: Pix or coupon — answered `400 TEMPLATE_QR_SINGLE_COPY_BUTTON` ([Copy buttons on QR code numbers](#copy-buttons-on-qr-code-numbers)) | — |
 | `POST /v1/templates` or `PUT /v1/templates/{id}` body is not valid JSON, empty included | Send a valid JSON object — answered `400 INVALID_BODY` before anything is saved ([Malformed JSON body](/api/overview#malformed-json-body)) | — |
 
 ### Meta rejected the submission

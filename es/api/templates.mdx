@@ -89,11 +89,12 @@ Hasta **10** botones en total; se pueden combinar botones de respuesta rápida y
 | `QUICK_REPLY` | `text` | hasta 10 |
 | `URL` | `text`, `url` (estática o dinámica) | hasta 2 |
 | `PHONE_NUMBER` | `text`, `phone_number` (E.164) | hasta 1 |
-| `COPY_CODE` | `example` (código para copiar; solo una muestra en números oficiales) | hasta 1 |
-| `PAYMENT_REQUEST` | `text`, `paymentType`, `example` (código PIX) | hasta 1 |
+| `COPY_CODE` | `example` (código para copiar; solo una muestra en números oficiales) | hasta 1 (números por código QR: un botón de copiar en total, este o `PAYMENT_REQUEST`) |
+| `PAYMENT_REQUEST` | `text`, `paymentType`, `example` (código PIX) | hasta 1 (números por código QR: un botón de copiar en total, este o `COPY_CODE`) |
 
 - **Botón de URL dinámica**: la URL **termina con una variable** (por ejemplo, `https://loja.com/promo/{{link}}`), una variable como máximo, nunca en el dominio. El valor de muestra va en `examples`. Al enviar, se completa por su nombre (`variables.link`). Una plantilla creada en la consola de Meta con un marcador numerado (`https://ctlnk.io/{{1}}`) se completa en cambio con `button_<N>`; consulta [Marcadores de botón en plantillas creadas en Meta](#marcadores-de-botón-en-plantillas-creadas-en-meta).
 - **Copiar código**: el valor va en el botón como `example` (array, por ejemplo `["PROMO10"]`), solo alfanumérico, hasta **15** caracteres. No sirve para claves PIX ni correos; para PIX, usa el botón `PAYMENT_REQUEST` de abajo. En un **número oficial**, este `example` es solo una muestra: el código que copia el cliente va en `variables` como `button_<N>` en cada envío; consulta [Botones de copiar código en números oficiales](#botones-de-copiar-código-en-números-oficiales).
+- **Números por código QR**: un botón de copiar por plantilla, Pix o cupón, no ambos. Consulta [Botones de copiar en números por código QR](#botones-de-copiar-en-números-por-código-qr).
 
 ### Botón de pago PIX (`PAYMENT_REQUEST`)
 
@@ -115,6 +116,22 @@ En un número por código QR (conexión actual), el cliente recibe el botón nat
 <Warning>
   La variable del código PIX es **obligatoria** al enviar. Si falta, el envío se rechaza en lugar de entregarse: sin el parámetro, Meta usaría el código de **muestra** guardado en la plantilla, y el cliente pagaría a la cuenta equivocada.
 </Warning>
+
+### Botones de copiar en números por código QR
+
+En un número conectado por código QR (no oficial), la plantilla lleva **un** botón de copiar: un botón de Pix (`PAYMENT_REQUEST`) o un botón de cupón (`COPY_CODE`), nunca ambos ni dos del mismo tipo. En el teléfono, WhatsApp muestra el botón de copiar de la conexión por código QR actual como el mismo botón **Copiar código Pix**, sea cual sea su tipo ([Botón de pago PIX](/es/concepts/templates#botón-de-pago-pix-payment_request)), y el cliente no podría distinguir dos de ellos.
+
+`POST /v1/templates` y `PUT /v1/templates/{id}` rechazan cualquier otra combinación con `400 TEMPLATE_QR_SINGLE_COPY_BUTTON` y no guardan nada. `error` trae "inglés | portugués" y `errorEn` la frase en inglés:
+
+```json
+400 {
+  "code": "TEMPLATE_QR_SINGLE_COPY_BUTTON",
+  "error": "QR (unofficial) numbers accept only one copy button per template: either the Pix copy-and-paste (PAYMENT_REQUEST) or the coupon code (COPY_CODE), never both and never two of the same kind (this one has 2). WhatsApp shows every copy button as \"Copiar código Pix\", so the customer could not tell them apart. Keep only one. | Números QR (não oficiais) aceitam só um botão de copiar por template: ou o Pix copia e cola (PAYMENT_REQUEST) ou o código de cupom (COPY_CODE), nunca os dois nem dois do mesmo tipo (este tem 2). No WhatsApp, todo botão de copiar aparece como \"Copiar código Pix\", e o cliente não teria como diferenciá-los. Deixe só um.",
+  "errorEn": "QR (unofficial) numbers accept only one copy button per template: either the Pix copy-and-paste (PAYMENT_REQUEST) or the coupon code (COPY_CODE), never both and never two of the same kind (this one has 2). WhatsApp shows every copy button as \"Copiar código Pix\", so the customer could not tell them apart. Keep only one."
+}
+```
+
+Una plantilla guardada antes de esta regla con ambos botones no se rechaza al enviar; [Botón de pago PIX](/es/concepts/templates#botón-de-pago-pix-payment_request) indica qué botón sale. Los números oficiales (Meta) siguen los límites de Meta.
 
 `ORDER_DETAILS` (la tarjeta de pedido detallada) se puede construir, previsualizar y guardar; consulta [Tarjeta de pedido detallada](/es/concepts/templates#tarjeta-de-pedido-detallada-orderdetails).
 
@@ -226,6 +243,7 @@ Cualquier otro campo de nivel superior se rechaza; consulta `TEMPLATE_UNKNOWN_FI
 | `400` | — | `{ "error": "Validation error", "details": { ... } }`: un campo no pasó la validación (nombre, categoría, idioma, límites del body); `details` tiene los mensajes por campo. |
 | `400` | `TEMPLATE_EXAMPLES_REQUIRED` | Una variable no tiene valor de muestra en `examples`; `details.missing` las lista. |
 | `400` | `TEMPLATE_WEB_BUTTON_NOT_SUPPORTED` | El número de la clave, que no es de Meta, no puede enviar uno de los botones. `error` en portugués, `errorEn` en inglés. |
+| `400` | `TEMPLATE_QR_SINGLE_COPY_BUTTON` | El número de la clave está conectado por código QR y la plantilla tiene más de un botón de copiar (Pix y cupón, o dos del mismo tipo). No se guarda nada. `error` viene como "inglés \| portugués", `errorEn` en inglés. Consulta [Botones de copiar en números por código QR](#botones-de-copiar-en-números-por-código-qr). |
 | `400` | `META_TEMPLATE_SUBMIT_FAILED` | Meta rechazó la plantilla; `error` tiene el motivo. No se guarda nada. |
 | `404` | — | El número de la clave ya no existe (solo `error`). |
 | `409` | — | Ya existe una plantilla con ese nombre para este número. Solo `error`, en portugués. |
@@ -246,7 +264,7 @@ Cualquier otro campo de nivel superior se rechaza; consulta `TEMPLATE_UNKNOWN_FI
 }
 ```
 
-`metaStatus` se omite cuando la plantilla no tiene ninguno (una plantilla de un número que no es de Meta). Otros errores: `404 TEMPLATE_NOT_FOUND`, `400 INVALID_BODY`, `400` `Validation error`, `400 TEMPLATE_EXAMPLES_REQUIRED`, `400 TEMPLATE_WEB_BUTTON_NOT_SUPPORTED` (también para un botón `FLOW`, que este endpoint no puede crear), `400 TEMPLATE_LIST_NOT_SUPPORTED_BY_META` (un botón de lista en una plantilla que ya está en Meta; la mitad en inglés está en `errorEN`), `422 TEMPLATE_MEDIA_UPLOAD_FAILED`, y `400` solo con `error` cuando Meta rechaza el reenvío por otro motivo.
+`metaStatus` se omite cuando la plantilla no tiene ninguno (una plantilla de un número que no es de Meta). Otros errores: `404 TEMPLATE_NOT_FOUND`, `400 INVALID_BODY`, `400` `Validation error`, `400 TEMPLATE_EXAMPLES_REQUIRED`, `400 TEMPLATE_WEB_BUTTON_NOT_SUPPORTED` (también para un botón `FLOW`, que este endpoint no puede crear), `400 TEMPLATE_QR_SINGLE_COPY_BUTTON` (más de un botón de copiar en un número por código QR; la plantilla no cambia), `400 TEMPLATE_LIST_NOT_SUPPORTED_BY_META` (un botón de lista en una plantilla que ya está en Meta; la mitad en inglés está en `errorEN`), `422 TEMPLATE_MEDIA_UPLOAD_FAILED`, y `400` solo con `error` cuando Meta rechaza el reenvío por otro motivo.
 
 Meta decide si una plantilla se puede editar. Su regla publicada es que una plantilla aprobada se puede editar como máximo una vez cada 24 horas y 10 veces cada 30 días, pero en la práctica Meta puede rechazarlo de todos modos. Cuando Meta lo rechaza por el estado actual de la plantilla (código Graph `100`, subcódigo `2388003`: "Message templates can only be edited if they have been rejected."), la API devuelve `409`:
 
@@ -534,6 +552,7 @@ Los botones de enlace/URL aceptan una sola variable, que debe estar al **final**
 | Causa | Solución | Código de Meta |
 | --- | --- | --- |
 | Demasiadas variables frente al texto fijo | Agrega texto o reduce las variables | `2388293` |
+| Más de un botón de copiar (Pix y cupón, o dos del mismo tipo) en un número por código QR | Deja uno solo: Pix o cupón; se responde `400 TEMPLATE_QR_SINGLE_COPY_BUTTON` ([Botones de copiar en números por código QR](#botones-de-copiar-en-números-por-código-qr)) | — |
 | El body de `POST /v1/templates` o `PUT /v1/templates/{id}` no es JSON válido, incluido el vacío | Envía un objeto JSON válido; se responde `400 INVALID_BODY` antes de guardar nada ([Body JSON mal formado](/es/api/overview#cuerpo-json-mal-formado)) | — |
 
 ### Meta rechazó el envío
