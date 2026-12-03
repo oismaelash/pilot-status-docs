@@ -1,7 +1,7 @@
 ---
 title: "Workspace Webhooks — Phone Line and Wallet Events"
 sidebarTitle: "Workspace webhooks"
-description: "Webhooks for events of the workspace rather than of a number: every phone-line event plus wallet.topup_paid, the paid wallet top-up. Manage them in the dashboard or through /v1/workspace/webhooks; wallet events are opt-in, and \"*\" covers phone-line events only."
+description: "Webhooks for events of the workspace rather than of a number: every phone-line event plus wallet.topup_paid, the paid wallet top-up. Manage them in the dashboard or through /v1/workspace/webhooks; \"*\" covers every workspace event, wallet events included."
 mode: "wide"
 ---
 
@@ -124,9 +124,13 @@ curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks/cmh2c1d2e0001wh8e
 
 ### `"*"` and wallet events
 
-**`"*"` means every phone-line event, and only those.** Wallet events are **opt-in**: a webhook receives `wallet.topup_paid` only if it names it in `events`. That keeps a webhook created for phone lines with `"*"` from starting to receive money events it never asked for.
+**`"*"` means every workspace event:** every phone-line event **and** the wallet events (today `wallet.topup_paid`), including events added later. A webhook with an explicit list receives only the events it names: a list of `phone_line.*` events does not receive `wallet.topup_paid` — add it to the list to get it.
 
-To get everything, list both: `["*", "wallet.topup_paid"]`.
+`["*", "wallet.topup_paid"]` is still accepted and gets the same as `["*"]`: one delivery per event, not two.
+
+<Note>
+  Before this change, `"*"` covered phone-line events only and `wallet.topup_paid` reached only the webhooks that named it. Since this is the same registry as the phone-line webhooks, a `"*"` webhook created on `/v1/phone-lines/webhooks` or under **Phone lines → Line webhooks** now receives `wallet.topup_paid` too. If your receiver does not handle it, ignore events you do not know and answer `2xx`.
+</Note>
 
 <Note>
   A webhook that names a wallet event can be read, deleted and have its deliveries listed on `/v1/phone-lines/webhooks` too, but **editing it there is refused** with **400 `INVALID_WEBHOOK`**, because that surface does not know wallet events. Edit it on `/v1/workspace/webhooks`.

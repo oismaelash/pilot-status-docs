@@ -1,7 +1,7 @@
 ---
 title: "Webhooks del workspace: eventos de líneas telefónicas y de la billetera"
 sidebarTitle: "Webhooks del workspace"
-description: "Webhooks para eventos del workspace en lugar de un número: todos los eventos de líneas telefónicas más wallet.topup_paid, la recarga de billetera pagada. Adminístralos en el panel o a través de /v1/workspace/webhooks; los eventos de billetera son opt-in, y \"*\" cubre solo los eventos de líneas telefónicas."
+description: "Webhooks para eventos del workspace en lugar de un número: todos los eventos de líneas telefónicas más wallet.topup_paid, la recarga de billetera pagada. Adminístralos en el panel o a través de /v1/workspace/webhooks; \"*\" cubre todos los eventos del workspace, incluidos los de billetera."
 mode: "wide"
 ---
 
@@ -124,9 +124,13 @@ curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks/cmh2c1d2e0001wh8e
 
 ### `"*"` y los eventos de billetera
 
-**`"*"` significa todos los eventos de líneas telefónicas, y solo esos.** Los eventos de billetera son **opt-in**: un webhook recibe `wallet.topup_paid` solo si lo nombra en `events`. Así, un webhook creado para líneas telefónicas con `"*"` no empieza a recibir eventos de dinero que nunca pidió.
+**`"*"` significa todos los eventos del workspace:** todos los eventos de líneas telefónicas **y** los eventos de billetera (hoy, `wallet.topup_paid`), incluidos los que se agreguen después. Un webhook con una lista explícita recibe solo los eventos que nombra: una lista de eventos `phone_line.*` no recibe `wallet.topup_paid`; agrégalo a la lista para recibirlo.
 
-Para recibir todo, lista ambos: `["*", "wallet.topup_paid"]`.
+`["*", "wallet.topup_paid"]` se sigue aceptando y recibe lo mismo que `["*"]`: una entrega por evento, no dos.
+
+<Note>
+  Antes de este cambio, `"*"` cubría solo los eventos de líneas telefónicas, y `wallet.topup_paid` llegaba solo a los webhooks que lo nombraban. Como este es el mismo registro que los webhooks de líneas telefónicas, un webhook con `"*"` creado en `/v1/phone-lines/webhooks` o en **Phone lines → Line webhooks** ahora también recibe `wallet.topup_paid`. Si tu receptor no maneja ese evento, ignora los eventos que no conozcas y responde `2xx`.
+</Note>
 
 <Note>
   Un webhook que nombra un evento de billetera también puede leerse, eliminarse y tener sus entregas listadas en `/v1/phone-lines/webhooks`, pero **editarlo allí se rechaza** con **400 `INVALID_WEBHOOK`**, porque esa superficie no conoce los eventos de billetera. Edítalo en `/v1/workspace/webhooks`.
