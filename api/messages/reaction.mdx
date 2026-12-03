@@ -1,0 +1,105 @@
+---
+title: "POST / DELETE /v1/messages/{id}/reaction — Reactions"
+sidebarTitle: "Reactions"
+description: "React to a message with an emoji, or remove your reaction."
+mode: "wide"
+---
+
+# Reactions
+
+```text
+POST   https://pilotstatus.com.br/v1/messages/{id}/reaction
+DELETE https://pilotstatus.com.br/v1/messages/{id}/reaction
+```
+
+`POST` reacts to a message of the conversation with an emoji; `DELETE` removes your reaction. Both are queued like any send and answer `202` with the same body as [`POST /v1/messages/send`](/api/messages/send#response-202).
+
+- **`{id}`** is the message to react to: our message `id`, its `correlationId`, or the WhatsApp message id.
+- A reaction **counts as a message**: it is billed and counts against the plan limit.
+- Both accept the optional [`Idempotency-Key`](/api/messages/send#idempotency) header, with the same semantics as a send.
+
+## Headers
+
+- `Content-Type: application/json`
+- `x-api-key: ps_...` (or `x-api-key-id: <api_key_id>`) — a **number-scoped** key, or an account-wide key that names the number in the [`x-whatsapp-number-id`](/api/authentication) header (without it: `403 TENANT_SCOPE_NOT_ALLOWED`)
+- `Idempotency-Key` (optional)
+
+**OAuth / MCP tokens and account keys** (`ps_account_`) also need the `messages:send` permission (roles `AGENT`, `ADMIN`, `OWNER`); the `ANALYST` role gets `403 PERMISSION_DENIED`.
+
+## Body (POST)
+
+<ParamField body="emoji" type="string" required>
+  The reaction emoji, e.g. `"👍"`.
+</ParamField>
+
+`DELETE` takes no body.
+
+## Examples
+
+<CodeGroup>
+
+```bash React
+curl -X POST "https://pilotstatus.com.br/v1/messages/cmf8x2p9k0001/reaction" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{ "emoji": "👍" }'
+```
+
+```bash Remove reaction
+curl -X DELETE "https://pilotstatus.com.br/v1/messages/cmf8x2p9k0001/reaction" \
+  -H "x-api-key: ps_your_key_here"
+```
+
+</CodeGroup>
+
+## Response (202)
+
+```json
+{
+  "id": "cmf9a4t1m0007",
+  "correlationId": "b3f1c8e2-77aa-4c19-9f41-2d0e5a6b8c31",
+  "status": "QUEUED",
+  "createdAt": "2026-11-29T12:00:00.000Z",
+  "origin": "My WhatsApp",
+  "sourceNumber": "5511888888888"
+}
+```
+
+The fields are the same as on [`POST /v1/messages/send`](/api/messages/send#response-202). `id` is the new reaction message, not the message you reacted to.
+
+## QR number × Official number
+
+| | QR number | Official number |
+| --- | --- | --- |
+| **Send a reaction** | Yes | Yes, but only to a message **received from the contact**, not older than **30 days**, not deleted and not itself a reaction (`422 REACTION_TARGET_INVALID`; if Meta refuses it later with error `131009`, the message is marked `FAILED` with the same explanation), and inside the 24-hour customer-service window (`422 SERVICE_WINDOW_CLOSED`) |
+| **Remove a reaction** | Yes | No: `422 NOT_SUPPORTED_ON_OFFICIAL_NUMBER` — Meta documents no way to remove a reaction ([reaction messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/reaction-messages.md)) |
+
+```json
+{
+  "error": "Removing a reaction is not available on official (Cloud API) numbers. | Remover reação não está disponível em números oficiais (API Cloud).",
+  "code": "NOT_SUPPORTED_ON_OFFICIAL_NUMBER"
+}
+```
+
+## From the clients
+
+| Client | React | Remove reaction |
+| --- | --- | --- |
+| Node SDK | `client.messages.react(id, "👍")` | `client.messages.removeReaction(id)` |
+| Python SDK | `client.messages.react(id, "👍")` | `client.messages.remove_reaction(id)` |
+| MCP | `messages_react` | `messages_unreact` |
+| n8n | **Message** → **React** | **Message** → **Remove Reaction** |
+
+Reactions **from the contact** arrive on the [`message.reaction`](/api/webhooks/events#message-reaction-message-edited-and-message-deleted-payload) webhook.
+
+## Common errors
+
+| Status | Meaning |
+| --- | --- |
+| `400` | Body that is not valid JSON (`code: INVALID_BODY`), or `emoji` missing or invalid (`Validation error` with `details`) |
+| `401` | Missing/invalid credential (`{"error": "Invalid API key"}`) |
+| `403` | `TENANT_SCOPE_NOT_ALLOWED` — an account-wide key without `x-whatsapp-number-id`; `PERMISSION_DENIED` — OAuth/MCP token or account key whose role lacks `messages:send` |
+| `404` | `MESSAGE_NOT_FOUND` — no message with that `id`, `correlationId` or WhatsApp id on this number |
+| `409` | `IDEMPOTENCY_KEY_IN_USE` / `IDEMPOTENCY_KEY_REUSED` — see [Idempotency](/api/messages/send#idempotency) |
+| `422` | `REACTION_TARGET_INVALID` or `SERVICE_WINDOW_CLOSED` (official numbers, `POST`); `NOT_SUPPORTED_ON_OFFICIAL_NUMBER` (official numbers, `DELETE`); `BILLING_SUSPENDED` |
+| `429` | Plan message quota reached — same as [send](/api/messages/send#common-errors) |

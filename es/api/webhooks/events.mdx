@@ -26,11 +26,12 @@ Los webhooks entregan eventos en tiempo real a la URL de tu sistema. Esta págin
   En su lugar, lee `value.statuses[]` del sobre nativo o consulta periódicamente [`GET /v1/messages?status=FAILED`](/es/api/messages/list): el registro del mensaje llega a `FAILED` en ambos tipos de conexión, incluso cuando la falla la reportó la propia Meta. Los números no oficiales no se ven afectados.
 </Warning>
 
-Cuatro cosas son iguales en todos los vocabularios:
+Cinco cosas son iguales en todos los vocabularios:
 
 - **Ciclo de vida del número**: `number.created`, `number.connected`, `number.disconnected`, `number.removed` y `number.restored` se pueden suscribir en cualquier número, sea cual sea su proveedor. (`number.disconnected` se dispara en números web nativos y, cuando se pierde el acceso en Meta, en números de Meta; consulta [`number.disconnected`](#number-disconnected).)
 - **Eventos de llamada normalizados**: `call.ringing`, `call.connected`, `call.ended` y `call.missed` en cualquier número con capacidad de llamadas.
 - **Meta Lead Ads**: `lead.received`, en el sobre canónico `{ event, data }`, en cualquier número con una Página de Facebook vinculada. Una suscripción `"*"` lo recibe, como cualquier otro evento. Consulta [Payload `lead.*`](#payload-lead).
+- **Cambios en un mensaje recibido**: `message.reaction`, `message.edited`, `message.deleted`, en el sobre canónico `{ id, event, data }`, en números QR Code y Meta Cloud API. En números Meta, `message.edited` y `message.deleted` solo se disparan para números en coexistencia. Consulta [Payload `message.reaction` / `message.edited` / `message.deleted`](#payload-message-reaction-message-edited-y-message-deleted).
 - **`events` nunca es opcional.** Un webhook guardado con un arreglo `events` vacío no entrega **nada**, en ningún vocabulario, y no lo avisa: es un `201` silencioso. Suscríbete a los nombres que quieras o al comodín `"*"`.
 
 <Note>
@@ -123,6 +124,14 @@ Los eventos de llamada normalizados (`call.ringing`, `call.connected`, `call.end
 - `contact.unblocked`: se desbloqueó un contacto
 
 Archivar: solo números **QR Code** (web nativo). Bloqueo: números **QR Code** (hecho en el teléfono) y **Meta Cloud API** (solo cuando se hace por la API de Pilot Status; la Cloud API no envía webhook de un bloqueo hecho en otro lugar).
+
+**Cambios en un mensaje recibido** (consulta [Payload `message.reaction` / `message.edited` / `message.deleted`](#payload-message-reaction-message-edited-y-message-deleted)):
+
+- `message.reaction`: un contacto reaccionó a un mensaje, o quitó la reacción (`emoji: null`)
+- `message.edited`: un contacto editó un mensaje
+- `message.deleted`: un contacto eliminó un mensaje para todos
+
+Los tres se disparan en números **QR Code**. En números **Meta Cloud API**, `message.reaction` se dispara en todos los números, pero `message.edited` y `message.deleted` **solo se disparan para números en coexistencia** (conectados también a la app WhatsApp Business): Meta solo envía los webhooks [`edit`](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/edit) y [`revoke`](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/revoke) a esos números.
 
 ## Mensajes recibidos en el plan Free
 
@@ -727,6 +736,104 @@ Los cuatro eventos comparten el sobre `{ id, event, data }`. `id` es un valor po
 - **Bloqueo: QR Code (hecho en el teléfono) y Meta (hecho por la API).** El endpoint de bloqueo para números Meta aún no está disponible: hasta que salga, un número Meta no emite eventos de bloqueo.
 - Al conectar un número, WhatsApp reenvía el estado de archivo de todos los chats. Ese reenvío **no** se entrega: solo recibes los cambios hechos después de la conexión.
 - En números QR Code, Pilot Status sabe a quién se bloqueó o desbloqueó releyendo la lista de bloqueo del número en cada cambio y comparándola con la anterior. El **primer** cambio después de la conexión solo registra la lista, así que no envía eventos.
+
+## Payload `message.reaction`, `message.edited` y `message.deleted`
+
+Los tres eventos comparten un sobre: `{ id, event, data }`. `id` es un valor por evento, igual en todos los webhooks que lo reciben, así que puedes deduplicar por él. Solo se envían los cambios hechos por el **contacto**; tus propias reacciones, ediciones y eliminaciones no.
+
+Para reaccionar tú a un mensaje del contacto, consulta [Reacciones](/es/api/messages/reaction).
+
+<Warning>
+  **Número oficial: `message.edited` y `message.deleted` solo para números en coexistencia.** La Cloud API solo envía los webhooks [`edit`](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/edit) y [`revoke`](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/revoke) a números conectados también a la app WhatsApp Business ("Coexistence"). Un número oficial fuera de la coexistencia nunca recibe estos dos eventos. `message.reaction` se dispara en todos los números oficiales ([referencia de Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/reaction)).
+</Warning>
+
+Una reacción (número QR Code):
+
+```json
+{
+  "id": "3c9e1f40-8a2b-4d7e-9f61-0b2c4d6e8a10",
+  "event": "message.reaction",
+  "data": {
+    "messageId": "3EB0A1B2C3D4E5F6A7B8",
+    "originalMessageId": "3EB0F6E5D4C3B2A1F0E9",
+    "originalInternalMessageId": "cmchatmsg123",
+    "whatsappNumberId": "cmabc123number",
+    "provider": "qrcode",
+    "from": "+5585988887777",
+    "to": "+5511999990000",
+    "chatId": "5585988887777@s.whatsapp.net",
+    "isGroup": false,
+    "fromMe": false,
+    "createdAt": "2026-11-29T12:00:00.000Z",
+    "emoji": "👍"
+  }
+}
+```
+
+Una edición (número oficial en coexistencia):
+
+```json
+{
+  "id": "7d2a5b61-1c3e-4f8a-b9d0-2e4f6a8c0b12",
+  "event": "message.edited",
+  "data": {
+    "messageId": "wamid.HBgNNTU4NTk4ODg4Nzc3NxUCABIYFjNFQjBFRElU",
+    "originalMessageId": "wamid.HBgNNTU4NTk4ODg4Nzc3NxUCABIYFjNFQjBPUklH",
+    "originalInternalMessageId": null,
+    "whatsappNumberId": "cmdef456number",
+    "provider": "meta",
+    "from": "+5585988887777",
+    "to": "+5511999990000",
+    "chatId": "5585988887777",
+    "isGroup": false,
+    "fromMe": false,
+    "createdAt": "2026-11-29T12:03:00.000Z",
+    "text": "Nos vemos a las 15 h"
+  }
+}
+```
+
+Una eliminación en un grupo, por un contacto conocido solo por su LID:
+
+```json
+{
+  "id": "9f4c7d83-5e6a-4b1c-8d2e-3f5a7b9c1d34",
+  "event": "message.deleted",
+  "data": {
+    "messageId": "3EB0D1E2F3A4B5C6D7E8",
+    "originalMessageId": "3EB0F6E5D4C3B2A1F0E9",
+    "originalInternalMessageId": "cmchatmsg123",
+    "whatsappNumberId": "cmabc123number",
+    "provider": "qrcode",
+    "from": "12345678901234@lid",
+    "to": "+5511999990000",
+    "chatId": "120363012345678901@g.us",
+    "isGroup": true,
+    "fromMe": false,
+    "createdAt": "2026-11-29T12:05:00.000Z"
+  }
+}
+```
+
+| Campo | Descripción |
+| --- | --- |
+| `data.messageId` | id del proveedor de la propia reacción, edición o eliminación |
+| `data.originalMessageId` | id del proveedor del mensaje que recibió la reacción, fue editado o eliminado (el `messageId` que llegó en `message.received`) |
+| `data.originalInternalMessageId` | id de Pilot Status del mensaje original cuando se guardó; si no, `null` |
+| `data.whatsappNumberId` | ID de tu número (el mismo `id` de `GET /v1/numbers`) |
+| `data.provider` | `qrcode` (número vinculado por QR Code) o `meta` (Cloud API) |
+| `data.from` | quién hizo el cambio: E.164, o el `…@lid` completo (QR Code) / id de usuario (Meta) cuando no hay teléfono |
+| `data.to` | tu número en E.164 |
+| `data.chatId` | el chat: el JID del contacto en 1:1 QR Code, `…@g.us` en un grupo, el número del contacto en 1:1 Meta |
+| `data.isGroup` | `true` cuando el cambio ocurrió en un grupo |
+| `data.fromMe` | siempre `false` |
+| `data.createdAt` | ISO 8601: cuándo ocurrió el cambio en WhatsApp |
+| `data.emoji` | solo en `message.reaction`: el emoji, o `null` cuando la reacción fue **eliminada** |
+| `data.text` | solo en `message.edited`: el texto nuevo (o el pie de foto) |
+
+- **Nada cambia en los eventos que ya recibes.** Una reacción en un chat 1:1 de un número QR Code sigue llegando también como `message.received` (`content: "Reaction: 👍"`); suscríbete a `message.reaction` para recibir el mensaje objetivo y la eliminación de la reacción.
+- Los cambios reproducidos al vincular el número (historial) **no** se envían.
+- `"*"` incluye los tres eventos.
 
 ## Payload `flow.*`
 
