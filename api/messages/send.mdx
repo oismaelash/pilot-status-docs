@@ -176,6 +176,52 @@ Use it when an automated agent answers and a person should still find the conver
   Dynamic WhatsApp Flow button for a free-form send — **Meta Cloud API numbers only** (`422 FLOW_REQUIRES_META_NUMBER` elsewhere), inside an open 24-hour window (`422 FLOW_WINDOW_CLOSED`). Requires `text`; mutually exclusive with `templateId`, `list`, `carousel`, `buttons`, `header` and direct media. The `flow_token` is minted by Pilot Status — a body that carries one is refused with `422 FLOW_TOKEN_NOT_ACCEPTED`. See [Dynamic Flows](/guides/send-flow-dynamic).
 </ParamField>
 
+<ParamField body="location" type="object">
+  Location pin for a free-form send: `{ latitude, longitude, name?, address? }`. See [Location and contacts](#location-and-contacts).
+</ParamField>
+
+<ParamField body="contacts" type="array">
+  1 to 257 contact cards for a free-form send, each structured or a raw `vcard`. See [Location and contacts](#location-and-contacts).
+</ParamField>
+
+### Location and contacts
+
+Two more content types, sent with the same endpoint, destination fields and `202` response as any other send.
+
+**`location`** — a map pin:
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `latitude` | number | **Required**, -90 to 90 |
+| `longitude` | number | **Required**, -180 to 180 |
+| `name` | string | Optional, place name |
+| `address` | string | Optional, place address |
+
+**`contacts`** — an array of **1 to 257** cards. Each card is one of:
+
+- **Structured:** `{ name: { formattedName, first?, last? }, phones: [{ phone, type? }], emails?: [{ email, type? }], org?: { company?, title? } }` — `name.formattedName` is required, `phones` has 1 to 20 entries.
+- **vCard:** `{ vcard: "BEGIN:VCARD..." }` — a vCard 3.0 or 4.0 string; Pilot Status converts it to the provider's format.
+
+Rules shared by both:
+
+- `location` and `contacts` are **mutually exclusive** with `templateId`, `text`, `media`, `buttons`, `list`, `carousel`, `flow`, `header`, `footer`, `caption`, `replyToMessageId` and with each other (`400 Validation error`).
+- Billed as **1 message**, against the plan limit, with the same opt-in rules as any send.
+- On **official** numbers they are free-form messages: only inside the 24-hour customer-service window (`422 SERVICE_WINDOW_CLOSED` outside it — use a template).
+
+| | QR number | Official number |
+| --- | --- | --- |
+| **Location** | Yes (Evolution GO `POST /send/location`). A `latitude` or `longitude` of exactly `0` is refused by Evolution GO | Yes ([`type: "location"`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/location-messages.md)) |
+| **Contacts** | Yes. On Evolution GO **each contact goes out as its own WhatsApp message** (the GO route takes one vCard per call); still billed as 1 message | Yes ([`type: "contacts"`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/contacts-messages.md), structured, up to 257) |
+
+From the clients:
+
+- **Node SDK:** `client.messages.send({ destinationNumber, location })` or `{ destinationNumber, contacts }`
+- **Python SDK:** `client.messages.send({"destinationNumber": ..., "location": {...}})` or `"contacts": [...]`
+- **MCP:** `messages_send` with `location` or `contacts`
+- **n8n:** **Send** → **Location** / **Contact**
+
+To react to a message, see [Reactions](/api/messages/reaction).
+
 ### Free-form restrictions
 
 - `media` and `mediaType` cannot be used with `text` (free-form).
@@ -370,6 +416,51 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
     "templateId": "order-confirmed",
     "destinationNumber": "+5511999999999",
     "variables": { "order_id": "48213" }
+  }'
+```
+
+
+```bash Location
+curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{
+    "destinationNumber": "+5511999999999",
+    "location": {
+      "latitude": -23.5614,
+      "longitude": -46.6559,
+      "name": "Pilot Status",
+      "address": "Av. Paulista, 1000 - São Paulo"
+    }
+  }'
+```
+
+```bash Contacts (structured)
+curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{
+    "destinationNumber": "+5511999999999",
+    "contacts": [
+      {
+        "name": { "formattedName": "Maria Silva", "first": "Maria", "last": "Silva" },
+        "phones": [{ "phone": "+5511988887777", "type": "CELL" }],
+        "emails": [{ "email": "maria@example.com", "type": "WORK" }],
+        "org": { "company": "Example Ltda", "title": "Sales" }
+      }
+    ]
+  }'
+```
+
+```bash Contacts (vCard)
+curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{
+    "destinationNumber": "+5511999999999",
+    "contacts": [
+      { "vcard": "BEGIN:VCARD\nVERSION:3.0\nFN:Maria Silva\nTEL;TYPE=CELL:+5511988887777\nEND:VCARD" }
+    ]
   }'
 ```
 

@@ -5708,6 +5708,139 @@
                         "default": false
                       }
                     }
+                  },
+                  "location": {
+                    "type": "object",
+                    "description": "Mensagem de localização (texto livre). Exclusiva com templateId, text, media, buttons, list, carousel, flow, header, footer, caption, replyToMessageId e contacts. Em números oficiais, só dentro da janela de atendimento de 24 horas (422 `SERVICE_WINDOW_CLOSED`). Cobrada como 1 mensagem.",
+                    "properties": {
+                      "latitude": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90,
+                        "description": "Latitude, de -90 a 90. O Evolution GO (números QR) recusa exatamente 0.",
+                        "example": -23.5614
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180,
+                        "description": "Longitude, de -180 a 180. O Evolution GO (números QR) recusa exatamente 0.",
+                        "example": -46.6559
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "Nome do local.",
+                        "example": "Pilot Status"
+                      },
+                      "address": {
+                        "type": "string",
+                        "description": "Endereço do local.",
+                        "example": "Av. Paulista, 1000 - São Paulo"
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude"
+                    ]
+                  },
+                  "contacts": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 257,
+                    "description": "Cartões de contato (1 a 257), cada um estruturado ou um `vcard` cru (vCard 3.0/4.0, convertido pelo Pilot Status). Mesma exclusividade, janela e cobrança de `location` (1 mensagem). Em números QR, cada contato sai como uma mensagem própria do WhatsApp.",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "description": "Contato estruturado.",
+                          "properties": {
+                            "name": {
+                              "type": "object",
+                              "properties": {
+                                "formattedName": {
+                                  "type": "string",
+                                  "description": "Nome exibido no cartão (obrigatório)."
+                                },
+                                "first": {
+                                  "type": "string"
+                                },
+                                "last": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "formattedName"
+                              ]
+                            },
+                            "phones": {
+                              "type": "array",
+                              "minItems": 1,
+                              "maxItems": 20,
+                              "description": "1 a 20 telefones.",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "phone": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "phone"
+                                ]
+                              }
+                            },
+                            "emails": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "email": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "email"
+                                ]
+                              }
+                            },
+                            "org": {
+                              "type": "object",
+                              "properties": {
+                                "company": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "phones"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "description": "Contato como texto vCard 3.0/4.0.",
+                          "properties": {
+                            "vcard": {
+                              "type": "string",
+                              "example": "BEGIN:VCARD\nVERSION:3.0\nFN:Maria Silva\nTEL;TYPE=CELL:+5511999999999\nEND:VCARD"
+                            }
+                          },
+                          "required": [
+                            "vcard"
+                          ]
+                        }
+                      ]
+                    }
                   }
                 }
               }
@@ -6499,6 +6632,404 @@
                 "example": {
                   "error": "This message has no stored send request, so it cannot be resent. Send it again with POST /v1/messages/send.",
                   "code": "RESEND_SNAPSHOT_MISSING"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages/{id}/reaction": {
+      "post": {
+        "summary": "Enviar reação",
+        "description": "Reage com um emoji a uma mensagem da conversa, como uma nova mensagem enfileirada. `{id}` é o id interno, o correlationId ou o id da mensagem no WhatsApp. Conta como mensagem (cobrança + limite do plano). `Idempotency-Key` opcional. Em números oficiais, só a uma mensagem recebida do contato, com até 30 dias, não apagada e que não seja uma reação (422 `REACTION_TARGET_INVALID`), dentro da janela de 24 horas (422 `SERVICE_WINDOW_CLOSED`).\n\n**Auth:** uma chave restrita ao número, ou uma chave da conta com o header `x-whatsapp-number-id` (senão 403 `TENANT_SCOPE_NOT_ALLOWED`). Tokens OAuth/MCP e chaves de conta também precisam de `messages:send` (AGENT, ADMIN ou OWNER).",
+        "tags": [
+          "Messages"
+        ],
+        "operationId": "post_messages_id_reaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Id interno, correlationId ou id no WhatsApp da mensagem a reagir.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cmf8x2p9k0001"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Opcional.** Torna a nova tentativa segura. Durante 24 horas, no escopo do seu workspace + o número de WhatsApp da chave + o valor da chave: a mesma chave com o mesmo corpo devolve a resposta guardada da primeira chamada aceita (2xx) e não envia nada de novo (header de resposta `Idempotent-Replayed: true`); a mesma chave com corpo diferente é 409 `IDEMPOTENCY_KEY_REUSED`; a mesma chave enquanto a primeira chamada ainda está em andamento é 409 `IDEMPOTENCY_KEY_IN_USE`. Só respostas 2xx são guardadas — um erro libera a chave, então você pode corrigir o corpo e tentar de novo com a mesma chave. Até 255 caracteres, sem caracteres de controle (senão 400 `IDEMPOTENCY_KEY_INVALID`). Se o armazenamento de idempotência estiver indisponível, uma requisição com chave recebe 503 `IDEMPOTENCY_UNAVAILABLE` (é seguro tentar de novo com a mesma chave). Ausente, o comportamento não muda. Derive a chave de algo estável do seu lado (ex.: id do pedido + destinatário) ou de um UUID guardado antes da primeira tentativa.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "order-48213-+5511999999999"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "emoji": {
+                    "type": "string",
+                    "description": "O emoji da reação.",
+                    "example": "👍"
+                  }
+                },
+                "required": [
+                  "emoji"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "`true` quando esta resposta reproduz uma requisição anterior aceita com a mesma `Idempotency-Key`; nada foi enviado de novo.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "description": "Reação aceita e enfileirada",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "msg_01HZX...",
+                  "correlationId": "corr_01HZX...",
+                  "status": "QUEUED",
+                  "createdAt": "2026-06-20T10:00:00.000Z",
+                  "origin": "Suporte",
+                  "sourceNumber": "5511999999999"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Id interno da mensagem — use com GET /v1/messages/{id}."
+                    },
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "QUEUED"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "origin": {
+                      "type": "string",
+                      "description": "Nome do número/instância de envio (não a tag de trilho de GET /v1/messages)."
+                    },
+                    "sourceNumber": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Dígitos do número de envio, quando resolvidos."
+                    },
+                    "flowToken": {
+                      "type": "string",
+                      "description": "Só num envio que leva um WhatsApp Flow: o token gerado para ele. Ausente nos demais."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validação falhou (`emoji` ausente ou inválido) ou o corpo não é JSON válido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`TENANT_SCOPE_NOT_ALLOWED` ou `PERMISSION_DENIED` (papel sem `messages:send`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`MESSAGE_NOT_FOUND` — nenhuma mensagem com esse id neste número",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Message not found",
+                  "code": "MESSAGE_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`REACTION_TARGET_INVALID`, `SERVICE_WINDOW_CLOSED` (números oficiais)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "…",
+                  "code": "REACTION_TARGET_INVALID"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remover reação",
+        "description": "Remove a sua reação de uma mensagem, como uma nova mensagem enfileirada. Só números QR: números oficiais (API Cloud) respondem 422 `NOT_SUPPORTED_ON_OFFICIAL_NUMBER`. Conta como mensagem (cobrança + limite do plano). `Idempotency-Key` opcional.\n\n**Auth:** igual ao POST.",
+        "tags": [
+          "Messages"
+        ],
+        "operationId": "delete_messages_id_reaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Id interno, correlationId ou id no WhatsApp da mensagem a reagir.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cmf8x2p9k0001"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Opcional.** Torna a nova tentativa segura. Durante 24 horas, no escopo do seu workspace + o número de WhatsApp da chave + o valor da chave: a mesma chave com o mesmo corpo devolve a resposta guardada da primeira chamada aceita (2xx) e não envia nada de novo (header de resposta `Idempotent-Replayed: true`); a mesma chave com corpo diferente é 409 `IDEMPOTENCY_KEY_REUSED`; a mesma chave enquanto a primeira chamada ainda está em andamento é 409 `IDEMPOTENCY_KEY_IN_USE`. Só respostas 2xx são guardadas — um erro libera a chave, então você pode corrigir o corpo e tentar de novo com a mesma chave. Até 255 caracteres, sem caracteres de controle (senão 400 `IDEMPOTENCY_KEY_INVALID`). Se o armazenamento de idempotência estiver indisponível, uma requisição com chave recebe 503 `IDEMPOTENCY_UNAVAILABLE` (é seguro tentar de novo com a mesma chave). Ausente, o comportamento não muda. Derive a chave de algo estável do seu lado (ex.: id do pedido + destinatário) ou de um UUID guardado antes da primeira tentativa.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "order-48213-+5511999999999"
+          }
+        ],
+        "responses": {
+          "202": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "`true` quando esta resposta reproduz uma requisição anterior aceita com a mesma `Idempotency-Key`; nada foi enviado de novo.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "description": "Remoção da reação aceita e enfileirada",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "msg_01HZX...",
+                  "correlationId": "corr_01HZX...",
+                  "status": "QUEUED",
+                  "createdAt": "2026-06-20T10:00:00.000Z",
+                  "origin": "Suporte",
+                  "sourceNumber": "5511999999999"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Id interno da mensagem — use com GET /v1/messages/{id}."
+                    },
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "QUEUED"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "origin": {
+                      "type": "string",
+                      "description": "Nome do número/instância de envio (não a tag de trilho de GET /v1/messages)."
+                    },
+                    "sourceNumber": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Dígitos do número de envio, quando resolvidos."
+                    },
+                    "flowToken": {
+                      "type": "string",
+                      "description": "Só num envio que leva um WhatsApp Flow: o token gerado para ele. Ausente nos demais."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`TENANT_SCOPE_NOT_ALLOWED` ou `PERMISSION_DENIED` (papel sem `messages:send`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`MESSAGE_NOT_FOUND` — nenhuma mensagem com esse id neste número",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Message not found",
+                  "code": "MESSAGE_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`NOT_SUPPORTED_ON_OFFICIAL_NUMBER` — números oficiais (API Cloud) não removem reação",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Removing a reaction is not available on official (Cloud API) numbers. | Remover reação não está disponível em números oficiais (API Cloud).",
+                  "code": "NOT_SUPPORTED_ON_OFFICIAL_NUMBER"
                 }
               }
             }
