@@ -39,7 +39,7 @@ Only **body** is required.
 | **Header** | optional | Text (≤60 chars, ≤1 variable) or one media item (`IMAGE` JPG/PNG, `VIDEO` MP4, `DOCUMENT` PDF). |
 | **Body** | **required** | Main text (≤1024 chars) with `{{variable}}` placeholders. |
 | **Footer** | optional | Static text ≤60 chars, no variables. |
-| **Buttons** | optional | Up to 10 buttons: `QUICK_REPLY` (≤10), `URL` (≤2), `PHONE_NUMBER` (≤1, E.164 with country code), `COPY_CODE` (≤1, alphanumeric ≤15 chars), `PAYMENT_REQUEST` (≤1, PIX). |
+| **Buttons** | optional | Up to 10 buttons: `QUICK_REPLY` (≤10), `URL` (≤2), `PHONE_NUMBER` (≤1, E.164 with country code), `COPY_CODE` (≤1, alphanumeric ≤15 chars), `PAYMENT_REQUEST` (≤1, PIX). On a QR code number, one copy button in total: `COPY_CODE` or `PAYMENT_REQUEST`, not both. |
 
 Media header values: via REST pass `header.url` (public http(s) URL) **or** `header.base64` (data URI, re-hosted server-side automatically). Via MCP only `header.url` is accepted.
 
@@ -60,7 +60,10 @@ Media header values: via REST pass `header.url` (public http(s) URL) **or** `hea
 Delivers a PIX copy-and-paste code (BR Code). This is the right way to ship PIX — `COPY_CODE` caps at 15 alphanumeric characters, while a real BR Code runs 100-400 characters with punctuation. The button works on **both** number types, rendered differently:
 
 - **Meta (official) numbers** — the WhatsApp Pay payment card ("Pagar com" row + rail icon), when the account has payments enabled (see the note below).
-- **Unofficial (web) numbers** — delivered as a **"Copiar código Pix" copy button** carrying the full BR Code (no length limit; validated on real devices). It combines normally with the template's other buttons, and the editor preview shows this exact form.
+- **Unofficial numbers, current QR code connection** — on the phone (Android and iPhone, WhatsApp and WhatsApp Business) the customer gets WhatsApp's native **Copiar código Pix** button carrying the full BR Code (no length limit); after the tap WhatsApp shows **Código Pix copiado**. On WhatsApp Web and Desktop it is a regular copy button with your button's label. Regular WhatsApp on Android no longer shows copy buttons sent from QR code connections, while the native Pix button shows on every device. A coupon button (`COPY_CODE`) goes out the same way, so on the phone it also reads **Copiar código Pix** — WhatsApp sets that label.
+- **Unofficial numbers, older QR code connection** — delivered as a **"Copiar código Pix" copy button** carrying the full BR Code (no length limit).
+
+On a QR code number the Pix button combines with the template's other buttons, except another copy button: a template takes **one** copy button, Pix or coupon, never both (`400 TEMPLATE_QR_SINGLE_COPY_BUTTON`). See [Copy buttons on QR code numbers](/api/templates#copy-buttons-on-qr-code-numbers).
 
 The code is a **per-send** value: put a variable in the button's `example` and pass the real code in `variables` at send time, like any other variable.
 
@@ -178,6 +181,7 @@ After saving, `GET /v1/templates/{id}` returns all detected variable keys in the
 | A required parameter is missing (e.g. an unfilled button variable) | Supply every template variable — for a numbered button placeholder in a template created in Meta's console, as `button_<N>` | `131008` |
 | Display name not approved yet | Wait for Meta's approval | `131037` |
 | Payment button not enabled for this WABA | Wait for Meta to enable payments | `100/subcode 2388128` |
+| More than one copy button (Pix and coupon, or two of the same kind) on a QR code number | Keep one: Pix or coupon (`400 TEMPLATE_QR_SINGLE_COPY_BUTTON`) | — |
 | Editing a template Meta won't let you edit in its current state — only rejected templates can be edited (`409 TEMPLATE_NOT_EDITABLE`; the stored template stays unchanged) | Create a new template with the change, or send the document at send time ([Edit](/api/templates#edit)) | `100/subcode 2388003` |
 
 A `404` when sending means the template does not exist for the key or — on a Meta number — it has no approved version yet.
