@@ -30,7 +30,7 @@ Cuatro cosas son iguales en todos los vocabularios:
 
 - **Ciclo de vida del número**: `number.created`, `number.connected`, `number.disconnected`, `number.removed` y `number.restored` se pueden suscribir en cualquier número, sea cual sea su proveedor. (`number.disconnected` se dispara en números web nativos y, cuando se pierde el acceso en Meta, en números de Meta; consulta [`number.disconnected`](#number-disconnected).)
 - **Eventos de llamada normalizados**: `call.ringing`, `call.connected`, `call.ended` y `call.missed` en cualquier número con capacidad de llamadas.
-- **Meta Lead Ads**: `lead.received`, en el sobre canónico `{ event, data }`, en cualquier número con una Página de Facebook vinculada. Es **opcional (opt-in)**: debes indicarlo por nombre, porque `"*"` no lo incluye. Consulta [Payload `lead.*`](#payload-lead).
+- **Meta Lead Ads**: `lead.received`, en el sobre canónico `{ event, data }`, en cualquier número con una Página de Facebook vinculada. Una suscripción `"*"` lo recibe, como cualquier otro evento. Consulta [Payload `lead.*`](#payload-lead).
 - **`events` nunca es opcional.** Un webhook guardado con un arreglo `events` vacío no entrega **nada**, en ningún vocabulario, y no lo avisa: es un `201` silencioso. Suscríbete a los nombres que quieras o al comodín `"*"`.
 
 <Note>
@@ -51,7 +51,7 @@ Cada evento llega como JSON:
 **Esquema v3 (camelCase).** Todos los campos de `data` están en camelCase. Los números de teléfono van en **E.164 con `+`** (sin sufijo de dispositivo, sin `@s.whatsapp.net`). **Excepción — `@lid`:** WhatsApp puede identificar a un contacto o miembro de grupo solo por un ID de privacidad (LID). Mientras Pilot Status no conoce el teléfono detrás de ese LID, `from` lleva el LID completo, por ejemplo `"123456789012345@lid"`; si WhatsApp no envió nombre, `fromName` llega como `"Unknown"`. Cuando la ventana de retención de PII de la clave de API vacía el payload, `from` y `to` llegan como `""`. Consulta [el teléfono del contacto detrás de un LID](#resolver-un-lid). Las marcas de tiempo siempre están en **ISO 8601** en el único campo `createdAt` (cuándo ocurrió el mensaje, según el proveedor, no cuándo lo ingerimos).
 
 <Note>
-  **Siguen apareciendo nombres de eventos nuevos: ignora los que no conozcas.** Una suscripción `"*"` recibe un evento nuevo en cuanto existe (`number.restored` es uno), con una excepción: el opcional `lead.received`, que `"*"` nunca entrega. Responde con un `2xx` a cualquier evento que tu código no maneje y sigue adelante. A partir de `@pilot-status/sdk` 0.12.0 (Node) y `pilot-status` 1.10.0 (Python), `parseCustomerWebhook` y `parse_customer_webhook` ya no lanzan error con un nombre de evento que no conocen: devuelven `{ type: "unknown", event, data, raw }` (en Python, un dict con las mismas claves), así que un evento nuevo nunca rompe tu integración. Un payload que no sea un objeto con un `event` de tipo string, o un evento conocido con campos inválidos, sigue lanzando error. El trigger de n8n ya deja pasar cualquier evento cuando está seleccionado **All Events**. Consulta [SDKs y n8n](/es/integrations/sdks#eventos-de-webhook-que-el-sdk-no-conoce).
+  **Siguen apareciendo nombres de eventos nuevos: ignora los que no conozcas.** Una suscripción `"*"` recibe un evento nuevo en cuanto existe (`number.restored` es uno). Responde con un `2xx` a cualquier evento que tu código no maneje y sigue adelante. A partir de `@pilot-status/sdk` 0.12.0 (Node) y `pilot-status` 1.10.0 (Python), `parseCustomerWebhook` y `parse_customer_webhook` ya no lanzan error con un nombre de evento que no conocen: devuelven `{ type: "unknown", event, data, raw }` (en Python, un dict con las mismas claves), así que un evento nuevo nunca rompe tu integración. Un payload que no sea un objeto con un `event` de tipo string, o un evento conocido con campos inválidos, sigue lanzando error. El trigger de n8n ya deja pasar cualquier evento cuando está seleccionado **All Events**. Consulta [SDKs y n8n](/es/integrations/sdks#eventos-de-webhook-que-el-sdk-no-conoce).
 </Note>
 
 <Note>
@@ -62,7 +62,7 @@ Actívalo por número con `settings.webhookHistoricalMessages` en [`PATCH /v1/nu
 
 ## Eventos disponibles
 
-**Un webhook suscrito a `"*"` recibe todos los eventos de abajo** que su número puede emitir, con una excepción: el opcional `lead.received`, que debes indicar por nombre.
+**Un webhook suscrito a `"*"` recibe todos los eventos de abajo** que su número puede emitir, incluido `lead.received`.
 
 **Salientes (entrega/estado):** `message.sent`, `message.delivered`, `message.read`, `message.failed`
 
@@ -113,7 +113,7 @@ Los eventos de llamada normalizados (`call.ringing`, `call.connected`, `call.end
 
 **Meta Lead Ads** (cualquier número con una Página de Facebook vinculada, consulta [Leads](/es/api/leads)):
 
-- `lead.received`: alguien envió un Formulario instantáneo de Meta Lead Ads, con el lead. **Opcional: una suscripción `"*"` no lo recibe.** Consulta [Payload `lead.*`](#payload-lead).
+- `lead.received`: alguien envió un Formulario instantáneo de Meta Lead Ads, con el lead. Una suscripción `"*"` lo recibe. Consulta [Payload `lead.*`](#payload-lead).
 
 **Archivar chat y bloquear contacto** (consulta [Payload `chat.*` / `contact.*`](#payload-chat-y-contact)):
 
@@ -129,7 +129,7 @@ Archivar: solo números **QR Code** (web nativo). Bloqueo: números **QR Code** 
 En el plan **Free**, cuando se agota el límite de mensajes del plan (los mensajes que envías más los mensajes recibidos que cuentan para él; consulta [Planes](/es/plans#free)), los mensajes recibidos **siguen apareciendo en el chat**, pero **dejan de entregarse a tus webhooks**:
 
 - **En pausa:** los eventos de mensaje recibido `message.received`, `message.reply`, `message.group` y `message.newsletter`. En un número de la API oficial, los mensajes recibidos del reenvío de `messages` (`value.messages[]`) también quedan en pausa.
-- **Se siguen entregando:** los estados de entrega (`message.sent`, `message.delivered`, `message.read`, `message.failed` y, en un número de la API oficial, `statuses[]`) y todos los demás eventos: `number.*`, `call.*`, `chat.*`, `contact.*` y el resto.
+- **Se siguen entregando:** los estados de entrega (`message.sent`, `message.delivered`, `message.read`, `message.failed` y, en un número de la API oficial, `statuses[]`) y todos los demás eventos: `message.stories`, `number.*`, `call.*`, `chat.*`, `contact.*`, `lead.received` y el resto.
 
 Cuando esto ocurre, recibes un correo y el panel muestra un aviso.
 
@@ -889,9 +889,9 @@ Los cuatro eventos comparten el sobre `{ id, event, data }`. `id` es un valor po
 
 `lead.received` se dispara cuando alguien envía un **Formulario instantáneo de Meta Lead Ads** (Facebook o Instagram) en una Página de Facebook vinculada a uno de tus números en el panel: los mismos leads que [`GET /v1/leads`](/es/api/leads) devuelve. Usa el sobre canónico `{ event, data }` en **todos** los proveedores, incluidos los números de Meta Cloud API: el lead llega a través de la Página de Facebook, no de la conexión de WhatsApp, así que el vocabulario de webhook del número no se aplica.
 
-<Warning>
-  **`lead.received` es opcional: una suscripción `"*"` NO lo recibe.** Solo se entrega a un webhook cuya lista `events` lo nombra, por ejemplo `["*", "lead.received"]` para conservar también todo lo demás. Mediante la API, pon `"lead.received"` en `events` en [`POST /v1/webhooks`](/es/api/webhooks/configure) o `PATCH /v1/webhooks/{id}` (un `PATCH` reemplaza la lista completa, así que envía también los eventos que ya tenías). En el panel, marca **Lead received (Meta Ads)** (Lead recibido) en el formulario del webhook: seleccionar todos los eventos no lo marca. Como todo evento, solo va a los webhooks suscritos al número del lead.
-</Warning>
+<Note>
+  **`"*"` incluye `lead.received`.** Un webhook suscrito a `"*"` lo recibe junto con todos los demás eventos; también puedes indicar `"lead.received"` por nombre en `events` en [`POST /v1/webhooks`](/es/api/webhooks/configure) o `PATCH /v1/webhooks/{id}`. En el panel, **All events** lo cubre. Antes era opcional y solo se entregaba cuando se indicaba por nombre; consulta el [registro de cambios](/es/changelog). El lead lleva datos personales: si un endpoint no debe recibirlo, indica por nombre los eventos que quieres en lugar de `"*"` (un `PATCH` reemplaza la lista completa). Como todo evento, solo va a los webhooks suscritos al número del lead.
+</Note>
 
 ```json
 {
