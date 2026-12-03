@@ -7,6 +7,10 @@ mode: "wide"
 
 # Crear, conectar y eliminar números
 
+<Tip>
+  El `{id}` en `/v1/numbers/{id}` es el `id` del número: obtenlo en [GET /v1/numbers](/es/api/numbers/list) o con el botón **Copiar ID** de la pantalla **Números** del panel. El nombre o el teléfono del número no sirven ahí (`404`).
+</Tip>
+
 Crea un número de WhatsApp mediante la API pública, conéctalo (código QR o código de vinculación) y elimínalo cuando ya no lo necesites.
 
 <Note>
@@ -50,7 +54,7 @@ curl -X POST "https://pilotstatus.com.br/v1/numbers" \
 </ParamField>
 
 <ParamField body="linkToApiKey" type="boolean" deprecated>
-  **Retirado: se acepta pero no hace nada.** Enviarlo no es un error, y no se toca ninguna clave de API: `linkedApiKeyId` en la respuesta es **siempre `null`**. Antes redirigía una clave limitada a un número hacia el número que acababas de crear, desvinculándola en silencio del número al que estaba asociada.
+  **Retirado: se acepta pero no hace nada.** Enviarlo no es un error, y no se toca ninguna clave de API, y la respuesta no trae `linkedApiKeyId`. Antes redirigía una clave limitada a un número hacia el número que acababas de crear, desvinculándola en silencio del número al que estaba asociada.
 </ParamField>
 
 La respuesta incluye `qrcodeBase64` y `pairingCode` (código de vinculación por letras de WhatsApp; puede ser `null` si el proveedor no devuelve uno). Muestra el código QR a la persona dueña del teléfono, o deja que escriba el código de vinculación.
@@ -58,24 +62,14 @@ La respuesta incluye `qrcodeBase64` y `pairingCode` (código de vinculación por
 ```json Response (201)
 {
   "numberId": "cmm0abc123",
-  "instance": {
-    "id": "cmm0inst456",
-    "number": "5511999999999",
-    "name": "My WhatsApp",
-    "provider": "PILOT_STATUS",
-    "status": "CONNECTING"
-  },
   "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
-  "pairingCode": "ABCD-1234",
-  "linkedApiKeyId": null
+  "pairingCode": "ABCD-1234"
 }
 ```
 
 <ResponseField name="numberId" type="string">
   El **id del número**: el mismo `id` que devuelve [`GET /v1/numbers`](/es/api/numbers/list), que recibe `DELETE /v1/numbers/{id}` y que todo webhook lleva en `data.numberId`. Guárdalo ahora: ya no necesitas listar los números para encontrar el id del que acabas de crear.
 </ResponseField>
-
-`instance` no cambia, e `instance.id` sigue siendo el id de la **instancia**, no el id del número. Indexa tus registros por `numberId`.
 
 El `201` también trae `settings` (la [configuración](/es/api/numbers/settings) con la que se creó el número, incluidos los valores predeterminados) y, cuando el cuerpo definió alguno de los campos de número no oficial, `settingsSync` (`applied` / `failed` / `skipped`) que informa el envío al proveedor.
 
@@ -146,7 +140,7 @@ curl -X POST "https://pilotstatus.com.br/v1/numbers/meta" \
 </ParamField>
 
 <ParamField body="linkToApiKey" type="boolean" deprecated>
-  **Retirado: se acepta pero no hace nada**, exactamente como en `POST /v1/numbers` arriba. `linkedApiKeyId` en la respuesta es siempre `null`.
+  **Retirado: se acepta pero no hace nada**, exactamente como en `POST /v1/numbers` arriba. La respuesta no trae `linkedApiKeyId`.
 </ParamField>
 
 Errores:
@@ -262,10 +256,10 @@ curl -X POST "https://pilotstatus.com.br/v1/numbers/wa_abc/restore" \
 ```
 
 ```json
-{ "ok": true, "requiresReconnect": true }
+{ "id": "wa_abc" }
 ```
 
-Recupera el número dentro de su ventana de 30 días, con el mismo id, claves de API, webhooks e historial. Restaura el **registro, no la conexión**: el dispositivo cerró sesión al eliminar, así que vuelve a conectarlo después con `GET /v1/numbers/{id}/connect` (o vuelve a aprovisionar un número de Meta). Una restauración exitosa emite `number.restored` a los webhooks del número.
+El cuerpo trae el `id` del número restaurado. Recupera el número dentro de su ventana de 30 días, con el mismo id, claves de API, webhooks e historial. Restaura el **registro, no la conexión**: el dispositivo cerró sesión al eliminar, así que vuelve a conectarlo después con `GET /v1/numbers/{id}/connect` (o vuelve a aprovisionar un número de Meta). Una restauración exitosa emite `number.restored` a los webhooks del número.
 
 * **`404`** con `code: RESTORE_WINDOW_EXPIRED` una vez que pasaron los 30 días.
 * **`409 NUMBER_ALREADY_ACTIVE`** cuando el mismo teléfono se volvió a conectar mientras tanto: usa el número activo.
@@ -280,7 +274,7 @@ curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wa_abc/purge" \
 ```
 
 ```json
-{ "ok": true }
+{ "id": "wa_abc" }
 ```
 
 <Warning>

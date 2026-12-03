@@ -38,7 +38,7 @@ Retorna `{ "groups": [ { "id": "…@g.us", "name": "…" } ] }` para o número s
 - Funciona para números não oficiais e números elegíveis da Meta Cloud API.
 - A sessão de um número não oficial deve estar **conectada** (`OPEN`); caso contrário, **409** com `WHATSAPP_INSTANCE_NOT_CONNECTED`.
 - Quando o número não tem sessão de WhatsApp por trás, a resposta é **200** com `{ "groups": [] }`.
-- A lista fica **em cache por até 1 hora**. Se o provedor falhar e existir uma lista das **últimas 24 horas**, essa lista é devolvida com `"stale": true` e `"asOf"` (o instante ISO em que foi obtida).
+- A lista fica **em cache por até 1 hora**. Se o provedor falhar e existir uma lista das **últimas 24 horas**, essa lista é devolvida como está, sem marcador de desatualização no corpo.
 - Timeout do provedor sem lista das últimas 24 horas retorna **503** `WHATSAPP_GROUPS_UPSTREAM_TIMEOUT` — tente novamente mais tarde.
 
 ## Endpoints de gerenciamento de grupos
@@ -49,13 +49,13 @@ Retorna `{ "groups": [ { "id": "…@g.us", "name": "…" } ] }` para o número s
 | --- | --- | --- | --- |
 | `POST /v1/groups` | `{ subject, participants? }` | `201` `{ id, subject, participants }` | Cria um grupo. `subject` tem de 1 a 100 caracteres (com trim). `participants` são números de telefone em dígitos E.164. O `participants` da resposta lista os membros que o provedor confirmou. |
 | `GET /v1/groups/{groupId}` | — | `200` `{ id, subject, participants }` | Informações do grupo: assunto e participantes com seus papéis. |
-| `DELETE /v1/groups/{groupId}` | — | `200` `{ success: true }` | Sai do grupo (em números Meta, o grupo é encerrado). |
+| `DELETE /v1/groups/{groupId}` | — | `200` `{ id: "<group jid>" }` | Sai do grupo (em números Meta, o grupo é encerrado). |
 | `POST /v1/groups/{groupId}/participants` | `{ participants: [...] }` | `200` `{ affected }` | Adiciona participantes. |
 | `DELETE /v1/groups/{groupId}/participants` | `{ participants: [...] }` | `200` `{ affected }` | Remove participantes (corpo JSON no `DELETE`). |
 | `POST /v1/groups/{groupId}/participants/promote` | `{ participants: [...] }` | `200` `{ affected }` | Promove participantes a administrador. |
 | `POST /v1/groups/{groupId}/participants/demote` | `{ participants: [...] }` | `200` `{ affected }` | Rebaixa administradores para participantes comuns. |
 | `POST /v1/groups/{groupId}/invite` | `{ reset? }` | `200` `{ link }` | Obtém o link de convite do grupo. `reset: true` revoga o link atual e emite um novo. `link` é `null` quando o provedor não devolve nenhum. |
-| `POST /v1/groups/{groupId}/pin` | `{ messageId, action }` | `200` `{ success: true }` | Fixa/desafixa uma mensagem do grupo (`action`: `"pin"` ou `"unpin"`). **Sem suporte em números não oficiais legados** (`400 FEATURE_NOT_SUPPORTED`). |
+| `POST /v1/groups/{groupId}/pin` | `{ messageId, action }` | `200` `{ id: "<group jid>" }` | Fixa/desafixa uma mensagem do grupo (`action`: `"pin"` ou `"unpin"`). **Sem suporte em números não oficiais legados** (`400 FEATURE_NOT_SUPPORTED`). |
 
 - Os arrays `participants` precisam de **pelo menos um** item.
 - Um objeto de participante é `{ wa_id, user_id?, role? }`: `wa_id` é o telefone em dígitos E.164 (em números não oficiais pode ser o JID do participante), `user_id` é o ID de usuário com escopo de empresa (BSUID) da Meta, quando presente, e `role` é `"admin"` ou `"member"` quando o provedor informa.

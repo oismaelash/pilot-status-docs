@@ -22,7 +22,7 @@ La categoría se define al crear la plantilla y **no se puede cambiar después**
 ## Aprobación de Meta vs. plantillas locales
 
 - **Números oficiales (Meta):** cuando guardas una plantilla con un número de Meta seleccionado, el panel te pregunta si quieres **enviarla a revisión de Meta** ahora o guardarla como borrador y enviarla después. Una vez enviada, la categoría, el idioma y el estado de aprobación siguen las reglas de Meta. Una plantilla solo puede enviarse en un número de Meta cuando tiene una versión **aprobada**.
-- **Números no oficiales (Pilot Status web):** las plantillas se crean localmente y se pueden **usar de inmediato**: no hay paso de aprobación.
+- **Números no oficiales (conexión por código QR):** las plantillas se crean localmente y se pueden **usar de inmediato**: no hay paso de aprobación.
 
 Las plantillas devueltas por `GET /v1/templates` incluyen un campo `source` (de dónde vino la plantilla), un campo `metaStatus` (estado de revisión de Meta, por ejemplo `PENDING`, `APPROVED`, `REJECTED`) y un indicador `sendable` que dice si se puede usar para envíos en este momento.
 
@@ -39,7 +39,7 @@ Solo el **body** es obligatorio.
 | **Header** | opcional | Texto (≤60 caracteres, ≤1 variable) o un elemento multimedia (`IMAGE` JPG/PNG, `VIDEO` MP4, `DOCUMENT` PDF). |
 | **Body** | **obligatorio** | Texto principal (≤1024 caracteres) con marcadores `{{variable}}`. |
 | **Footer** | opcional | Texto estático ≤60 caracteres, sin variables. |
-| **Buttons** | opcional | Hasta 10 botones: `QUICK_REPLY` (≤10), `URL` (≤2), `PHONE_NUMBER` (≤1, E.164 con código de país), `COPY_CODE` (≤1, alfanumérico ≤15 caracteres), `PAYMENT_REQUEST` (≤1, PIX). |
+| **Buttons** | opcional | Hasta 10 botones: `QUICK_REPLY` (≤10), `URL` (≤2), `PHONE_NUMBER` (≤1, E.164 con código de país), `COPY_CODE` (≤1, alfanumérico ≤15 caracteres), `PAYMENT_REQUEST` (≤1, PIX). En un número por código QR, un botón de copiar en total: `COPY_CODE` o `PAYMENT_REQUEST`, no ambos. |
 
 Valores del header multimedia: por REST pasa `header.url` (URL pública http(s)) **o** `header.base64` (data URI, que se vuelve a alojar automáticamente en el servidor). Por MCP solo se acepta `header.url`.
 
@@ -60,7 +60,10 @@ Valores del header multimedia: por REST pasa `header.url` (URL pública http(s))
 Entrega un código PIX copia y pega (BR Code). Esta es la forma correcta de enviar PIX: `COPY_CODE` se limita a 15 caracteres alfanuméricos, mientras que un BR Code real tiene entre 100 y 400 caracteres con puntuación. El botón funciona en **ambos** tipos de número, con una presentación distinta:
 
 - **Números de Meta (oficiales):** la tarjeta de pago de WhatsApp Pay (fila "Pagar com" + ícono del medio de pago), cuando la cuenta tiene los pagos habilitados (consulta la nota de abajo).
-- **Números no oficiales (web):** se entrega como un **botón de copiar "Copiar código Pix"** con el BR Code completo (sin límite de longitud; validado en dispositivos reales). Se combina normalmente con los demás botones de la plantilla, y la vista previa del editor muestra exactamente esta forma.
+- **Números no oficiales, conexión por código QR actual:** en el teléfono (Android y iPhone, WhatsApp y WhatsApp Business) el cliente recibe el botón nativo de WhatsApp **Copiar código Pix** con el BR Code completo (sin límite de longitud); tras el toque, WhatsApp muestra **Código Pix copiado**. En WhatsApp Web y Desktop es un botón de copiar normal con el texto de tu botón. WhatsApp normal en Android ya no muestra los botones de copiar enviados desde conexiones por código QR, mientras que el botón nativo de Pix se muestra en todos los dispositivos. Un botón de cupón (`COPY_CODE`) sale de la misma forma, así que en el teléfono también aparece como **Copiar código Pix**: ese texto lo define WhatsApp. El mensaje lleva un botón de copiar: si la plantilla tiene un botón de Pix y uno de cupón, se envía el de Pix y el de cupón queda fuera.
+- **Números no oficiales, conexión por código QR antigua:** se entrega como un **botón de copiar "Copiar código Pix"** con el BR Code completo (sin límite de longitud). Se combina normalmente con los demás botones de la plantilla.
+
+En cualquier número por código QR, la plantilla lleva **un** botón de copiar: Pix o cupón, nunca ambos ni dos del mismo tipo. Crear o editar una con más se rechaza con `400 TEMPLATE_QR_SINGLE_COPY_BUTTON`; consulta [Botones de copiar en números por código QR](/es/api/templates#botones-de-copiar-en-números-por-código-qr).
 
 El código es un valor **por envío**: pon una variable en el `example` del botón y pasa el código real en `variables` al momento del envío, como cualquier otra variable.
 
@@ -82,8 +85,8 @@ El código es un valor **por envío**: pon una variable en el `example` del bot�
 Una plantilla puede llevar una tarjeta de pedido detallada (`PEDIDO #reference`, ítems con cantidad, una fila de pago "Pagar com" y el total), guardada como un bloque `orderDetails` (`order` con ítems/subtotal/impuestos en unidades menores enteras, más `paymentSettings` con el medio de pago). Comportamiento según el tipo de número:
 
 - **Meta (oficial):** la tarjeta se construye, se previsualiza y se guarda; su envío a Meta se intenta en la versión actual de la Graph API y devuelve un error de elegibilidad claro cuando la cuenta no tiene WhatsApp Pay.
-- **No oficial EVO_V2:** la tarjeta **se puede entregar hoy** (`review_and_pay`). Cuando la plantilla también lleva texto en el body, botones o un header multimedia, se entregan primero como un mensaje normal y la tarjeta de pedido llega como un segundo mensaje; si la tarjeta falla después de entregado el primer mensaje, el envío se marca como fallido (sin reintento, para no duplicar el texto).
-- **No oficial EVO_GO:** no hay tarjeta detallada; cuando el pedido lleva un medio de pago PIX, se degrada a un botón de copiar "Copiar código Pix" agregado a los demás botones de la plantilla.
+- **API no oficial, conexión por código QR anterior:** la tarjeta **se puede entregar hoy** (`review_and_pay`). Cuando la plantilla también lleva texto en el body, botones o un header multimedia, se entregan primero como un mensaje normal y la tarjeta de pedido llega como un segundo mensaje; si la tarjeta falla después de entregado el primer mensaje, el envío se marca como fallido (sin reintento, para no duplicar el texto).
+- **API no oficial, conexión por código QR actual:** no hay tarjeta detallada; cuando el pedido lleva un medio de pago PIX, se degrada a un botón de copiar "Copiar código Pix" agregado a los demás botones de la plantilla.
 
 **Variables en la tarjeta de pedido:** los campos de texto (nombre del ítem, referencia, moneda) aceptan `{{variables}}` como cualquier otro campo. Los campos numéricos (precio del ítem, cantidad, subtotal, impuestos, total) también aceptan un **único token `{{variable}}`**: el ejemplo debe ser un entero no negativo (unidades menores, es decir, centavos), el valor real se sustituye al momento del envío, y un envío con un valor numérico corrupto se rechaza en lugar de entregarse con un monto incorrecto.
 
@@ -178,7 +181,9 @@ Después de guardar, `GET /v1/templates/{id}` devuelve todas las claves de varia
 | Falta un parámetro obligatorio (por ejemplo, una variable de botón sin completar) | Proporciona cada variable de la plantilla; para un marcador numerado en un botón de una plantilla creada en la consola de Meta, como `button_<N>` | `131008` |
 | El nombre visible aún no está aprobado | Espera la aprobación de Meta | `131037` |
 | Botón de pago no habilitado para esta WABA | Espera a que Meta habilite los pagos | `100/subcode 2388128` |
+| Más de un botón de copiar (Pix y cupón, o dos del mismo tipo) en un número por código QR | Deja uno solo: Pix o cupón (`400 TEMPLATE_QR_SINGLE_COPY_BUTTON`) | — |
 | Editar una plantilla que Meta no te deja editar en su estado actual: solo se pueden editar las plantillas rechazadas (`409 TEMPLATE_NOT_EDITABLE`; la plantilla guardada no cambia) | Crea una plantilla nueva con el cambio, o envía el documento al momento del envío ([Editar](/es/api/templates#editar)) | `100/subcode 2388003` |
+| La cuenta comercial no tiene permiso para crear o actualizar plantillas de mensaje (`400 TEMPLATE_PERMISSION_DENIED` al crear o actualizar; no se guarda nada) | Revisa la verificación de la empresa, el método de pago y las posibles restricciones en la configuración de la cuenta comercial y vuelve a intentarlo | `100/subcode 2494160` |
 
 Un `404` al enviar significa que la plantilla no existe para la clave o (en un número de Meta) que todavía no tiene una versión aprobada.
 

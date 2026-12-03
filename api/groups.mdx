@@ -38,7 +38,7 @@ Returns `{ "groups": [ { "id": "…@g.us", "name": "…" } ] }` for the number t
 - Works for unofficial numbers and eligible Meta Cloud API numbers.
 - An unofficial number's session must be **connected** (`OPEN`); otherwise **409** with `WHATSAPP_INSTANCE_NOT_CONNECTED`.
 - When the number has no WhatsApp session behind it, the answer is **200** with `{ "groups": [] }`.
-- The list is **cached for up to 1 hour**. If the provider fails and a list from the **last 24 hours** exists, that list is returned with `"stale": true` and `"asOf"` (the ISO instant it was fetched).
+- The list is **cached for up to 1 hour**. If the provider fails and a list from the **last 24 hours** exists, that list is returned as is, with no staleness marker in the body.
 - A provider timeout with no list from the last 24 hours returns **503** `WHATSAPP_GROUPS_UPSTREAM_TIMEOUT` — retry later.
 
 ## Group management endpoints
@@ -49,13 +49,13 @@ Returns `{ "groups": [ { "id": "…@g.us", "name": "…" } ] }` for the number t
 | --- | --- | --- | --- |
 | `POST /v1/groups` | `{ subject, participants? }` | `201` `{ id, subject, participants }` | Create a group. `subject` is 1–100 characters (trimmed). `participants` are phone numbers in E.164 digits. `participants` in the response lists the members the provider confirmed. |
 | `GET /v1/groups/{groupId}` | — | `200` `{ id, subject, participants }` | Group info: subject and participants with their roles. |
-| `DELETE /v1/groups/{groupId}` | — | `200` `{ success: true }` | Leave the group (on Meta numbers, the group is closed). |
+| `DELETE /v1/groups/{groupId}` | — | `200` `{ id: "<group jid>" }` | Leave the group (on Meta numbers, the group is closed). |
 | `POST /v1/groups/{groupId}/participants` | `{ participants: [...] }` | `200` `{ affected }` | Add participants. |
 | `DELETE /v1/groups/{groupId}/participants` | `{ participants: [...] }` | `200` `{ affected }` | Remove participants (JSON body on the `DELETE`). |
 | `POST /v1/groups/{groupId}/participants/promote` | `{ participants: [...] }` | `200` `{ affected }` | Promote participants to admin. |
 | `POST /v1/groups/{groupId}/participants/demote` | `{ participants: [...] }` | `200` `{ affected }` | Demote admins to regular participants. |
 | `POST /v1/groups/{groupId}/invite` | `{ reset? }` | `200` `{ link }` | Get the group invite link. `reset: true` revokes the current link and issues a new one. `link` is `null` when the provider returns none. |
-| `POST /v1/groups/{groupId}/pin` | `{ messageId, action }` | `200` `{ success: true }` | Pin/unpin a group message (`action`: `"pin"` or `"unpin"`). **Not supported on legacy unofficial numbers** (`400 FEATURE_NOT_SUPPORTED`). |
+| `POST /v1/groups/{groupId}/pin` | `{ messageId, action }` | `200` `{ id: "<group jid>" }` | Pin/unpin a group message (`action`: `"pin"` or `"unpin"`). **Not supported on legacy unofficial numbers** (`400 FEATURE_NOT_SUPPORTED`). |
 
 - `participants` arrays need **at least one** entry.
 - A participant object is `{ wa_id, user_id?, role? }`: `wa_id` is the phone in E.164 digits (on unofficial numbers it can be the participant JID), `user_id` is the Meta Business-Scoped User ID when present, and `role` is `"admin"` or `"member"` when the provider reports it.

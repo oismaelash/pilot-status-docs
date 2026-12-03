@@ -7,10 +7,10 @@ mode: "wide"
 
 # Calls API reference
 
-Base URL: `https://pilotstatus.com.br/v1` Headers: `Content-Type: application/json`, `x-api-key: <your_api_key>` (or `x-api-key-id`).
+Base URL: `https://pilotstatus.com.br/v1` Headers: `Content-Type: application/json`, `x-api-key: <your_api_key>`.
 
 <Note>
-  Calling works on **two** provider kinds: **META** (Meta Cloud API numbers) and **unofficial (Pilot Status web)** QR-connected numbers. Any other provider returns `400 FEATURE_NOT_SUPPORTED`. See the [overview](/api/calls/overview).
+  Calling works on **two** provider kinds: **META** (Meta Cloud API numbers) and **unofficial (QR code connection)** QR-connected numbers. Any other provider returns `400 FEATURE_NOT_SUPPORTED`. See the [overview](/api/calls/overview).
 </Note>
 
 ## Authentication
@@ -30,7 +30,7 @@ With an account key or an OAuth token, the user's workspace role is checked on e
 Any other role gets `403 PERMISSION_DENIED`. An OAuth token granted only some numbers gets `403 NUMBER_NOT_IN_GRANT` for a call of another number.
 
 <Warning>
-  **SDP handling differs by provider.** META is WebRTC: you supply an SDP **offer** on `POST /v1/calls` and an SDP **answer** on `accept` — media flows browser ↔ WhatsApp. The unofficial (Pilot Status web) provider takes **no SDP** (`sdpOffer`/`sdpAnswer` stay `null`); media is handled **server-side** and you drive audio with the unofficial-only `/play` and `/realtime-session` endpoints.
+  **SDP handling differs by provider.** META is WebRTC: you supply an SDP **offer** on `POST /v1/calls` and an SDP **answer** on `accept` — media flows browser ↔ WhatsApp. The unofficial (QR code connection) provider takes **no SDP** (`sdpOffer`/`sdpAnswer` stay `null`); media is handled **server-side** and you drive audio with the unofficial-only `/play` and `/realtime-session` endpoints.
 </Warning>
 
 ## Endpoints
@@ -196,7 +196,7 @@ curl -X POST "https://pilotstatus.com.br/v1/calls/wacid.ABGG.../reject" -H "x-ap
 curl -X POST "https://pilotstatus.com.br/v1/calls/wacid.ABGG.../terminate" -H "x-api-key: ps_your_key_here"
 ```
 
-`accept`/`pre-accept`/`reject`/`terminate` respond `{ "success": true, "id": "…", "status": "…" }` — `ACCEPTED` after `accept`, `REJECTED` after `reject`, `COMPLETED` after `terminate`; `pre-accept` keeps the current status. `sdpType` accepts only `"answer"` (the default). On META, `pre-accept` is optional (early SDP answer to reduce clipping) — the call connects only on `accept`; on Unofficial `accept` takes no body and `pre-accept` is unavailable.
+`accept`/`pre-accept`/`reject`/`terminate` respond `{ "id": "…", "status": "…" }` — `ACCEPTED` after `accept`, `REJECTED` after `reject`, `COMPLETED` after `terminate`; `pre-accept` keeps the current status. `sdpType` accepts only `"answer"` (the default). On META, `pre-accept` is optional (early SDP answer to reduce clipping) — the call connects only on `accept`; on Unofficial `accept` takes no body and `pre-accept` is unavailable.
 
 ## 5. Play audio into a call <sub>(Unofficial only)</sub>
 
@@ -210,7 +210,7 @@ curl -X POST "https://pilotstatus.com.br/v1/calls/cmc1x2y3z0000abcd1234efgh/play
 ```
 
 ```json
-{ "success": true, "id": "cmc1x2y3z0000abcd1234efgh", "status": "ACCEPTED" }
+{ "id": "cmc1x2y3z0000abcd1234efgh", "status": "ACCEPTED" }
 ```
 
 - `mediaUrl` — public http(s) URL (up to 2048 characters) of an `.mp3`, `.wav` or `.opus` file. The backend downloads it first: up to **20 MiB**, 30-second timeout, at most 3 redirects. A URL that resolves to a private/internal address returns `400 CALL_MEDIA_URL_BLOCKED`; a larger file `400 CALL_MEDIA_TOO_LARGE`; any other download failure `400 CALL_MEDIA_DOWNLOAD_FAILED`.

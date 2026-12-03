@@ -1,23 +1,20 @@
 ---
 title: "Autenticación de la API con x-api-key | Pilot Status"
 sidebarTitle: "Autenticación"
-description: "Autentícate con el header x-api-key o x-api-key-id, los prefijos de clave ps_number_, ps_workspace_ y ps_account_, claves con alcance de número vs. de tenant, claves de cuenta con x-workspace-id y rotación de claves."
+description: "Autentícate con el header x-api-key (o Authorization: Bearer ps_), los prefijos de clave ps_number_, ps_workspace_ y ps_account_, claves con alcance de número vs. de tenant, claves de cuenta con x-workspace-id y rotación de claves."
 mode: "wide"
 ---
 
 # Autenticación de la API
 
-Toda solicitud a la API de Pilot Status requiere una API key en uno de estos headers:
-
-- `x-api-key`: la clave en bruto (`ps_*`)
-- `x-api-key-id`: el ID de la API key (el backend la resuelve internamente)
+Toda solicitud a la API de Pilot Status requiere una API key en el header `x-api-key`: la clave en bruto (`ps_*`).
 
 <Note>
   Una clave `ps_` también funciona como `Authorization: Bearer ps_...` (para clientes que solo saben enviar Bearer, como el nodo HTTP de n8n). Cualquier valor Bearer que **no** empiece por `ps_` se interpreta como un token de acceso OAuth ([Tipos de clave](/es/concepts/key-types#qué-puede-llamar-cada-credencial)). Si llegan `x-api-key` y un Bearer, gana `x-api-key`. Una clave de cuenta enviada como Bearer sigue necesitando `x-workspace-id`.
 </Note>
 
 <Note>
-  **Prefiere `x-api-key`.** Un id de clave es un identificador, no un secreto: se muestra y se registra en lugares donde una clave nunca aparece. La autenticación **solo** con `x-api-key-id` puede ser desactivada por la plataforma; cuando lo esté, recibirá `401 API_KEY_ID_ONLY_NOT_ACCEPTED`. Enviar `x-api-key-id` junto con `x-api-key` sigue funcionando, siempre que ambos indiquen la misma clave; de lo contrario, `401` `API key headers mismatch`.
+  **`x-api-key-id` no es una credencial.** Un id de clave es un identificador, no un secreto: se muestra y se registra en lugares donde una clave nunca aparece. Una solicitud que envía **solo** `x-api-key-id` recibe `401 API_KEY_ID_ONLY_NOT_ACCEPTED`, exista el id o no. `x-api-key-id` todavía puede acompañar a `x-api-key`, siempre que ambos indiquen la misma clave; de lo contrario, `401` `API key headers mismatch`.
 </Note>
 
 ## Prefijo de la clave
@@ -36,7 +33,7 @@ Todas las claves en bruto empiezan con `ps_`. Las claves creadas a partir del 20
 
 ## Alcance de la clave (número vs. tenant)
 
-Cada API key tiene un **alcance** que determina qué endpoints puede llamar. Ambos alcances se autentican de la misma forma (`x-api-key: ps_*` o `x-api-key-id`).
+Cada API key tiene un **alcance** que determina qué endpoints puede llamar. Ambos alcances se autentican de la misma forma (`x-api-key: ps_*`).
 
 | Alcance | Vinculada a | Puede llamar | Dónde encontrarla |
 | --- | --- | --- | --- |
@@ -90,6 +87,10 @@ curl -X POST "https://pilotstatus.com.br/v1/api-keys/regenerate" \
 
 Regenerar invalida la clave anterior de inmediato; la nueva clave en bruto se devuelve una sola vez. Llamado con una clave de workspace (la principal o una con nombre), rota la clave **principal** del workspace; las claves con nombre siguen funcionando.
 
+<Warning>
+  La clave de número o la clave principal del workspace anterior deja de funcionar **de inmediato**. Para rotar sin cortes, usa una clave de número con nombre (`ps_number_`, creada junto a la clave predeterminada del número), una clave de workspace con nombre (`ps_workspace_`) o una clave de cuenta (`ps_account_`): crea la nueva, cámbiala en tu sistema, verifica y revoca la antigua. Consulta [Rotar sin cortes](/es/api/api-keys#rotar-sin-cortes). Si una clave se filtró, usa **Revocar TODO (workspace + números)** en **Claves del workspace** ([Si una clave se ha filtrado](/es/api/api-keys#si-una-clave-se-ha-filtrado)).
+</Warning>
+
 ## Solicitudes de ejemplo
 
 <CodeGroup>
@@ -99,16 +100,11 @@ curl "https://pilotstatus.com.br/v1/messages/msg_abc" \
   -H "x-api-key: ps_your_key_here"
 ```
 
-```bash x-api-key-id
-curl "https://pilotstatus.com.br/v1/messages/msg_abc" \
-  -H "x-api-key-id: ck_xxx"
-```
-
 </CodeGroup>
 
 ## Errores comunes
 
-- `401`: credencial ausente o inválida. El cuerpo es `{ "error": "…" }` sin `code`: `Missing x-api-key, x-api-key-id or Authorization Bearer token`, `Invalid API key` (clave desconocida o revocada), `API key headers mismatch` (`x-api-key` y `x-api-key-id` indican claves distintas) o `Invalid or expired access token` (Bearer). La única excepción es `API_KEY_ID_ONLY_NOT_ACCEPTED`, mencionada arriba.
+- `401`: credencial ausente o inválida. El cuerpo es `{ "error": "…" }` sin `code`: `Missing x-api-key or Authorization Bearer token`, `Invalid API key` (clave desconocida o revocada), `API key headers mismatch` (`x-api-key` y `x-api-key-id` indican claves distintas) o `Invalid or expired access token` (Bearer). La única excepción es `401 API_KEY_ID_ONLY_NOT_ACCEPTED` (solo se envió `x-api-key-id`), que trae `code`.
 - `403`: clave válida, pero operación bloqueada (por ejemplo, una clave con alcance de tenant llamando a un endpoint de acción por número → `code: "TENANT_SCOPE_NOT_ALLOWED"`, una clave con alcance de número llamando a un endpoint exclusivo de tenant → `code: "NUMBER_SCOPE_NOT_ALLOWED"`, o una clave con alcance de número intentando crear un número → `code: "NUMBER_KEY_CANNOT_CREATE_NUMBER"`).
 - `403 WORKSPACE_ARCHIVED`: el workspace de la clave fue archivado; su API está cerrada.
 - Los tokens OAuth / MCP siguen la membresía **en vivo** del usuario, verificada de nuevo en cada solicitud (en caché por un máximo de 30 segundos): un usuario que ya no es miembro activo recibe `401 OAUTH_MEMBERSHIP_REVOKED`, y un token por número cuyos números ya no están en el alcance del usuario recibe `401 OAUTH_GRANT_NUMBERS_REVOKED`. Ambos incluyen `WWW-Authenticate: Bearer error="invalid_token"`: vuelve a iniciar sesión. Un cambio de rol o de número se aplica en la siguiente solicitud: el token llega solo a lo que el usuario puede alcanzar hoy.

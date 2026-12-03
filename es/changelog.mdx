@@ -6,6 +6,161 @@ icon: "clock-rotate-left"
 
 Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y correcciones destacadas. Suscríbete con el ícono RSS de arriba.
 
+<Update label="2026-12-03" tags={["Templates", "API", "MCP"]}>
+  ## Plantillas: `400 TEMPLATE_PERMISSION_DENIED` cuando la cuenta no puede gestionar plantillas
+
+  **`POST /v1/templates` y `PUT /v1/templates/{id}` ahora devuelven `400` `TEMPLATE_PERMISSION_DENIED` cuando la cuenta comercial no tiene permiso para crear o actualizar plantillas de mensaje.** Antes, la solicitud fallaba con un error genérico. No se guarda nada. [Errores de creación](/es/api/templates#errores-de-creación)
+
+  - **Cuerpo:** `error` es una frase bilingüe `English | Português` y `code` es `TEMPLATE_PERMISSION_DENIED`.
+  - **Qué hacer:** revisa la verificación de la empresa, el método de pago y las posibles restricciones en la configuración de la cuenta comercial y vuelve a intentarlo. Repetir sin cambiar la cuenta da la misma respuesta.
+  - **MCP:** `templates_create` y `templates_update` pasan por las mismas rutas y devuelven el mismo `400`.
+</Update>
+
+<Update label="2026-12-03" tags={["API", "Templates", "Breaking"]}>
+  ## Un botón de copiar por plantilla en números por código QR
+
+  **En un número conectado por código QR, la plantilla pasa a llevar un botón de copiar: un botón de Pix (`PAYMENT_REQUEST`) o uno de cupón (`COPY_CODE`), nunca ambos ni dos del mismo tipo.** `POST /v1/templates` y `PUT /v1/templates/{id}` rechazan cualquier otra combinación con `400 TEMPLATE_QR_SINGLE_COPY_BUTTON` (`error` en inglés y portugués, `errorEn` en inglés) y no guardan nada; hasta ahora se aceptaban. En el teléfono, WhatsApp muestra todos los botones de copiar de estos números como el mismo botón **Copiar código Pix**, y el cliente no podría distinguir dos de ellos. Las plantillas ya guardadas con ambos no se rechazan al enviar. Los números oficiales (Meta) no cambian. Si tu integración crea plantillas con ambos botones para números por código QR, deja solo uno. [Detalles](/es/api/templates#botones-de-copiar-en-números-por-código-qr)
+</Update>
+
+<Update label="2026-12-03" tags={["Messages", "Templates"]}>
+  ## Los botones de copiar en números por código QR se muestran como el botón de Pix de WhatsApp
+
+  **En la conexión por código QR actual, los botones de copiar pasan a salir como el botón nativo de Pix de WhatsApp.** WhatsApp normal en Android ya no muestra los botones de copiar enviados desde conexiones por código QR. Por eso, los botones de Pix copia y pega y de cupón aparecen en el teléfono (Android y iPhone, WhatsApp y WhatsApp Business) como **Copiar código Pix** (un texto que define WhatsApp, también para un cupón) y en WhatsApp Web y Desktop como un botón de copiar normal con tu texto. El mensaje lleva un botón de copiar: cuando la plantilla tiene ambos, se envía el botón de Pix y el de cupón queda fuera. Los números oficiales (Meta) y la conexión por código QR antigua no cambian. [Detalles](/es/concepts/templates#botón-de-pago-pix-payment_request)
+</Update>
+
+<Update label="2026-12-02" tags={["API", "SDK", "n8n", "Breaking"]}>
+  ## Ids internos y contadores eliminados de las respuestas `/v1`
+
+  **Cuarta etapa: las respuestas `2xx` dejan de traer ids internos (nuestros o de Meta) y contadores de sincronización que ninguna ruta recibe de vuelta.** Ningún código de estado cambia. El cambio llega con el próximo deploy del backend. Si tu integración lee alguno de estos, deja de leerlo:
+
+  - `POST /v1/numbers`: el objeto `instance`. Usa `numberId`: el mismo `id` que lista `GET /v1/numbers`, y el que reciben `/connect`, `/status` y toda ruta `/v1/numbers/{id}`.
+  - `POST /v1/numbers/{id}/logout`: `instances[].instanceId` (`ok` y `error` se mantienen).
+  - `GET /v1/flows`: `metaFlowId`, `jsonVersion` y `clonedFromFlowId`. `POST /v1/flows` ahora responde `201` `{ id }` (sin `metaFlowId`). Todas las rutas de Flows siguen recibiendo el `id` local.
+  - `POST /v1/flows/meta/sync`: `seen` y `truncated`; ahora responde `{ created, updated }`.
+  - `GET /v1/leads` y `GET /v1/leads/{id}`: `leadgenId`, `pageId` y `source`. El filtro `pageId` de `GET /v1/leads` no cambia.
+
+  Los payloads de webhook no cambian: `lead.received` y `flow.response_received` mantienen esos campos.
+
+  **Versiones de los SDK que traen la ruptura completa (etapas uno a cuatro):** `@pilot-status/sdk` (Node) **0.33.0**, `pilot-status` (Python) **2.0.0**, el nodo de n8n `n8n-nodes-pilot-status` **3.0.0** y `@pilot-status/mcp-tools` **0.6.0**. Según semver estricto, son los bumps de major (minor en los paquetes `0.x`): fija la versión anterior hasta que tu integración deje de leer los campos eliminados.
+</Update>
+
+<Update label="2026-12-02" tags={["API", "SDK", "Breaking"]}>
+  ## Campos derivados y duplicados eliminados de las respuestas `/v1`
+
+  **Tercera etapa: las respuestas `2xx` dejan de traer campos que se pueden calcular a partir de otro campo del mismo cuerpo, o que repetían otro campo.** Ningún código de estado cambia. El cambio llega con el próximo deploy del backend. Si tu integración lee alguno de estos, cámbialo por el sustituto:
+
+  - `totalPages` en `GET /v1/flows`, `/v1/flows/{id}/responses`, `/v1/leads` y `/v1/referrals`. Usa en su lugar: `Math.ceil(total / pageSize)`.
+  - `warningEN` en `POST /v1/flows/{id}/preview`. Usa en su lugar: `warning`. **Su texto cambió:** era solo en portugués y ahora es un único texto bilingüe `"English | Português"`, la misma convención de los mensajes de error públicos.
+  - `connected` en `GET` / `POST` / `PATCH` / `DELETE /v1/chatwoot`. Usa en su lugar: `status === "connected"`.
+  - `readRate` en `GET /v1/templates/{id}/insights`. Usa en su lugar: `totals.read / totals.delivered` (`null` cuando `delivered` es 0).
+
+  Los tipos de los SDK (Node y Python), las descripciones de las herramientas MCP y el nodo de n8n siguen las nuevas respuestas.
+</Update>
+
+<Update label="2026-12-02" tags={["API", "SDK", "Breaking"]}>
+  ## Constantes y ecos eliminados de las respuestas `/v1`
+
+  **Segunda etapa: las respuestas `2xx` dejan de traer campos que tenían siempre el mismo valor (`true`, `null`, un texto fijo) o que repetían el path o la solicitud.** Ningún código de estado cambia: toda acción sigue respondiendo `200` (o `201`/`202`). Cuando el cuerpo quedaría vacío, la ruta responde el cuerpo mínimo que identifica el recurso (en general `{ id }`). El cambio llega con el próximo deploy del backend. Si su integración lee alguno de ellos, deje de leerlo:
+
+  - `POST /v1/messages/read`, `POST /v1/messages/typing`: `ok`.
+  - `POST /v1/calls/{callId}/accept`, `/pre-accept`, `/reject`, `/terminate`, `/play`: `success` (`id` y `status` se mantienen).
+  - `DELETE /v1/groups/{groupId}`, `POST /v1/groups/{groupId}/pin`: `success` — ahora `{ id }`.
+  - `DELETE /v1/ads/accounts/{adAccountId}`: `unlinked`.
+  - `DELETE /v1/lead-pages/{pageLinkId}`: `unlinked`, `pageLinkId` — ahora `{ deletedLeads }`. `POST /v1/lead-pages/{pageLinkId}/resync`: `started`.
+  - `POST /v1/webhooks/{id}/reactivate`: `ok`. `POST /v1/webhooks/{id}/rotate-secret`: `id`, `hasSecret` — ahora `{ secret }`.
+  - `DELETE /v1/phone-lines/webhooks/{id}`, `DELETE /v1/workspace/webhooks/{id}`: `ok` — ahora `{ id }`.
+  - `POST` / `DELETE /v1/subscription/extra-numbers`, `DELETE /v1/subscription/extra-numbers/schedule`: `success`.
+  - `POST /v1/numbers/{id}/restore`: `ok`, `requiresReconnect` — ahora `{ id }`. `DELETE /v1/numbers/{id}/purge`: `ok` — ahora `{ id }`.
+  - `POST /v1/numbers/{id}/pay`, `POST /v1/numbers/{id}/logout`: el `ok` de nivel superior (`status` e `instances[].ok` se mantienen).
+  - `POST /v1/numbers/{id}/api-keys`, `POST /v1/workspaces/{workspaceId}/api-keys`: `isPrimary`.
+  - `POST /v1/numbers`, `POST /v1/numbers/meta`: `linkedApiKeyId`.
+  - `PATCH` / `DELETE /v1/flows/{id}`: `ok`, `deleted` — ahora `{ id }`. `POST /v1/flows/{id}/publish`: `published` — ahora `{ flowId }`. `POST /v1/flows/{id}/deprecate`: `flowId`, `deprecated` (`supersededBy` se mantiene). `POST /v1/flows/{id}/preview`: `flowId`, `requiresLogin`. `GET /v1/flows/{id}/json`: `id`.
+  - `DELETE /v1/templates/{id}`: `deleted`. `GET /v1/templates/{id}/insights`: `templateId`.
+  - `POST /v1/workspace/archive`: `archived`. `DELETE /v1/workspace/members/{id}`: `removed`. `POST /v1/workspace/transfer-ownership`: `transferred`, `yourNewRole`.
+  - `PUT` / `DELETE /v1/workspaces/{workspaceId}/shared-card`: `workspaceId`.
+  - `POST /v1/billing/checkout` (Pix): `status` (`purpose` se mantiene). `POST /v1/billing/payment-intents/{id}/sync`: `paymentIntentId`. `POST /v1/billing/card/setup-intent/{id}/sync`: `setupIntentId`.
+  - `POST /v1/embed/sessions`: `surface`.
+
+  Los tipos de los SDK ahora reflejan la respuesta real: `groups.list()` y `webhooks.logs()` devuelven `{ groups }` / `{ logs }`; `ConversationSummary`, `DashboardStats` y `NumberLogoutResult` siguen las respuestas reales.
+</Update>
+
+<Update label="2026-12-02" tags={["API", "Breaking"]}>
+  ## Campos internos eliminados de las respuestas `/v1`
+
+  **Algunas respuestas `2xx` de la API pública dejan de traer campos que eran control interno o repetían la solicitud.** Ningún SDK, herramienta del MCP, nodo de n8n ni la CLI los leía, y los parámetros de la solicitud no cambian. El cambio llega con el próximo deploy del backend. Si tu integración lee alguno de ellos, deja de leerlo:
+
+  - `GET /v1/webhooks/{id}/logs`: el `webhookId` de nivel superior; en cada elemento, `webhookId`, `whatsappNumberId`, `correlationId` (`messageId` se mantiene). El cuerpo pasa a ser `{ logs: [...] }`.
+  - `POST /v1/numbers/meta`: `number.provider`, `number.metaPhoneId`, `number.metaWabaId`, `number.isFullyConnected`.
+  - `GET /v1/groups`: `stale`, `asOf`. [Grupos](/es/api/groups)
+</Update>
+
+<Update label="2026-12-02" tags={["API", "SDK", "n8n", "Breaking"]}>
+  ## BREAKING: respuestas de contactos más simples
+
+  **Las respuestas de contactos y de bloquear/desbloquear ahora traen solo lo que una integración necesita.** Actualiza todo código que lea los campos eliminados. Los errores no cambian, ni las rutas de archivar chat. [Contactos](/es/api/numbers/contacts) · [Bloquear contacto](/es/api/numbers/block-contact)
+
+  - `GET /v1/numbers/{id}/contacts` → `{ contacts: [{ phone, name, whatsappName }], total, page, pageSize }`. **Eliminados:** `lid`, `jid`, `firstName`, `fullName`, `businessName`, `pushName`, `found`, `totalPages`.
+  - `GET /v1/numbers/{id}/contacts/{phone}` → `{ contact: { phone, name, whatsappName }, inAddressBook }`.
+  - `GET /v1/numbers/{id}/contacts/{phone}/picture` → `{ phone, url }`. **Eliminados:** `jid`, `pictureId`, `cachedForSeconds`.
+  - `POST` / `DELETE /v1/numbers/{id}/contacts/{phone}/block` → `{ phone, blocked }` (`true` tras el `POST`, `false` tras el `DELETE`). **Eliminados:** `success`, `numberId`, `provider`, `jid`, `occurredAt`.
+  - `name` es el mejor nombre resuelto (nombre completo, si no el primer nombre, si no el nombre comercial, si no el nombre del perfil de WhatsApp); `whatsappName` es el nombre que el contacto definió en WhatsApp, o `null`.
+  - `phone` es el número en E.164 o, cuando WhatsApp aún no expuso el número, el identificador `<id>@lid`; trátalo como opaco. Los contactos conocidos solo por LID siguen en la lista y cuentan en `total`. En la lista y en `GET /v1/numbers/{id}/contacts/{phone}`, `phone` es `null` si no se conoce ninguno de los dos. El bloqueo requiere el número real; un contacto identificado solo por `<id>@lid` responde `400 INVALID_PHONE`.
+  - **SDKs:** `@pilot-status/sdk` 0.32.1 (Node), `pilot-status` 1.31.1 (Python), `n8n-nodes-pilot-status` 2.24.1.
+</Update>
+
+<Update label="2026-11-30" tags={["API", "SDK", "MCP", "n8n"]}>
+  ## Contactos de un número QR
+
+  **Tres nuevas rutas de lectura exponen la agenda de WhatsApp de un número QR (no oficial)**, leída en vivo del teléfono conectado: Pilot Status no guarda nada. Los números oficiales (Cloud API) responden `422 FEATURE_NOT_SUPPORTED`. Requiere `chat:read`. [Contactos](/es/api/numbers/contacts)
+
+  - `GET /v1/numbers/{id}/contacts`: lista paginada (`page`, `pageSize`) con `search` por cualquier nombre (sin distinguir mayúsculas ni acentos) o dígitos del teléfono.
+  - `GET /v1/numbers/{id}/contacts/{phone}`: `{ contact, inAddressBook }`; `{phone}` también acepta un JID de contacto. Un teléfono fuera de la agenda pero en WhatsApp devuelve `inAddressBook: false`; `404 CONTACT_NOT_FOUND` cuando no está en ninguno de los dos.
+  - `GET /v1/numbers/{id}/contacts/{phone}/picture`: `{ phone, jid, url, pictureId, cachedForSeconds }`. La `url` es temporal y queda en caché unos minutos; `404 PICTURE_NOT_FOUND` con `reason` `none` o `hidden`.
+  - **SDKs:** `client.numbers.contacts.list` / `get` / `picture` (Node), `client.contacts.list` / `get` / `picture` (Python). **MCP:** `contacts_list`, `contacts_get`, `contacts_picture` (187 herramientas). **n8n:** recurso **Number** → List Contacts / Get Contact / Get Contact Picture.
+</Update>
+
+<Update label="2026-11-30" tags={["API", "Security"]}>
+  ## `x-api-key-id` deja de ser una credencial
+
+  **Una solicitud que envía solo `x-api-key-id` ahora recibe `401 API_KEY_ID_ONLY_NOT_ACCEPTED`**, exista el id o no. Envía tu clave en `x-api-key` (o como `Authorization: Bearer ps_...`). `x-api-key-id` todavía puede acompañar a `x-api-key`, siempre que ambos indiquen la misma clave; de lo contrario, `401` `API key headers mismatch`. Un id de clave es un identificador, no un secreto: se muestra y se registra en lugares donde una clave nunca aparece. [Autenticación](/es/api/authentication)
+
+  - El `401` por credencial ausente ahora dice `Missing x-api-key or Authorization Bearer token`. Compara por el estado, no por el texto.
+  - Las especificaciones OpenAPI ya no listan `x-api-key-id` como esquema de seguridad.
+</Update>
+
+<Update label="2026-11-29" tags={["API", "Security", "MCP", "Dashboard"]}>
+  ## Las claves de API pueden bloquear operaciones destructivas
+
+  **Cada clave de API tiene ahora una opción que bloquea las operaciones destructivas**, en **Claves de API** del panel. Con el bloqueo activado, toda operación destructiva hecha con esa clave (borrar una plantilla, un webhook, un número o un miembro; desconectar; archivar; sobrescribir la configuración) responde **`403 DESTRUCTIVE_OPERATIONS_BLOCKED`**, sea cual sea el cliente: una herramienta del MCP, Code Mode, n8n, los SDKs o una llamada REST directa. Las lecturas y el envío de mensajes siguen funcionando. [Cómo bloquear](/es/integrations/mcp-server#confirmación-para-herramientas-destructivas)
+
+  - **Quién lo cambia:** solo el dueño o un admin del workspace; cada cambio queda registrado.
+  - **Por defecto:** las claves nuevas empiezan **permitidas**, así que nada cambia en una integración hasta que la bloquees.
+</Update>
+
+<Update label="2026-11-29" tags={["SDK", "n8n", "MCP"]}>
+  ## SDKs, nodo de n8n y CLI: nuevas versiones
+
+  **Nuevas versiones de los SDKs de Node y Python, del nodo de n8n y de la CLI.** [SDKs](/es/integrations/sdks) · [n8n](/es/integrations/n8n) · [Skill + CLI](/es/integrations/skill-cli)
+
+  - **Header del cliente:** cada solicitud de `@pilot-status/sdk` 0.29.0, `pilot-status` 1.28.0 (Python) y `n8n-nodes-pilot-status` 2.21.0 envía `x-pilot-status-client` (`sdk-node/<versión>`, `sdk-python/<versión>`, `n8n/<versión>`), para que las llamadas hechas desde el navegador se identifiquen como ese cliente.
+  - **Anuncios por número** (`@pilot-status/sdk` 0.28.0, `pilot-status` 1.27.0, n8n 2.21.0): las cuentas de anuncios y las páginas de leads aceptan `whatsappNumberId` opcional; vincular una cuenta de anuncios con una clave de workspace lo exige. Nuevos códigos de error `422 ADS_REQUIRE_OFFICIAL_NUMBER` y `409 AD_ACCOUNT_LINKED_TO_ANOTHER_NUMBER`.
+  - **Python 1.27.0:** agrega `flows.get_json()`. `numbers.connect()` y `numbers.get_status()` ya no aceptan `link=` (no tenía efecto); pasarlo lanza `TypeError`.
+  - **n8n 2.21.0 cubre todos los endpoints públicos de `/v1`.** Nuevos recursos **Chatwoot**, **Workspace Member**, **Branding** y **Subscription** (números extra); nuevas operaciones como **Number → Get Many**, **Webhook → Get Many / Update / Get Logs**, **Template → Create / Update**, gestión de grupos, líneas telefónicas, endpoint y traces de Flow, **Conversation → Get Many**, **Meta Pricing**, **Embed → Create Session** y **Knowledge → Search**.
+  - **Credenciales de n8n para secretos:** el access token y el app secret de Meta (**Number → Create Meta Number**) y el user access token de Chatwoot ahora vienen de las nuevas credenciales **Pilot Status Meta Number** y **Pilot Status Chatwoot**, guardadas cifradas por n8n en lugar de en el JSON del workflow.
+  - **Correcciones en n8n:** el desplegable de grupos siempre estaba vacío y ahora lista los grupos; las operaciones antiguas de Flow ahora codifican el id del Flow en la URL.
+  - **CLI 0.1.2:** 182 comandos, siguiendo el catálogo del MCP (archivar un chat, bloquear un contacto, líneas telefónicas, claves de API del número, endpoint y vista previa de Flow, reenvío de mensajes y más).
+</Update>
+
+<Update label="2026-11-28" tags={["SDK", "MCP"]}>
+  ## Los SDKs y el MCP cubren toda la API pública
+
+  **Los SDKs de Node y Python y el servidor MCP ahora llegan a todos los endpoints públicos de `/v1`** que una integración puede usar. [SDKs](/es/integrations/sdks) · [Herramientas del MCP](/es/integrations/mcp-tools)
+
+  - **`@pilot-status/sdk` 0.27.0 y `pilot-status` 1.25.0 (Python):** claves de número con nombre (`/v1/numbers/{numberId}/api-keys`), `workspace.webhooks.rotateSecret`, `messages.unreadCounts` / `resend`, `apiKeys.regenerate` (revoca la clave que llama), gestión de miembros del workspace, JSON, vista previa, traces y endpoint de Flow, líneas telefónicas y activaciones, bloquear/desbloquear un contacto y archivar/desarchivar un chat, y `knowledge.search`.
+  - **Python igual a Node:** nuevos recursos `branding`, `chatwoot`, `conversations`, `embed`, `flows`, `meta.pricing`, `service_window`, `subscription`, `groups`, `webhooks` y más. `projects.list` / `projects.create` y `numbers.upgrade_to_dual` se eliminaron: sus rutas no existen y siempre devolvían 404.
+  - **MCP:** 182 herramientas, una por cada endpoint público que un agente puede usar.
+</Update>
+
 <Update label="2026-11-27" tags={["Webhooks", "SDK", "n8n"]}>
   ## Chat archivado y contacto bloqueado como eventos de webhook
 
@@ -20,6 +175,32 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
   ## `number.disconnected` ahora se dispara en números de Meta
 
   **Cuando Pilot Status pierde el acceso a un número de Meta Cloud API** (nuestra app eliminada de la WABA o la WABA desvinculada), `number.disconnected` se envía de inmediato, uno por cada número activo de esa WABA, con `errorCode` `meta_partner_removed` o `meta_account_offboarded`. Mismo payload que en los números web; no cambia el estado de salud. Si el health check confirma después la pérdida (`meta_access_revoked`), no se envía un segundo evento; cuando el acceso vuelve, se envía un `number.connected`. Un número ya bloqueado por otro motivo no lo recibe. Los números web nativos no cambian. [Detalles](/es/api/webhooks/events#number-disconnected)
+</Update>
+
+<Update label="2026-11-26" tags={["Webhooks"]}>
+  ## `number.disconnected` en cuanto un número no oficial se cae de verdad
+
+  - **Los números web nativos (no oficiales)** ahora envían `number.disconnected` de inmediato ante un logout, y 60 segundos después de un cierre de conexión que no se recupera. Un microcorte que reconecta en menos de 60 segundos no envía nada. Una caída genera un evento, sea cual sea el camino que la detecte primero. [`number.disconnected`](/es/api/webhooks/events#number-disconnected)
+  - **`data.numberId` ahora es el id del número en todos los casos.** El evento enviado tras un reinicio automático de la instancia llevaba en `numberId` el id interno de la **instancia** (con el id del número en un campo extra `whatsappNumberId`). Ahora lleva el id del **número** de WhatsApp, como todo evento `number.*`, y el campo extra ya no existe. Si emparejabas este caso por el id de la instancia, emparéjalo por el id del número (el `id` de `GET /v1/numbers`).
+</Update>
+
+<Update label="2026-11-26" tags={["API"]}>
+  ## Los mensajes de error ya no nombran proveedores internos
+
+  - **Stories:** en el `400 NOT_SUPPORTED_FOR_PROVIDER` de `/v1/stories`, el campo `provider` ahora devuelve `WEB` en lugar de `EVO_GO` / `EVO_V2`. Los demás valores no cambian. [Stories](/es/api/stories)
+  - **Llamadas:** el mensaje del `400 FEATURE_NOT_SUPPORTED` pasa a ser _"Calling is only supported on Meta Cloud API numbers and unofficial API (QR code connection) numbers \| Chamadas só são suportadas em números da API oficial da Meta e da API não oficial (conexão por QR code)"_. [Llamadas](/es/api/calls/overview)
+  - Los códigos de error no cambian: compara por `code`, no por el texto del mensaje.
+</Update>
+
+<Update label="2026-11-26" tags={["API", "API keys"]}>
+  ## Claves de número con nombre, y regenerar ahora revoca solo la clave predeterminada
+
+  **Nuevos endpoints `/v1/numbers/{numberId}/api-keys`** listan, crean y revocan claves **con nombre** de un número de WhatsApp: hasta 20 claves activas por número, incluida la predeterminada. Usa una clave de workspace o una clave de cuenta (`x-workspace-id`). [Claves de número con nombre](/es/api/number-api-keys)
+
+  - **Cambio de comportamiento:** regenerar la clave de un número (`POST /v1/api-keys/regenerate` y **Regenerar** en el panel) revocaba **todas** las claves de ese número. Ahora revoca **solo la clave predeterminada**; las claves con nombre siguen siendo válidas.
+  - **Números que ya tenían varias claves activas:** ninguna se revocó. Una quedó como predeterminada; las demás aparecen como claves con nombre, con sus nombres actuales.
+  - `GET /v1/api-keys` y `POST /v1/api-keys/regenerate` mantienen el formato de su respuesta y actúan solo sobre la clave predeterminada.
+  - **Rotación sin interrupción:** crea una clave con nombre, cambia tu integración y revoca la antigua. [Cómo](/es/api/number-api-keys#rotar-la-clave-de-un-numero-sin-interrupcion)
 </Update>
 
 <Update label="2026-11-11" tags={["API", "MCP", "SDK"]}>
@@ -46,7 +227,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 
   **Nuevos endpoints `/v1/stories`** publican, leen y eliminan una story (estado) de WhatsApp de texto, imagen o video. Aplican una vez que se despliegue la versión que los incluye. [Stories](/es/api/stories)
 
-  - **Solo números Evolution GO.** Los números de Meta Cloud API responden `400 NOT_SUPPORTED_FOR_META`; otras sesiones no oficiales (por ejemplo, Evolution v2) `400 NOT_SUPPORTED_FOR_PROVIDER`.
+  - **Solo números de la API no oficial en la conexión por código QR actual.** Los números de Meta Cloud API responden `400 NOT_SUPPORTED_FOR_META`; los números en la conexión por código QR anterior, `400 NOT_SUPPORTED_FOR_PROVIDER`.
   - **Quién la ve:** los contactos en `recipients` o, sin ese campo, la privacidad de estados del teléfono. `GET /v1/stories/{id}` devuelve la lista efectiva y `recipientCount`.
   - **Límites:** las stories de texto aceptan **de 1 a 700 caracteres**; `recipients` acepta hasta **5000** números (más → `400`). Medios solo por `mediaUrl` (`https`).
   - **Webhook:** el resultado llega como los eventos habituales `message.sent` / `message.failed` con `type: "story"`. Un rol sin el permiso recibe `403 PERMISSION_DENIED`.
@@ -63,7 +244,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
   - **`avgDeliveryTime`** (`GET /v1/analytics/dashboard`) ahora mide desde la creación hasta **`deliveredAt`**, solo sobre mensajes entregados. Antes se detenía en `sentAt` (el proveedor aceptando el mensaje), es decir, el tiempo de despacho y no de entrega, y promediaba también mensajes nunca entregados. Espera valores más altos. [Analytics](/es/api/analytics)
   - **`GET /v1/messages?status=PLAYED`** ahora se acepta. Las filas ya volvían con `"status": "PLAYED"` (el destinatario escuchó la nota de voz), pero el filtro rechazaba el valor con `400 INVALID_STATUS`. SDKs: `MessageStatus` incorpora `PLAYED` en `@pilot-status/sdk` 0.23.1, `pilot-status` 1.21.1 y `n8n-nodes-pilot-status` 2.15.1. [Listar mensajes](/es/api/messages/list)
   - **`PUT /v1/branding`** rechaza claves desconocidas con **`400 UNKNOWN_FIELDS`** (`unknownFields` las lista) y no guarda nada. `button` es una de ellas: no se almacena para el workspace, solo por enlace de vinculación. Antes respondía `200` y la descartaba. [Branding](/es/api/branding)
-  - **`GET /v1/newsletters`** en un número no oficial cuya sesión no es Evolution GO (por ejemplo, Evolution v2) devuelve **`400 FEATURE_NOT_SUPPORTED`** en lugar del error del proveedor. [Canales](/es/api/newsletters)
+  - **`GET /v1/newsletters`** en un número no oficial que sigue en la conexión por código QR anterior devuelve **`400 FEATURE_NOT_SUPPORTED`** en lugar del error del proveedor. [Canales](/es/api/newsletters)
   - **`GET /v1/webhooks/{id}/logs?event=*`** lista todas las entregas, igual que si omites `event`. Antes devolvía una lista vacía, y el filtro de logs del panel ofrecía solo `*` para un webhook de todos los eventos; ahora lista los eventos reales. [Configurar webhooks](/es/api/webhooks/configure)
 </Update>
 
@@ -213,7 +394,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 
   **`mediaFilename` en `POST /v1/messages/send` ahora también funciona en un envío de plantilla cuya plantilla aprobada tiene un encabezado `DOCUMENT`.** Pásalo con un `media` por envío (el documento que reemplaza el ejemplo de la plantilla) o sin él (renombra el documento almacenado en la plantilla). Antes solo se aceptaba en un envío directo de documento, y un envío de plantilla con él devolvía `400` "mediaFilename is only supported for direct media sends". [Nombrar el documento de una plantilla](/es/guides/media-messages#nombrar-el-documento-de-una-plantilla)
 
-  - **Por qué importa:** sin nombre, el documento de una plantilla llega a los números oficiales (Meta) sin un título adecuado: WhatsApp muestra el genérico "Document". En los números no oficiales el nombre se infería de la URL. Funciona en Meta Cloud API, Evolution v2 y Evolution GO.
+  - **Por qué importa:** sin nombre, el documento de una plantilla llega a los números oficiales (Meta) sin un título adecuado: WhatsApp muestra el genérico "Document". En los números no oficiales el nombre se infería de la URL. Funciona en Meta Cloud API y en la API no oficial (conexión por código QR).
   - **Reglas:** de 1 a 240 caracteres; `/` y `\` se reemplazan por `_`. Si también envías `mediaType`, debe ser `document`.
   - **Una plantilla con encabezado `IMAGE`, `VIDEO` o `TEXT`, o sin encabezado, responde `422` `MEDIA_FILENAME_REQUIRES_DOCUMENT_HEADER`**, con `details.templateName` y `details.headerType`, en lugar de descartar el nombre.
   - **Los envíos de `text` libre siguen rechazándolo** con `400` ("mediaFilename is only supported for direct media sends and templates with a document header").
@@ -399,7 +580,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 
   - **En Meta, "escribiendo" y la confirmación de lectura no se pueden separar.** La Cloud API solo muestra "escribiendo" como parte de una confirmación de lectura, así que desactivar uno desactiva el otro.
   - **Nueva configuración de número [`markReadOnSend`](/es/api/numbers/settings#confirmación-de-lectura-al-enviar)** (`PATCH /v1/numbers/{id}` y `POST /v1/numbers`, dentro de `settings`) define el valor por defecto para cada envío desde ese número. Por defecto es `true`, así que nada cambia hasta que lo desactives; un envío individual todavía lo sobrescribe con `markRead`.
-  - **Sin efecto en números no oficiales (Pilot Status web):** allí enviar nunca marca nada como leído. Lo que marca los mensajes como leídos al llegar es la configuración `readMessages` del número: mantenla desactivada si la conversación debe quedar sin leer.
+  - **Sin efecto en números de la API no oficial (conexión por código QR):** allí enviar nunca marca nada como leído. Lo que marca los mensajes como leídos al llegar es la configuración `readMessages` del número: mantenla desactivada si la conversación debe quedar sin leer.
   - **[`POST /v1/messages/typing`](/es/api/messages/typing) en un número de Meta también marca la conversación como leída.** Un agente que quiera mantenerla sin leer no debe llamarlo.
   - El contador de no leídos del panel no se reinicia con un envío, con o sin `markRead`.
   - Un `markRead` que no sea booleano se rechaza con `400`.
@@ -453,7 +634,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 <Update label="2026-09-29" tags={["Messages", "Media", "Docs"]}>
   ## Corrección de la documentación: `audio` es un archivo de audio en los números oficiales; usa `voice` para una nota de voz
 
-  **La documentación decía que `mediaType: "audio"` siempre se entrega como nota de voz (PTT). Eso solo es cierto en los números no oficiales (Pilot Status web).** En los números oficiales (Meta Cloud API), `audio` llega como archivo de audio: un reproductor, no una nota de voz. Hoy no cambió nada en el producto: es la documentación poniéndose al día.
+  **La documentación decía que `mediaType: "audio"` siempre se entrega como nota de voz (PTT). Eso solo es cierto en los números no oficiales (conexión por código QR).** En los números oficiales (Meta Cloud API), `audio` llega como archivo de audio: un reproductor, no una nota de voz. Hoy no cambió nada en el producto: es la documentación poniéndose al día.
 
   - **Para enviar una nota de voz en cualquier número, usa `mediaType: "voice"`.** Usa `audio` solo cuando quieras un archivo de audio en un número oficial. `PLAYED` se informa solo en números oficiales y solo para notas de voz: un envío de `audio` allí no lo alcanza, y en números no oficiales una nota de voz escuchada aparece como `READ`.
   - **El audio no siempre se convierte a Ogg/Opus.** La entrada del 2026-07-29 más abajo decía que ambos tipos se normalizan a OGG/Opus mono. En los números oficiales el audio se convierte a AAC en MP4 (`audio/mp4`) antes de ir a Meta; en los no oficiales se convierte a Ogg/Opus.
@@ -516,7 +697,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 <Update label="2026-09-24" tags={["Messages", "Media", "Docs"]}>
   ## Corrección de la documentación: los medios en base64 funcionan en números no oficiales
 
-  **La documentación decía que los números no oficiales (Pilot Status web) no aceptan `media` en base64 en `POST /v1/messages/send`. Sí lo aceptan, desde el 2026-08-24.** Hoy no cambió nada en el producto: es la documentación poniéndose al día. En los números no oficiales, Pilot Status sube el archivo decodificado a su propio almacenamiento y le envía una URL al proveedor; si esa subida falla, el mensaje falla con [`MEDIA_REHOST_FAILED`](/es/api/messages/log-error-codes). Los límites de base64 no cambian (50 MiB para `document`, 16 MiB para todos los demás tipos). Para stickers en números no oficiales, usa una URL http(s) pública. [Mensajes con medios](/es/guides/media-messages#base64-vs-url-según-el-proveedor)
+  **La documentación decía que los números no oficiales (conexión por código QR) no aceptan `media` en base64 en `POST /v1/messages/send`. Sí lo aceptan, desde el 2026-08-24.** Hoy no cambió nada en el producto: es la documentación poniéndose al día. En los números no oficiales, Pilot Status sube el archivo decodificado a su propio almacenamiento y le envía una URL al proveedor; si esa subida falla, el mensaje falla con [`MEDIA_REHOST_FAILED`](/es/api/messages/log-error-codes). Los límites de base64 no cambian (50 MiB para `document`, 16 MiB para todos los demás tipos). Para stickers en números no oficiales, usa una URL http(s) pública. [Mensajes con medios](/es/guides/media-messages#base64-vs-url-según-el-proveedor)
 </Update>
 
 <Update label="2026-09-24" tags={["Messages", "Media", "API", "Shipped"]}>
@@ -1191,7 +1372,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
   }
   ```
 
-  `422`, antes de encolar el mensaje, en lugar de un `202` seguido de una falla opaca. **Los números no oficiales (Pilot Status web) no se ven afectados**: entregan bien un video como documento, y la restricción es solo de Meta.
+  `422`, antes de encolar el mensaje, en lugar de un `202` seguido de una falla opaca. **Los números no oficiales (conexión por código QR) no se ven afectados**: entregan bien un video como documento, y la restricción es solo de Meta.
 
   **La conversión la decide el archivo, no la URL.** El contenedor se identifica a partir de los propios bytes del archivo, así que un `.mov` se convierte incluso cuando la URL no tiene extensión (una clave de objeto `.bin`, una URL firmada) o tiene una engañosa. Esto importa porque un video mal etiquetado es el peor caso que existe: Meta acepta la subida, devuelve un id de mensaje y luego nunca entrega, sin que aparezca ninguna falla. Consulta la [guía de medios](/es/guides/media-messages).
 
@@ -1200,7 +1381,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 <Update label="2026-08-18" tags={["API", "Messages"]}>
   ## Envía stickers: `mediaType: "sticker"`
 
-  **Nuevo.** El modo de medio directo de [`POST /v1/messages/send`](/es/api/messages/send-media) acepta `mediaType: "sticker"`. Funciona tanto en números de **Meta Cloud API** como en números **no oficiales (Pilot Status web)**: cada uno tiene su propia ruta de stickers por debajo, y la API la elige por ti.
+  **Nuevo.** El modo de medio directo de [`POST /v1/messages/send`](/es/api/messages/send-media) acepta `mediaType: "sticker"`. Funciona tanto en números de **Meta Cloud API** como en números **no oficiales (conexión por código QR)**: cada uno tiene su propia ruta de stickers por debajo, y la API la elige por ti.
 
   ```json
   {
@@ -1327,7 +1508,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 
   Construir un carrusel en el editor de plantillas ahora es fiel de punta a punta. La **vista previa en vivo** vuelve a mostrar la tira de tarjetas (antes no mostraba nada), el editor aplica la **exclusividad** del carrusel (un carrusel no puede llevar encabezado, botones de plantilla, botón de lista ni tarjeta de pedido, así que esos controles se ocultan o desactivan mientras haya un carrusel) y las **`{{variables}}` dentro de una tarjeta** (su cuerpo o un botón) ahora se reconocen y se sustituyen en la vista previa en lugar de quedar como tokens crudos.
 
-  Del lado de la API, el **campo `carousel` ahora está en la especificación OpenAPI** de [`POST /v1/messages/send`](/es/api/messages/send-interactive), así que aparece en el playground interactivo y en los clientes generados. También corregimos la documentación: un **botón de URL** en un carrusel de sesión es imposible solo en números de **Meta**; en los números no oficiales (Pilot Status web) un botón de URL se envía ad hoc.
+  Del lado de la API, el **campo `carousel` ahora está en la especificación OpenAPI** de [`POST /v1/messages/send`](/es/api/messages/send-interactive), así que aparece en el playground interactivo y en los clientes generados. También corregimos la documentación: un **botón de URL** en un carrusel de sesión es imposible solo en números de **Meta**; en los números no oficiales (conexión por código QR) un botón de URL se envía ad hoc.
 </Update>
 
 <Update label="2026-07-20" tags={["API", "Dashboard"]}>
@@ -1431,7 +1612,7 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 
   **El botón de pago PIX** (`PAYMENT_REQUEST`) ahora funciona en **todos los tipos de número**: los números oficiales con WhatsApp Pay muestran la tarjeta de pago nativa, y los no oficiales entregan un **botón de copiar "Copiar código Pix"** con el BR Code completo (sin límite de longitud).
 
-  **Tarjeta de pedido detallada**: las plantillas pueden llevar un bloque de pedido (ítems, cantidades, total y método de pago). Los números no oficiales EVO_V2 lo entregan como una tarjeta de pedido real, acompañada del texto y los botones de la plantilla en un primer mensaje cuando existen. Los campos numéricos (precio, cantidad, totales) aceptan una `{{variable}}` resuelta al momento del envío.
+  **Tarjeta de pedido detallada**: las plantillas pueden llevar un bloque de pedido (ítems, cantidades, total y método de pago). Los números no oficiales en la conexión por código QR anterior lo entregan como una tarjeta de pedido real, acompañada del texto y los botones de la plantilla en un primer mensaje cuando existen. Los campos numéricos (precio, cantidad, totales) aceptan una `{{variable}}` resuelta al momento del envío.
 
   Además: el modal "send via API" ahora muestra el **nombre** de la plantilla como `templateId`, y el envío a Meta de plantillas `ORDER_DETAILS` se intenta para cuentas con pagos habilitados en lugar de rechazarse localmente.
 </Update>

@@ -37,12 +37,9 @@ To be told about a new lead as it arrives instead of polling, subscribe a webhoo
 [`lead.received`](/api/webhooks/events#lead-payload) event. It is **opt-in**: a webhook subscribed
 to `"*"` does not receive it, so list `"lead.received"` by name.
 
-## Two ids: `id` and `leadgenId`
+## The lead id
 
-| Field | What it is |
-| --- | --- |
-| `id` | The **Pilot Status** lead id. This is the one `GET /v1/leads/{id}` takes. |
-| `leadgenId` | **Meta's** lead id (globally unique). Use it to match the lead with Meta's own tools or exports. `GET /v1/leads/{id}` does **not** accept it. |
+`id` is the **Pilot Status** lead id — the one `GET /v1/leads/{id}` takes. Meta's own lead id (`leadgenId`) is not part of the `/v1` response; it still travels in the [`lead.received`](/api/webhooks/events#lead-payload) event.
 
 ## `consentGiven` has three states
 
@@ -95,13 +92,13 @@ never counted.
 </ParamField>
 
 The date filters apply to `createdAt` — when the person submitted the form on Meta — and not to
-when Pilot Status stored the lead. A lead imported afterwards (`source: "backfill"`) keeps the
+when Pilot Status stored the lead. A lead imported afterwards keeps the
 date the person submitted it.
 
 ### Pagination
 
-The response carries `total` (every lead that matches the filter), `page`, `pageSize` and
-`totalPages`. Report counts from `total`, not from the length of `leads`.
+The response carries `total` (every lead that matches the filter), `page` and `pageSize`;
+compute the page count as `ceil(total / pageSize)`. Report counts from `total`, not from the length of `leads`.
 
 Paging stops at **10,000 rows**: when `page × pageSize` passes it, the request fails with
 `400 INVALID_PAGINATION`. Narrow the window with `startDate`/`endDate` instead of paging further.
@@ -120,9 +117,7 @@ curl "https://pilotstatus.com.br/v1/leads?formId=987654321098765&startDate=2026-
   "leads": [
     {
       "id": "cmg4x2k9a0001ab12cd34ef56",
-      "leadgenId": "1234567890123456",
       "whatsappNumberId": "num_01HZX...",
-      "pageId": "102345678901234",
       "pageName": "MM Design",
       "formId": "987654321098765",
       "formName": "Orçamento — Outubro",
@@ -144,14 +139,12 @@ curl "https://pilotstatus.com.br/v1/leads?formId=987654321098765&startDate=2026-
       "conversationId": null,
       "autoSendStatus": "none",
       "autoSendReason": null,
-      "source": "webhook",
       "redacted": false
     }
   ],
   "total": 1,
   "page": 1,
-  "pageSize": 30,
-  "totalPages": 1
+  "pageSize": 30
 }
 ```
 
@@ -180,9 +173,7 @@ curl "https://pilotstatus.com.br/v1/leads/cmg4x2k9a0001ab12cd34ef56" \
 {
   "lead": {
     "id": "cmg4x2k9a0001ab12cd34ef56",
-    "leadgenId": "1234567890123456",
     "whatsappNumberId": "num_01HZX...",
-    "pageId": "102345678901234",
     "pageName": "MM Design",
     "formId": "987654321098765",
     "formName": "Orçamento — Outubro",
@@ -204,7 +195,6 @@ curl "https://pilotstatus.com.br/v1/leads/cmg4x2k9a0001ab12cd34ef56" \
     "conversationId": "conv_01HZX...",
     "autoSendStatus": "sent",
     "autoSendReason": null,
-    "source": "webhook",
     "redacted": false
   }
 }
@@ -217,9 +207,8 @@ curl "https://pilotstatus.com.br/v1/leads/cmg4x2k9a0001ab12cd34ef56" \
 | Field | Meaning |
 | --- | --- |
 | `id` | Pilot Status lead id. |
-| `leadgenId` | Meta's lead id. |
 | `whatsappNumberId` | The number the lead belongs to (the one its Page is linked to). |
-| `pageId` · `pageName` | The Facebook Page the form belongs to. `pageName` can be `null`. |
+| `pageName` | The Facebook Page the form belongs to. `pageName` can be `null`. |
 | `formId` · `formName` | The Instant Form. `formName` is `null` when the form's name is not known. |
 | `adId` | The ad that brought the lead, or `null` (organic lead). |
 | `adName` · `adsetName` · `campaignName` | The ad's names in Ads Manager, resolved from Meta. Can be `null` (organic lead, ad account not shared with Pilot Status, or not resolved yet) — when they are, refer to the ad by `adId`; never guess a campaign name. |
@@ -233,7 +222,6 @@ curl "https://pilotstatus.com.br/v1/leads/cmg4x2k9a0001ab12cd34ef56" \
 | `conversationId` | The WhatsApp conversation with this person, when one exists. |
 | `autoSendStatus` | The automatic WhatsApp message configured for the form: `none`, `pending`, `sent`, `skipped` or `failed`. |
 | `autoSendReason` | Why it was `skipped` or `failed` (for example `no_consent`, `invalid_phone`, `recent_conversation`), or `null`. |
-| `source` | `webhook` (received live) or `backfill` (imported from the form afterwards). |
 | `redacted` | `true` when the personal data was withheld — see below. |
 
 ## Privacy (PII) mode effect

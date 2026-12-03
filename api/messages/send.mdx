@@ -28,7 +28,7 @@ This is the **only** send endpoint. It supports three **mutually exclusive** top
 ## Headers
 
 - `Content-Type: application/json`
-- `x-api-key: ps_...` (or `x-api-key-id: <api_key_id>`) — a **number-scoped** key, or an account-wide key that names the sending number in the [`x-whatsapp-number-id`](/api/authentication) header (without it: `403 TENANT_SCOPE_NOT_ALLOWED`)
+- `x-api-key: ps_...` — a **number-scoped** key, or an account-wide key that names the sending number in the [`x-whatsapp-number-id`](/api/authentication) header (without it: `403 TENANT_SCOPE_NOT_ALLOWED`)
 
 **OAuth / MCP tokens and account keys** (`ps_account_`) also need the `messages:send` permission (roles `AGENT`, `ADMIN`, `OWNER`); the `ANALYST` role gets `403 PERMISSION_DENIED`. A classic `ps_` key is not affected by roles.
 
@@ -69,11 +69,11 @@ This is the **only** send endpoint. It supports three **mutually exclusive** top
 </ParamField>
 
 <ParamField body="media" type="string">
-  A public http(s) URL **or** a base64 data URI (e.g. `data:audio/ogg;base64,AAAA...`) to an image, video, document, or audio file. Base64 data URIs are accepted on Meta Cloud API and on **unofficial (Pilot Status web)** numbers. On unofficial numbers, Pilot Status uploads the decoded file to its own storage and sends the provider a URL; if that upload fails, the message fails with `MEDIA_REHOST_FAILED`. For stickers on unofficial numbers, use a public http(s) URL. Overrides any embedded `mediaUrl` in the template. Base64 is capped by decoded size: **50 MiB** (52,428,800 bytes) when `mediaType` is `document`, **16 MiB** (16,777,216 bytes) for every other type and when `mediaType` is omitted. Above the cap the request is refused with `400 Validation error`, and `details.fieldErrors.media` names the limit. Send a larger file as a public http(s) URL — on Meta Cloud API numbers it is then held to Meta's own ceilings (document 100 MB, video and audio 16 MB, image 5 MB), and a file above them fails after the `202` with `META_MEDIA_TOO_LARGE`. A URL — or a redirect it answers with — that points to an internal or private network address is never downloaded: the message fails after the `202` with `MEDIA_DOWNLOAD_FAILED`, on every number type.
+  A public http(s) URL **or** a base64 data URI (e.g. `data:audio/ogg;base64,AAAA...`) to an image, video, document, or audio file. Base64 data URIs are accepted on Meta Cloud API and on **unofficial (QR code connection)** numbers. On unofficial numbers, Pilot Status uploads the decoded file to its own storage and sends the provider a URL; if that upload fails, the message fails with `MEDIA_REHOST_FAILED`. For stickers on unofficial numbers, use a public http(s) URL. Overrides any embedded `mediaUrl` in the template. Base64 is capped by decoded size: **50 MiB** (52,428,800 bytes) when `mediaType` is `document`, **16 MiB** (16,777,216 bytes) for every other type and when `mediaType` is omitted. Above the cap the request is refused with `400 Validation error`, and `details.fieldErrors.media` names the limit. Send a larger file as a public http(s) URL — on Meta Cloud API numbers it is then held to Meta's own ceilings (document 100 MB, video and audio 16 MB, image 5 MB), and a file above them fails after the `202` with `META_MEDIA_TOO_LARGE`. A URL — or a redirect it answers with — that points to an internal or private network address is never downloaded: the message fails after the `202` with `MEDIA_DOWNLOAD_FAILED`, on every number type.
 </ParamField>
 
 <ParamField body="mediaType" type="string">
-  `image`, `video`, `document`, `audio`, `voice`, or `sticker`. Set it explicitly when the URL extension is not obvious (e.g. PDFs whose URL does not end in `.pdf`). `voice` is delivered as a WhatsApp **voice note (PTT)** on every number; `audio` is delivered as an **audio file** on official (Meta Cloud API) numbers and as a voice note on unofficial (Pilot Status web) numbers — to send a voice note, use `voice` (see [Audio and voice notes](/guides/media-messages#audio-and-voice-notes)). Before sending, audio is converted to AAC in MP4 (`audio/mp4`) on official numbers and to Ogg/Opus on unofficial numbers. For `audio` and `voice`, a presence indicator is shown to the contact just before delivery: unofficial (Pilot Status web) numbers show "recording audio" (gravando); Meta Cloud API numbers show "typing" (digitando) — the Cloud API has no recording variant, and it only appears when the conversation has a recent inbound message to attach to. Typing is shown before every conversational send on Meta and Evolution numbers — on Meta numbers unless `markRead` is `false` (see [Read receipt and typing](#read-receipt-and-typing)); you can also trigger it independently via [Typing Indicator](/api/messages/typing). `sticker` sends a WhatsApp **sticker** — direct media send only, never with `templateId`, never with a `caption`, and the file must be **`image/webp`** at **exactly 512×512 pixels** (static up to **100 KB**, animated up to **500 KB**).
+  `image`, `video`, `document`, `audio`, `voice`, or `sticker`. Set it explicitly when the URL extension is not obvious (e.g. PDFs whose URL does not end in `.pdf`). `voice` is delivered as a WhatsApp **voice note (PTT)** on every number; `audio` is delivered as an **audio file** on official (Meta Cloud API) numbers and as a voice note on unofficial API (QR code connection) numbers — to send a voice note, use `voice` (see [Audio and voice notes](/guides/media-messages#audio-and-voice-notes)). Before sending, audio is converted to AAC in MP4 (`audio/mp4`) on official numbers and to Ogg/Opus on unofficial numbers. For `audio` and `voice`, a presence indicator is shown to the contact just before delivery: unofficial (QR code connection) numbers show "recording audio" (gravando); Meta Cloud API numbers show "typing" (digitando) — the Cloud API has no recording variant, and it only appears when the conversation has a recent inbound message to attach to. Typing is shown before every conversational send on Meta and Evolution numbers — on Meta numbers unless `markRead` is `false` (see [Read receipt and typing](#read-receipt-and-typing)); you can also trigger it independently via [Typing Indicator](/api/messages/typing). `sticker` sends a WhatsApp **sticker** — direct media send only, never with `templateId`, never with a `caption`, and the file must be **`image/webp`** at **exactly 512×512 pixels** (static up to **100 KB**, animated up to **500 KB**).
 </ParamField>
 
 <ParamField body="mediaFilename" type="string">
@@ -82,7 +82,7 @@ This is the **only** send endpoint. It supports three **mutually exclusive** top
   - a **direct document send** (`media` \+ `mediaType: "document"`, no `templateId`, no `text`). When omitted, the name falls back to the last segment of the URL.
   - a **template send whose approved template has a `DOCUMENT` header** — with `media` (the document that replaces the template's example) or without it (it renames the document stored on the template). If you also send `mediaType`, it must be `document`.
 
-  Without `mediaFilename`, a template's document arrives with no proper title on official (Meta Cloud API) numbers — WhatsApp shows the generic "Document" — and with a name inferred from the URL on unofficial numbers. Works on Meta Cloud API, Evolution v2 and Evolution GO.
+  Without `mediaFilename`, a template's document arrives with no proper title on official (Meta Cloud API) numbers — WhatsApp shows the generic "Document" — and with a name inferred from the URL on unofficial numbers. Works on Meta Cloud API and on the unofficial API (QR code connection).
 
   A free-form `text` send with it returns `400` ("mediaFilename is only supported for direct media sends and templates with a document header"), as does any `mediaType` other than `document`. On a template whose header is `IMAGE`, `VIDEO`, `TEXT` or absent it returns `422` `MEDIA_FILENAME_REQUIRES_DOCUMENT_HEADER`, with `details.templateName` and `details.headerType` — the name would have nowhere to go, so it is refused rather than dropped.
 </ParamField>
@@ -128,7 +128,7 @@ Use it when an automated agent answers and a person should still find the conver
 ```
 
 <Note>
-  - On **unofficial (Pilot Status web)** numbers `markRead` has no effect: sending never marks anything read there. What marks messages read on arrival is the number's [`readMessages`](/api/numbers/settings) setting — keep it off if the conversation must stay unread.
+  - On **unofficial (QR code connection)** numbers `markRead` has no effect: sending never marks anything read there. What marks messages read on arrival is the number's [`readMessages`](/api/numbers/settings) setting — keep it off if the conversation must stay unread.
   - The dashboard's unread counter is **not** reset by a send, whatever `markRead` says.
   - [`POST /v1/messages/typing`](/api/messages/typing) on a Meta number **also** marks the last inbound message read. An agent that wants to keep the conversation unread must not call it.
 </Note>
@@ -237,7 +237,7 @@ To react to a message, see [Reactions](/api/messages/reaction).
 | `reply` | `id` (string) | Quick-reply. The tap arrives as a normal inbound webhook whose `content` is the button label. The `id` comes back as `buttonId` on unofficial numbers when WhatsApp reports it, and as `interactive.button_reply.id` on official numbers. |
 | `url` | `url` (https) | Opens a link. **At most one** per free-form send (`400 BUTTONS_MULTIPLE_URL`). |
 | `call` | `phoneNumber` (E.164) | Dials the number. **Template sends only** — on a free-form send it is refused with `400 BUTTON_PHONE_NUMBER_TEMPLATE_ONLY`. |
-| `copy` | `copyCode` (string) | Copies a code to the clipboard. **Template sends only** — on a free-form send it is refused with `400 BUTTON_COPY_CODE_TEMPLATE_ONLY`. |
+| `copy` | `copyCode` (string) | Copies a code to the clipboard. **Template sends only** — on a free-form send it is refused with `400 BUTTON_COPY_CODE_TEMPLATE_ONLY`. On the current QR code connection it shows on the phone as WhatsApp's **Copiar código Pix** button and on WhatsApp Web and Desktop as a regular copy button; a message carries one copy button (Pix wins) — see [Send interactive buttons](/api/messages/send-interactive#where-buttons-are-allowed). |
 
 The template vocabulary is accepted as an alias of each `type` — `QUICK_REPLY`, `URL`, `PHONE_NUMBER`, `COPY_CODE` — and `text` as an alias of `displayText`.
 
@@ -284,7 +284,7 @@ The template vocabulary is accepted as an alias of each `type` — `QUICK_REPLY`
 ```
 
 - Caps (Meta's, enforced uniformly on **every** number type): `buttonText` 1–20 chars, **1–10 sections**, max **10 rows total** across all sections, row `title` 1–24 chars, row `description` up to 72 chars, row `id` up to 200 chars (generated when absent). Section `title` is optional.
-- Works on **both** number types with the same request: **Meta Cloud API** numbers send the official interactive list; **unofficial (Pilot Status web)** numbers send the native list.
+- Works on **both** number types with the same request: **Meta Cloud API** numbers send the official interactive list; **unofficial (QR code connection)** numbers send the native list.
 - The recipient's selection arrives as a **normal inbound message/webhook**.
 
 ## Examples

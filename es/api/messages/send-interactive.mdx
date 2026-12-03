@@ -24,6 +24,8 @@ POST https://pilotstatus.com.br/v1/messages/send
 
 Hasta **3** botones por mensaje. Tipos: `reply`, `url`, `call`, `copy`. En un envío de **texto libre**, `call` y `copy` se rechazan (`400 BUTTON_PHONE_NUMBER_TEMPLATE_ONLY` / `400 BUTTON_COPY_CODE_TEMPLATE_ONLY`: solo existen en plantillas) y solo se permite un `url` (`400 BUTTONS_MULTIPLE_URL`).
 
+En la conexión por código QR actual, un botón de copiar (`copy`, o el botón de Pix o de cupón de una plantilla) se muestra en el teléfono (Android y iPhone, WhatsApp y WhatsApp Business) como el botón nativo de WhatsApp **Copiar código Pix**, sea cual sea su texto: ese texto lo define WhatsApp, también para un cupón, y tras el toque muestra **Código Pix copiado**. En WhatsApp Web y Desktop es un botón de copiar normal con tu texto. Por qué: WhatsApp normal en Android ya no muestra los botones de copiar enviados desde conexiones por código QR, mientras que el botón nativo de Pix se muestra en todos los dispositivos. El mensaje lleva **un** botón de copiar: si tiene más, se mantiene el de Pix y los demás quedan fuera. Los números oficiales (Meta) y la conexión por código QR antigua no cambian.
+
 <Warning>
   **En números de Meta Cloud API, no mezcles `url` con `reply` en un envío de TEXTO LIBRE.**
   WhatsApp no tiene una forma admitida de combinar un botón de enlace con botones de respuesta fuera de una
@@ -42,7 +44,7 @@ Hasta **3** botones por mensaje. Tipos: `reply`, `url`, `call`, `copy`. En un en
 
   **Qué hacer en cambio:** envía dos mensajes (uno con el botón de enlace y otro con los
   botones de respuesta), o usa una **plantilla** aprobada, donde el conjunto de botones se valida
-  al momento de la aprobación. Esta restricción no se aplica a los números no oficiales (Pilot Status web).
+  al momento de la aprobación. Esta restricción no se aplica a los números no oficiales (conexión por código QR).
 </Warning>
 
 ## Ejemplo: plantilla \+ botones
@@ -87,7 +89,7 @@ Límites: `buttonText` de 1 a 20 caracteres, de 1 a 10 secciones, **10 filas en 
 
 ## Carrusel
 
-Un **carrusel de sesión** agrega una fila horizontal deslizable de **2 a 10 tarjetas** a un envío de **texto libre**, sin plantilla y sin aprobación. Es un objeto `carousel` más un `text` a nivel de mensaje que se convierte en el **cuerpo del carrusel**. Cada tarjeta lleva su propia **imagen**, un **cuerpo** opcional y sus propios **botones de respuesta rápida**. Los carruseles de sesión funcionan en **ambos** tipos de número, Meta Cloud API y no oficial (Pilot Status web); sin embargo, en números de **Meta** solo se envían dentro de la **ventana de servicio de 24 horas**. Fuera de ella, Meta rechaza el texto libre, así que usa en su lugar un **carrusel de plantilla** aprobado ([Plantillas](/es/api/templates)):
+Un **carrusel de sesión** agrega una fila horizontal deslizable de **2 a 10 tarjetas** a un envío de **texto libre**, sin plantilla y sin aprobación. Es un objeto `carousel` más un `text` a nivel de mensaje que se convierte en el **cuerpo del carrusel**. Cada tarjeta lleva su propia **imagen**, un **cuerpo** opcional y sus propios **botones de respuesta rápida**. Los carruseles de sesión funcionan en **ambos** tipos de número, Meta Cloud API y no oficial (conexión por código QR); sin embargo, en números de **Meta** solo se envían dentro de la **ventana de servicio de 24 horas**. Fuera de ella, Meta rechaza el texto libre, así que usa en su lugar un **carrusel de plantilla** aprobado ([Plantillas](/es/api/templates)):
 
 ```json
 {
@@ -108,13 +110,14 @@ Un **carrusel de sesión** agrega una fila horizontal deslizable de **2 a 10 tar
 ```
 
 <Warning>
-  En números de **Meta**, un **botón URL en un carrusel de sesión es imposible**: Meta devuelve `400`. Los botones de carrusel de sesión de Meta son **solo `QUICK_REPLY`**, y una mezcla de `QUICK_REPLY` \+ `URL` en una tarjeta se permite **solo** en un carrusel de *plantilla* ([Plantillas](/es/api/templates)). En números **no oficiales (Pilot Status web)**, un botón **`URL`** funciona de forma ad hoc: se convierte en un botón de enlace nativo.
+  En números de **Meta**, un **botón URL en un carrusel de sesión es imposible**: Meta devuelve `400`. Los botones de carrusel de sesión de Meta son **solo `QUICK_REPLY`**, y una mezcla de `QUICK_REPLY` \+ `URL` en una tarjeta se permite **solo** en un carrusel de *plantilla* ([Plantillas](/es/api/templates)). En números **no oficiales (conexión por código QR)**, un botón **`URL`** funciona de forma ad hoc: se convierte en un botón de enlace nativo.
 </Warning>
 
 - `cardTemplate` es el **esqueleto compartido** con el que debe coincidir cada tarjeta: una decisión de `hasBody` y una lista de botones (**tipos y orden**). Cada tarjeta solo completa su propio `media`, `body` y los **valores** de los botones (`text`, `payload`).
 - **`hasBody` es todo o nada**: si `cardTemplate.hasBody` es `true`, cada tarjeta necesita un `body`; si es `false`, ninguna puede tenerlo. Los `buttons` de cada tarjeta deben coincidir con `cardTemplate.buttons` en **cantidad, tipo y orden** (los tipos del esqueleto: `QUICK_REPLY` en Meta, o `URL` en números no oficiales).
 - Límites (se aplican: `422`/`400` si se incumplen): **de 2 a 10 tarjetas**; `body` de tarjeta hasta **160** caracteres (todas las tarjetas o ninguna); hasta **2 botones por tarjeta**; `text` del botón (etiqueta) hasta **20** caracteres; `payload` del botón (id) hasta **256** caracteres; **`text` a nivel de mensaje obligatorio**, hasta **1024** caracteres (el cuerpo del carrusel).
 - **Regla de medios**: `media.format` es `IMAGE`; `media.url` debe ser una **URL absoluta que empiece con `https://`, en un host público, que termine en `.png`, `.jpg`, `.jpeg` o `.webp`, sin query string**. Una ruta relativa (`06-photo.png`), una URL `http://` o un host privado se rechazan **antes** del despacho con `400 TEMPLATE_CAROUSEL_MEDIA_NOT_DISPATCHABLE` y el índice de la tarjeta (`cardIndex`, desde 0); de lo contrario, Meta haría fallar todo el carrusel con un error de descarga que no dice qué tarjeta.
+- **WebP en números no oficiales**: en números **no oficiales (conexión por código QR)**, la imagen `.webp` de la tarjeta se **convierte a JPEG automáticamente** antes del envío: WhatsApp en Android no mostraba las tarjetas de carrusel con imágenes WebP (iPhone y Web sí). Tu URL no cambia. Los WebP muy grandes (más de 10 MB o de 4096 px por lado) y los WebP animados se envían tal cual, así que **prefiere `.png` o `.jpg`** para las imágenes de las tarjetas.
 - **Nombres de archivo con acentos**: un archivo subido desde una Mac puede guardarse con el acento como un carácter separado (`ta%CC%81bua.png`) mientras que el enlace que escribes usa el combinado (`t%C3%A1bua.png`). Se ven idénticos pero son direcciones distintas, así que el enlace responde `404` y el envío falla. Renombra las imágenes sin acentos ni espacios, o abre cada URL en el navegador antes de enviar.
 - **Exclusión mutua**: `carousel` requiere `text` y **no** se puede combinar con `templateId`, `list`, `buttons` ni con un envío de medios directos (`media` \+ `mediaType`); **no** se permite un `header` (los medios van en cada tarjeta).
 - El toque en la respuesta rápida de una tarjeta llega como un **webhook entrante normal**, exactamente igual que un botón de respuesta; consulta [Cómo llegan las respuestas de los botones](#cómo-llegan-las-respuestas-de-los-botones) más abajo.
@@ -154,7 +157,7 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
 
 Un toque en un botón de **respuesta** o en una fila de lista llega como un webhook entrante normal. Su forma depende de cómo esté conectado el número ([Qué eventos envía tu número](/es/api/webhooks/events#qué-eventos-envía-tu-número)):
 
-- **No oficial (Pilot Status web)**: un evento canónico `message.reply` (o `message.received`) cuyo `content` es la **etiqueta del botón** o el **título de la fila** (por ejemplo `"Confirm"`), con `quotedMessageId` apuntando a tu mensaje original. No existe un evento `button_reply`. El `id` de una fila de lista vuelve en `buttonId` (el de un botón también, cuando WhatsApp lo informa); como alternativa, usa la etiqueta en `content` más `quotedMessageId` (y `correlationId` cuando esté presente).
+- **No oficial (conexión por código QR)**: un evento canónico `message.reply` (o `message.received`) cuyo `content` es la **etiqueta del botón** o el **título de la fila** (por ejemplo `"Confirm"`), con `quotedMessageId` apuntando a tu mensaje original. No existe un evento `button_reply`. El `id` de una fila de lista vuelve en `buttonId` (el de un botón también, cuando WhatsApp lo informa); como alternativa, usa la etiqueta en `content` más `quotedMessageId` (y `correlationId` cuando esté presente).
 - **Meta Cloud API (oficial)**: el **sobre nativo** de Meta (campo `messages`) con `type: "interactive"`. El `id` que definiste **sí** se devuelve: `interactive.button_reply.id` para un botón, `interactive.list_reply.id` para una fila de lista, más `context.id` (el `wamid` de tu mensaje).
 
 Ejemplos de payload para ambos en [Chatbots con botones y listas](/es/guides/interactive-messages#recibir-la-elección-del-cliente).

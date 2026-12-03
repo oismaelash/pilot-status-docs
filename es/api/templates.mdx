@@ -19,7 +19,7 @@ Las plantillas definen contenido de mensajes reutilizable. Créalas y adminístr
 
 Todos los endpoints `/v1/templates*` actúan sobre un solo número de WhatsApp, y ese número siempre proviene de la credencial, nunca del body de la solicitud:
 
-- **Clave de número** (`ps_number_`, en `x-api-key`, o `x-api-key-id`): su propio número.
+- **Clave de número** (`ps_number_`, en `x-api-key`): su propio número.
 - **Clave de workspace** (`ps_workspace_`), **clave de cuenta** (`ps_account_` con `x-workspace-id`) o **token OAuth/MCP**: indica el número en el encabezado `x-whatsapp-number-id` (su id o el id de instancia de `GET /v1/numbers`). Sin el encabezado, la llamada recibe `403 TENANT_SCOPE_NOT_ALLOWED`.
 
 Las claves de número y de workspace no llevan usuario, así que no se les aplica ninguna verificación de rol. Las claves de cuenta y los tokens OAuth actúan con el **rol actual** del usuario en el workspace:
@@ -89,17 +89,20 @@ Hasta **10** botones en total; se pueden combinar botones de respuesta rápida y
 | `QUICK_REPLY` | `text` | hasta 10 |
 | `URL` | `text`, `url` (estática o dinámica) | hasta 2 |
 | `PHONE_NUMBER` | `text`, `phone_number` (E.164) | hasta 1 |
-| `COPY_CODE` | `example` (código para copiar; solo una muestra en números oficiales) | hasta 1 |
-| `PAYMENT_REQUEST` | `text`, `paymentType`, `example` (código PIX) | hasta 1 |
+| `COPY_CODE` | `example` (código para copiar; solo una muestra en números oficiales) | hasta 1 (números por código QR: un botón de copiar en total, este o `PAYMENT_REQUEST`) |
+| `PAYMENT_REQUEST` | `text`, `paymentType`, `example` (código PIX) | hasta 1 (números por código QR: un botón de copiar en total, este o `COPY_CODE`) |
 
 - **Botón de URL dinámica**: la URL **termina con una variable** (por ejemplo, `https://loja.com/promo/{{link}}`), una variable como máximo, nunca en el dominio. El valor de muestra va en `examples`. Al enviar, se completa por su nombre (`variables.link`). Una plantilla creada en la consola de Meta con un marcador numerado (`https://ctlnk.io/{{1}}`) se completa en cambio con `button_<N>`; consulta [Marcadores de botón en plantillas creadas en Meta](#marcadores-de-botón-en-plantillas-creadas-en-meta).
 - **Copiar código**: el valor va en el botón como `example` (array, por ejemplo `["PROMO10"]`), solo alfanumérico, hasta **15** caracteres. No sirve para claves PIX ni correos; para PIX, usa el botón `PAYMENT_REQUEST` de abajo. En un **número oficial**, este `example` es solo una muestra: el código que copia el cliente va en `variables` como `button_<N>` en cada envío; consulta [Botones de copiar código en números oficiales](#botones-de-copiar-código-en-números-oficiales).
+- **Números por código QR**: un botón de copiar por plantilla, Pix o cupón, no ambos. Consulta [Botones de copiar en números por código QR](#botones-de-copiar-en-números-por-código-qr).
 
 ### Botón de pago PIX (`PAYMENT_REQUEST`)
 
 Botón de pago de WhatsApp Pay Brasil: el cliente lo toca y copia el código PIX. Esta es la forma correcta de enviar el PIX copia y pega: `COPY_CODE` tiene un tope de 15 caracteres alfanuméricos, mientras que un BR Code real tiene entre 100 y 400 caracteres con puntuación.
 
 El código es un valor **por envío**: pon una variable en el `example` del botón y pasa el código real en `variables` al enviar, como cualquier otra variable.
+
+En un número por código QR (conexión actual), el cliente recibe el botón nativo de WhatsApp **Copiar código Pix** en Android y iPhone, y un botón de copiar normal en WhatsApp Web y Desktop; consulta [Botón de pago PIX](/es/concepts/templates#botón-de-pago-pix-payment_request).
 
 ```json
 { "type": "PAYMENT_REQUEST", "text": "Copy Pix code",
@@ -113,6 +116,22 @@ El código es un valor **por envío**: pon una variable en el `example` del bot�
 <Warning>
   La variable del código PIX es **obligatoria** al enviar. Si falta, el envío se rechaza en lugar de entregarse: sin el parámetro, Meta usaría el código de **muestra** guardado en la plantilla, y el cliente pagaría a la cuenta equivocada.
 </Warning>
+
+### Botones de copiar en números por código QR
+
+En un número conectado por código QR (no oficial), la plantilla lleva **un** botón de copiar: un botón de Pix (`PAYMENT_REQUEST`) o un botón de cupón (`COPY_CODE`), nunca ambos ni dos del mismo tipo. En el teléfono, WhatsApp muestra el botón de copiar de la conexión por código QR actual como el mismo botón **Copiar código Pix**, sea cual sea su tipo ([Botón de pago PIX](/es/concepts/templates#botón-de-pago-pix-payment_request)), y el cliente no podría distinguir dos de ellos.
+
+`POST /v1/templates` y `PUT /v1/templates/{id}` rechazan cualquier otra combinación con `400 TEMPLATE_QR_SINGLE_COPY_BUTTON` y no guardan nada. `error` trae "inglés | portugués" y `errorEn` la frase en inglés:
+
+```json
+400 {
+  "code": "TEMPLATE_QR_SINGLE_COPY_BUTTON",
+  "error": "QR (unofficial) numbers accept only one copy button per template: either the Pix copy-and-paste (PAYMENT_REQUEST) or the coupon code (COPY_CODE), never both and never two of the same kind (this one has 2). WhatsApp shows every copy button as \"Copiar código Pix\", so the customer could not tell them apart. Keep only one. | Números QR (não oficiais) aceitam só um botão de copiar por template: ou o Pix copia e cola (PAYMENT_REQUEST) ou o código de cupom (COPY_CODE), nunca os dois nem dois do mesmo tipo (este tem 2). No WhatsApp, todo botão de copiar aparece como \"Copiar código Pix\", e o cliente não teria como diferenciá-los. Deixe só um.",
+  "errorEn": "QR (unofficial) numbers accept only one copy button per template: either the Pix copy-and-paste (PAYMENT_REQUEST) or the coupon code (COPY_CODE), never both and never two of the same kind (this one has 2). WhatsApp shows every copy button as \"Copiar código Pix\", so the customer could not tell them apart. Keep only one."
+}
+```
+
+Una plantilla guardada antes de esta regla con ambos botones no se rechaza al enviar; [Botón de pago PIX](/es/concepts/templates#botón-de-pago-pix-payment_request) indica qué botón sale. Los números oficiales (Meta) siguen los límites de Meta.
 
 `ORDER_DETAILS` (la tarjeta de pedido detallada) se puede construir, previsualizar y guardar; consulta [Tarjeta de pedido detallada](/es/concepts/templates#tarjeta-de-pedido-detallada-orderdetails).
 
@@ -224,6 +243,8 @@ Cualquier otro campo de nivel superior se rechaza; consulta `TEMPLATE_UNKNOWN_FI
 | `400` | — | `{ "error": "Validation error", "details": { ... } }`: un campo no pasó la validación (nombre, categoría, idioma, límites del body); `details` tiene los mensajes por campo. |
 | `400` | `TEMPLATE_EXAMPLES_REQUIRED` | Una variable no tiene valor de muestra en `examples`; `details.missing` las lista. |
 | `400` | `TEMPLATE_WEB_BUTTON_NOT_SUPPORTED` | El número de la clave, que no es de Meta, no puede enviar uno de los botones. `error` en portugués, `errorEn` en inglés. |
+| `400` | `TEMPLATE_QR_SINGLE_COPY_BUTTON` | El número de la clave está conectado por código QR y la plantilla tiene más de un botón de copiar (Pix y cupón, o dos del mismo tipo). No se guarda nada. `error` viene como "inglés \| portugués", `errorEn` en inglés. Consulta [Botones de copiar en números por código QR](#botones-de-copiar-en-números-por-código-qr). |
+| `400` | `TEMPLATE_PERMISSION_DENIED` | La cuenta comercial del número de la clave no tiene permiso para crear o actualizar plantillas de mensaje. No se guarda nada. `error` viene como "inglés \| portugués". Revisa la verificación de la empresa, el método de pago y las posibles restricciones en la configuración de la cuenta comercial y vuelve a intentarlo. |
 | `400` | `META_TEMPLATE_SUBMIT_FAILED` | Meta rechazó la plantilla; `error` tiene el motivo. No se guarda nada. |
 | `404` | — | El número de la clave ya no existe (solo `error`). |
 | `409` | — | Ya existe una plantilla con ese nombre para este número. Solo `error`, en portugués. |
@@ -244,7 +265,7 @@ Cualquier otro campo de nivel superior se rechaza; consulta `TEMPLATE_UNKNOWN_FI
 }
 ```
 
-`metaStatus` se omite cuando la plantilla no tiene ninguno (una plantilla de un número que no es de Meta). Otros errores: `404 TEMPLATE_NOT_FOUND`, `400 INVALID_BODY`, `400` `Validation error`, `400 TEMPLATE_EXAMPLES_REQUIRED`, `400 TEMPLATE_WEB_BUTTON_NOT_SUPPORTED` (también para un botón `FLOW`, que este endpoint no puede crear), `400 TEMPLATE_LIST_NOT_SUPPORTED_BY_META` (un botón de lista en una plantilla que ya está en Meta; la mitad en inglés está en `errorEN`), `422 TEMPLATE_MEDIA_UPLOAD_FAILED`, y `400` solo con `error` cuando Meta rechaza el reenvío por otro motivo.
+`metaStatus` se omite cuando la plantilla no tiene ninguno (una plantilla de un número que no es de Meta). Otros errores: `404 TEMPLATE_NOT_FOUND`, `400 INVALID_BODY`, `400` `Validation error`, `400 TEMPLATE_EXAMPLES_REQUIRED`, `400 TEMPLATE_WEB_BUTTON_NOT_SUPPORTED` (también para un botón `FLOW`, que este endpoint no puede crear), `400 TEMPLATE_QR_SINGLE_COPY_BUTTON` (más de un botón de copiar en un número por código QR; la plantilla no cambia), `400 TEMPLATE_LIST_NOT_SUPPORTED_BY_META` (un botón de lista en una plantilla que ya está en Meta; la mitad en inglés está en `errorEN`), `400 TEMPLATE_PERMISSION_DENIED` (la cuenta comercial no tiene permiso para crear o actualizar plantillas de mensaje; revisa la verificación de la empresa, el método de pago y las restricciones de la cuenta), `422 TEMPLATE_MEDIA_UPLOAD_FAILED`, y `400` solo con `error` cuando Meta rechaza el reenvío por otro motivo.
 
 Meta decide si una plantilla se puede editar. Su regla publicada es que una plantilla aprobada se puede editar como máximo una vez cada 24 horas y 10 veces cada 30 días, pero en la práctica Meta puede rechazarlo de todos modos. Cuando Meta lo rechaza por el estado actual de la plantilla (código Graph `100`, subcódigo `2388003`: "Message templates can only be edited if they have been rejected."), la API devuelve `409`:
 
@@ -312,11 +333,11 @@ curl -X POST "https://pilotstatus.com.br/v1/templates/sync" \
 
 | Resultado | HTTP | Body | Fila local |
 | --- | --- | --- | --- |
-| Eliminada en ambos lados | `200` | `{ "deleted": true, "id": "tmpl_123" }` | eliminada |
+| Eliminada en ambos lados | `200` | `{ "id": "tmpl_123" }` | eliminada |
 | Meta **rechazó** la eliminación | `409` | `META_TEMPLATE_DELETE_REFUSED`, consulta abajo | **se conserva** |
-| La plantilla realmente no existe en Meta (404 real) | `200` | `{ "deleted": true, "id": "tmpl_123" }` | eliminada |
+| La plantilla realmente no existe en Meta (404 real) | `200` | `{ "id": "tmpl_123" }` | eliminada |
 
-- Un `200 { "deleted": true, "id" }` es la única respuesta que significa que la plantilla realmente desapareció: eliminada en Meta **y** localmente.
+- Un `200 { "id" }` es la única respuesta que significa que la plantilla realmente desapareció: eliminada en Meta **y** localmente.
 - Un `409` significa que **no se eliminó nada**: Meta rechazó la eliminación (por ejemplo, el token del sistema no tiene permiso en la WABA), o ningún número de tu workspace en esa WABA tiene un token de Meta, así que no se le pudo preguntar a Meta. La plantilla sigue existiendo en Meta y su nombre **sigue reservado**. La fila local se conserva. Corrige el permiso subyacente y vuelve a intentarlo.
 - Una plantilla sin WhatsApp Business Account (una plantilla de un número que no es de Meta) solo se elimina localmente.
 
@@ -331,8 +352,8 @@ curl -X POST "https://pilotstatus.com.br/v1/templates/sync" \
 ```
 
 - A diferencia de los demás errores de esta página, `error` está solo en inglés y el texto en portugués está en `errorPT`.
-- **`?force_local=true`** es la salida deliberada para una fila que no puedes eliminar en Meta (normalmente una WABA sin ningún número conectado): cuando Meta rechaza, o no se le puede preguntar, la fila local se elimina de todos modos y recibes `200 { "deleted": true, "id" }`. La plantilla **sigue en Meta**, y la siguiente [sincronización](#sincronizar-desde-meta) de un número en esa WABA la trae de vuelta. Úsalo solo después de un `409`.
-- Si Meta informa que la plantilla no existe (un 404 real / "template does not exist"), la fila local obsoleta se elimina y aun así recibes `200 { "deleted": true, "id" }`.
+- **`?force_local=true`** es la salida deliberada para una fila que no puedes eliminar en Meta (normalmente una WABA sin ningún número conectado): cuando Meta rechaza, o no se le puede preguntar, la fila local se elimina de todos modos y recibes `200 { "id" }`. La plantilla **sigue en Meta**, y la siguiente [sincronización](#sincronizar-desde-meta) de un número en esa WABA la trae de vuelta. Úsalo solo después de un `409`.
+- Si Meta informa que la plantilla no existe (un 404 real / "template does not exist"), la fila local obsoleta se elimina y aun así recibes `200 { "id" }`.
 
 ### Previsualizar una eliminación (`dry_run`)
 
@@ -370,11 +391,9 @@ curl "https://pilotstatus.com.br/v1/templates/tpl_01HZX.../insights?days=7" \
 
 ```json Response 200
 {
-  "templateId": "tpl_01HZX...",
   "template": { "name": "boas_vindas", "status": "APPROVED", "category": "UTILITY", "language": "pt_BR", "qualityScore": "GREEN" },
   "days": 7,
   "totals": { "sent": 1240, "delivered": 1198, "read": 873 },
-  "readRate": 0.7287,
   "clicks": [
     { "type": "quick_reply_button", "buttonContent": "Quero saber mais", "count": 112 },
     { "type": "url_button", "buttonContent": "https://exemplo.com.br/oferta", "count": 64 }
@@ -387,7 +406,7 @@ curl "https://pilotstatus.com.br/v1/templates/tpl_01HZX.../insights?days=7" \
 ```
 
 - **`days`** es opcional: `7`, `30` o `90`, predeterminado `30`. Cualquier otro valor devuelve `400 INVALID_DAYS`.
-- **`readRate`** es `read / delivered`, de 0 a 1. Es `null` cuando no se entregó nada en la ventana.
+- **Tasa de lectura:** calcúlala como `totals.read / totals.delivered` (cuidado con `delivered` igual a 0). La respuesta ya no trae el campo `readRate`.
 - **`daily`** tiene una entrada por día (UTC), de la más antigua a la más reciente. **`clicks`** tiene una entrada por botón, con el tipo de botón de Meta y su texto.
 - **Los datos provienen de las analíticas de plantillas de Meta:** granularidad diaria, solo los últimos 90 días, y los días más recientes todavía pueden estar completándose: las cifras de ayer y hoy pueden crecer en una llamada posterior.
 - **La primera llamada** para una WhatsApp Business Account puede activar los insights de plantillas para esa cuenta en Meta. No necesitas hacer nada en Meta Business Manager.
@@ -500,7 +519,7 @@ Aquí, cada tarjeta repite el par `QUICK_REPLY` \+ `URL` declarado en `cardTempl
 ## Aprobación
 
 - **Números de Meta:** las plantillas se envían a Meta para revisión ("Submit to Meta" en `/templates`, o al guardar). Las categorías, el idioma y el estado siguen las reglas de Meta.
-- **Números no oficiales (Pilot Status web):** las plantillas se crean localmente y se pueden usar de inmediato, sin paso de aprobación.
+- **Números no oficiales (conexión por código QR):** las plantillas se crean localmente y se pueden usar de inmediato, sin paso de aprobación.
 
 ## No compatible
 
@@ -534,6 +553,7 @@ Los botones de enlace/URL aceptan una sola variable, que debe estar al **final**
 | Causa | Solución | Código de Meta |
 | --- | --- | --- |
 | Demasiadas variables frente al texto fijo | Agrega texto o reduce las variables | `2388293` |
+| Más de un botón de copiar (Pix y cupón, o dos del mismo tipo) en un número por código QR | Deja uno solo: Pix o cupón; se responde `400 TEMPLATE_QR_SINGLE_COPY_BUTTON` ([Botones de copiar en números por código QR](#botones-de-copiar-en-números-por-código-qr)) | — |
 | El body de `POST /v1/templates` o `PUT /v1/templates/{id}` no es JSON válido, incluido el vacío | Envía un objeto JSON válido; se responde `400 INVALID_BODY` antes de guardar nada ([Body JSON mal formado](/es/api/overview#cuerpo-json-mal-formado)) | — |
 
 ### Meta rechazó el envío
@@ -547,6 +567,7 @@ Los botones de enlace/URL aceptan una sola variable, que debe estar al **final**
 | Falta un parámetro obligatorio (por ejemplo, una variable de botón sin completar) | Proporciona todas las variables de la plantilla; para un marcador de botón numerado en una plantilla creada en la consola de Meta, como `button_<N>` | `131008` |
 | El botón de pago no está habilitado para esta WABA | Espera a que Meta habilite los pagos | `100/subcode 2388128` |
 | Edición rechazada: Meta solo permite editar plantillas rechazadas (`409 TEMPLATE_NOT_EDITABLE`) | Crea una plantilla nueva, o envía el documento al enviar; consulta [Editar](#editar) | `100/subcode 2388003` |
+| La cuenta comercial no tiene permiso para crear o actualizar plantillas de mensaje (`400 TEMPLATE_PERMISSION_DENIED`) | Revisa la verificación de la empresa, el método de pago y las posibles restricciones en la configuración de la cuenta comercial y vuelve a intentarlo | `100/subcode 2494160` |
 | Enlace/variable inválido en el botón de URL | Revisa el enlace y `{{…}}` | `100` |
 | Falló la subida de multimedia a Meta | Archivo del encabezado accesible \+ formato válido | — |
 | Archivo del encabezado demasiado grande / no compatible | Imagen ≤5MB JPEG/PNG, video ≤16MB MP4, PDF ≤10MB | `131002/131003` |

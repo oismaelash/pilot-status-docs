@@ -43,26 +43,23 @@ curl "https://pilotstatus.com.br/v1/flows?page=1&pageSize=30" \
   "flows": [
     {
       "id": "flw_local_1",
-      "metaFlowId": "1122334455",
       "name": "Agendamento",
       "metaStatus": "PUBLISHED",
       "categories": ["APPOINTMENT_BOOKING"],
-      "jsonVersion": "7.1",
       "healthStatus": "AVAILABLE",
-      "clonedFromFlowId": null,
       "supersededByFlowId": null,
       "createdAt": "2026-08-30T12:00:00.000Z",
       "updatedAt": "2026-09-01T09:12:00.000Z"
     }
   ],
-  "total": 1, "page": 1, "pageSize": 30, "totalPages": 1
+  "total": 1, "page": 1, "pageSize": 30
 }
 ```
 
 `page` começa em 1; `pageSize` tem padrão 30 e teto 100. `page` × `pageSize` acima de 10.000 é `400` `INVALID_PAGINATION`.
 
 <Note>
-  `id` é o **id local** e é o único id que você manda de volta para nós. `metaFlowId` é o da Meta e é somente leitura — vem `null` enquanto o Flow existe aqui e ainda não chegou à Meta.
+  `id` é o **id local** e é o único id que você manda de volta para nós.
 </Note>
 
 ## Criar ou clonar
@@ -81,7 +78,7 @@ curl -X POST "https://pilotstatus.com.br/v1/flows" \
 Devolve `201` com o Flow novo em `DRAFT`. Omita `cloneFromFlowId` para começar do zero.
 
 ```json
-{ "id": "flw_local_2", "metaFlowId": "9988776655" }
+{ "id": "flw_local_2" }
 ```
 
 `name` (string não vazia, aparada) e `categories` (array não vazio, cada item um de `SIGN_UP`, `SIGN_IN`, `APPOINTMENT_BOOKING`, `LEAD_GENERATION`, `CONTACT_US`, `CUSTOMER_SUPPORT`, `SURVEY`, `OTHER`) são obrigatórios. Só `name`, `categories` e `cloneFromFlowId` são aceitos: qualquer outro campo é `400` `FLOW_UNKNOWN_FIELDS`, e `whatsappNumberId` / `wabaId` / `metaWabaId` são `400` `FLOW_NUMBER_FROM_KEY`. Um corpo que não é objeto JSON é `400` `FLOW_BODY_INVALID`.
@@ -102,7 +99,7 @@ curl -X PATCH "https://pilotstatus.com.br/v1/flows/flw_local_1" \
 Aceita **apenas** `name` e `categories`, pelo menos um dos dois (senão `400` `FLOW_PATCH_EMPTY`). Nunca publica e nunca deprecia — essas têm endpoint próprio, para um engano num formulário não alcançar uma operação irreversível. Responde `200`:
 
 ```json
-{ "ok": true, "id": "flw_local_1" }
+{ "id": "flw_local_1" }
 ```
 
 ## Subir o Flow JSON
@@ -178,12 +175,12 @@ curl "https://pilotstatus.com.br/v1/flows/flw_local_1/json" \
 ```
 
 ```json
-{ "id": "flw_local_1", "flowJson": "{\"version\":\"7.1\",\"screens\":[...]}" }
+{ "flowJson": "{\"version\":\"7.1\",\"screens\":[...]}" }
 ```
 
 Lê o documento que a Meta tem hoje para o Flow, ao vivo na Graph. `flowJson` é uma **string**, devolvida byte a byte como a Meta a serve — sem parsear, sem reformatar —, então dá para editá-la e reenviá-la ao `POST /v1/flows/{id}/json` sem mudança. Permissão `flows:read`; a resposta é `Cache-Control: no-store`.
 
-Um Flow que ainda não chegou à Meta (`metaFlowId: null`) é `404` `FLOW_NOT_FOUND`. Quando a Meta não devolve documento — um Flow que nunca recebeu um, ou uma falha passageira — a resposta é `502` `FLOW_JSON_UNAVAILABLE`. Nomear o número na query (`whatsappNumberId`, `numberId`, `wabaId`, `metaWabaId`) é `400` `FLOW_NUMBER_FROM_KEY`.
+Um Flow que ainda não foi criado na Meta (publique ou sincronize primeiro) é `404` `FLOW_NOT_FOUND`, com o mesmo corpo de um id desconhecido (`"Flow não encontrado para o número desta chave."`). Quando a Meta não devolve documento — um Flow que nunca recebeu um, ou uma falha passageira — a resposta é `502` `FLOW_JSON_UNAVAILABLE`. Nomear o número na query (`whatsappNumberId`, `numberId`, `wabaId`, `metaWabaId`) é `400` `FLOW_NUMBER_FROM_KEY`.
 
 ## Link de preview
 
@@ -196,20 +193,17 @@ curl -X POST "https://pilotstatus.com.br/v1/flows/flw_local_1/preview" \
 
 ```json
 {
-  "flowId": "flw_local_1",
   "previewUrl": "https://business.facebook.com/wa/manage/flows/1122334455/preview/?token=...",
   "expiresAt": "2026-09-08T12:00:00+0000",
   "invalidated": false,
-  "requiresLogin": false,
-  "warning": "Este link é público: ...",
-  "warningEN": "This link is public: ..."
+  "warning": "This link is public: ... | Este link é público: ..."
 }
 ```
 
 Pede à Meta o link de preview web do Flow. O corpo é opcional; `invalidate` (um booleano de verdade) é o único campo aceito, e `true` expira o link anterior e gera um novo. `expiresAt` é o valor da Meta, verbatim, ou `null` quando ela não manda nenhum. Permissão `flows:manage`; a resposta é `Cache-Control: no-store`.
 
 <Warning>
-  **O link é público — quem tiver a URL abre o Flow sem login nenhum** (`requiresLogin: false`), então encaminhá-lo é compartilhar o formulário. **E o preview não é sandbox:** num Flow `data_exchange`, a Meta chama o seu endpoint de verdade, e o que ele gravar fica gravado.
+  **O link é público — quem tiver a URL abre o Flow sem login nenhum**, então encaminhá-lo é compartilhar o formulário. **E o preview não é sandbox:** num Flow `data_exchange`, a Meta chama o seu endpoint de verdade, e o que ele gravar fica gravado.
 </Warning>
 
 `"invalidate": "true"` (string) é recusado com `400` `FLOW_PREVIEW_INVALIDATE_INVALID` em vez de convertido. Quando a Meta não devolve link de preview, a resposta é `502` `FLOW_PREVIEW_UNAVAILABLE`.
@@ -230,7 +224,7 @@ curl -X POST "https://pilotstatus.com.br/v1/flows/flw_local_1/publish" \
 Só `confirm` é aceito. Responde `200`:
 
 ```json
-{ "flowId": "flw_local_1", "published": true }
+{ "flowId": "flw_local_1" }
 ```
 
 ## Depreciar
@@ -245,7 +239,7 @@ curl -X POST "https://pilotstatus.com.br/v1/flows/flw_local_1/deprecate" \
 Aposenta o Flow sem apagar, e sem apagar as respostas já enviadas. `supersededByFlowId` é opcional e é o id **local** do sucessor — mas, se você mandar, tem de nomear um Flow real seu: string vazia é recusada com `400` `FLOW_DEPRECATE_INVALID_SUCCESSOR` em vez de ignorada em silêncio, porque cadeia de versões rompida é invisível depois, e um id que não existe no seu workspace é `404` `FLOW_NOT_FOUND`. O corpo é opcional, mas um corpo que não é JSON válido é `400` `FLOW_BODY_INVALID` — nunca lido como "sem sucessor".
 
 ```json
-{ "flowId": "flw_local_1", "deprecated": true, "supersededBy": "flw_local_2" }
+{ "supersededBy": "flw_local_2" }
 ```
 
 ## Apagar
@@ -258,7 +252,7 @@ curl -X DELETE "https://pilotstatus.com.br/v1/flows/flw_local_1" \
 Só um `DRAFT` pode ser apagado. Qualquer outro estado devolve `409` `FLOW_NOT_DRAFT`. Responde `200`:
 
 ```json
-{ "ok": true, "id": "flw_local_1", "deleted": true }
+{ "id": "flw_local_1" }
 ```
 
 ## Sincronizar com a Meta
@@ -269,12 +263,12 @@ curl -X POST "https://pilotstatus.com.br/v1/flows/meta/sync" \
 ```
 
 ```json
-{ "created": 1, "updated": 4, "seen": 5, "truncated": false }
+{ "created": 1, "updated": 4 }
 ```
 
 Traz agora para o Pilot Status o catálogo da WABA da chave, em vez de esperar a sincronização de hora em hora — útil depois de criar ou editar Flows direto no Gerenciador de Negócios da Meta. Não recebe **nenhum campo**: envie sem corpo ou `{}`. Qualquer campo é `400` `FLOW_UNKNOWN_FIELDS` (`whatsappNumberId` / `wabaId` / `metaWabaId` são `400` `FLOW_NUMBER_FROM_KEY`). Permissão `flows:manage`.
 
-`truncated: true` quer dizer que a WABA tem mais Flows do que uma sincronização lê (20 páginas de 100); o resto chega na próxima rodada. Não é erro.
+Uma sincronização lê até 20 páginas de 100 Flows; numa WABA com mais, o resto chega na próxima rodada.
 
 <Note>
   **Uma sincronização por número de cada vez.** Uma segunda requisição enquanto outra roda responde `429` `FLOW_SYNC_IN_PROGRESS` com `Retry-After: 120`.
@@ -394,7 +388,7 @@ Cada resposta traz um array `media` — os arquivos anexados dentro do formulár
 </Note>
 
 <Warning>
-  **Uma página curta pode ser uma página truncada — e ela avisa.** `FlowResponse` não tem coluna `flowId` — a única aresta do Flow para as respostas passa pelo token da sessão — então uma requisição correlaciona no máximo **10.000** envios daquele Flow. Passando desse teto, o payload traz `"notice": "FLOW_RESPONSES_WINDOW_TRUNCATED"` ao lado dos normais `responses`/`total`/`page`/`pageSize`/`totalPages`.
+  **Uma página curta pode ser uma página truncada — e ela avisa.** `FlowResponse` não tem coluna `flowId` — a única aresta do Flow para as respostas passa pelo token da sessão — então uma requisição correlaciona no máximo **10.000** envios daquele Flow. Passando desse teto, o payload traz `"notice": "FLOW_RESPONSES_WINDOW_TRUNCATED"` ao lado dos normais `responses`/`total`/`page`/`pageSize`.
 
   É um **`200`**, não um erro, e o campo some quando nada foi cortado. Leia: quem reconcilia contra uma página curta sem olhar o `notice` conclui que perdeu envios.
 </Warning>
@@ -630,7 +624,7 @@ Quando a Graph da Meta recusa uma chamada, a resposta é `400` com o mesmo envel
 
 | Código | Status | Significado |
 | --- | --- | --- |
-| `FLOW_NOT_FOUND` | 404 | Nenhum Flow com esse id dentro da WABA da sua chave — ou, nas rotas que chamam a Meta, um Flow que ainda não chegou à Meta (`metaFlowId: null`) |
+| `FLOW_NOT_FOUND` | 404 | Nenhum Flow com esse id dentro da WABA da sua chave — ou, nas rotas que chamam a Meta, um Flow que ainda não foi criado na Meta (publique ou sincronize primeiro) |
 | `FLOW_NOT_DRAFT` | 409 | O Flow saiu de `DRAFT` — clone para começar nova versão |
 | `FLOW_REQUIRES_META_NUMBER` | 422 | O número da chave não é Meta, ou não tem WABA |
 | `FLOW_NUMBER_FROM_KEY` | 400 | A requisição nomeou o número ou a WABA (`whatsappNumberId`, `numberId`, `wabaId` ou `metaWabaId`, no corpo — ou na query em `PATCH`/`DELETE /v1/flows/{id}` e `GET /v1/flows/{id}/json`) — ele vem da chave, e nunca é aceito ao lado dela |
