@@ -178,6 +178,7 @@ When Meta sends no number, or one this table does not map, the failure is classi
 | `META_TEMPLATE_INVALID_BUTTON_URL` | `100` + “is not a valid URI” (at send time) | A template URL button has an invalid URL. Check the link and the `{{...}}` variables. |
 | `META_NUMBER_INFO_NEEDED` | `131037` (at send time) | This number's display name is not approved on Meta yet. If the number starts with +1 555, it is the test number Meta provides: submit the display name for approval in WhatsApp Manager and wait for `APPROVED`, or connect your real number. `AVAILABLE_WITHOUT_REVIEW` does not allow sending. |
 | `META_CONTENT_FLAGGED` | `368` subcode `1346003` (at send time) | Meta's integrity system flagged the template content as abusive — usually a button URL pointing to a flagged domain, such as a leftover placeholder like `example.com`. Review the button links and use your real business domain. |
+| `PAYMENT_ACCOUNT_NOT_ACCESSIBLE` | `10` + “Paid Message Account” (at send time) | Meta blocked sending: the WhatsApp Business account has no valid payment method (“Viewer cannot access the provided Paid Message Account”). Every send is refused until a payment method is added; receiving keeps working. Not retried. See [Sending blocked: Meta payment](#sending-blocked-meta-payment). |
 | `META_TEMPLATE_NOT_APPROVED` | — | Template not approved for Meta Cloud API. Template must be submitted and approved by Meta before sending messages via a Meta number. The platform refuses the send before calling Meta: `POST /v1/messages/send` returns it as a `400`, and the message it records carries the same `errorCode`. On messages that failed before the send-time alignment, it can also be a send-time `131053` (a media upload error; see below). |
 | `META_TEMPLATE_OR_TEXT_MISSING` | — | A send on an official number had neither an approved Meta template to cite nor free-form text. Resend; if it persists, contact support. |
 | `META_CREDENTIALS_MISSING` | — | A send from an official number reached the send path without the number's Meta credentials (phone number id or access token). Reconnect the number under Numbers, or contact support if it shows as connected. |
@@ -199,11 +200,26 @@ When Meta sends no number, or one this table does not map, the failure is classi
   | `100`, Meta says the Groups API is not enabled | `META_GROUPS_NOT_ELIGIBLE` |
   | `100`, `10`, `200` or `803` on a group operation | `META_GROUPS_NOT_ELIGIBLE` |
   | `368` with subcode `1346003` | `META_CONTENT_FLAGGED` |
+  | `10` with “Paid Message Account” | `PAYMENT_ACCOUNT_NOT_ACCESSIBLE` |
   | `131037` | `META_NUMBER_INFO_NEEDED` |
   | `130032` | `META_RATE_LIMITED` |
 
   **Messages that failed before this alignment are corrected on read where the old code is unambiguous.** Four codes the send-time path no longer writes each came from exactly one Meta number, so an older message that carries one is read with today's code: `META_SPAM_RATE_LIMITED` (`4`, `80007`) as `META_RATE_LIMITED`, `META_TEMPLATE_BAD_PARAM` (`131052`) as `META_MEDIA_DOWNLOAD_ERROR`, `META_BAD_REQUEST` (plain `100`) as `META_INVALID_PARAM`, and `META_UPLOAD_SESSION_INVALID` (`131000`) as `META_GENERIC_ERROR`. Two stay as they were stored, because the old code is ambiguous: an older send-time `131048` still reads `META_NO_CONVERSATION` (which also means webhook `131026`), and an older send-time `131053` still reads `META_TEMPLATE_NOT_APPROVED` (which also means our own pre-check).
 </Accordion>
+
+## Sending blocked: Meta payment
+
+`PAYMENT_ACCOUNT_NOT_ACCESSIBLE` means Meta refused the send with `(#10) Viewer cannot access the provided Paid Message Account`: the WhatsApp Business account (WABA) behind the number has no valid payment method. Meta refuses **every** send from the account — not only templates — until it has one. Messages you receive keep arriving.
+
+To fix it, a user who manages the WhatsApp Business account adds a payment method:
+
+1. Open **WhatsApp Manager** → **Account tools** → **Payment methods** (or **Business Settings** → **WhatsApp accounts** → select the account → **Payment settings**).
+2. Add a valid payment method (card) to the account and save.
+3. Send a message again. The **Sending blocked: Meta payment** notice on the **Numbers** screen clears on its own with the first send Meta accepts.
+
+If another partner (BSP) is still connected to the same WhatsApp Business account, also check that the account is not attached to that partner's credit line.
+
+The failed messages are not retried: resend them after the payment method is in place.
 
 ## Catch-all codes
 

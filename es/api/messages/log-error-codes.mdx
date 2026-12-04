@@ -178,6 +178,7 @@ Cuando Meta no envía número, o envía uno que esta tabla no asocia, la falla s
 | `META_TEMPLATE_INVALID_BUTTON_URL` | `100` + “is not a valid URI” (en el momento del envío) | Un botón de URL de la plantilla tiene una URL inválida. Revisa el enlace y las variables `{{...}}`. |
 | `META_NUMBER_INFO_NEEDED` | `131037` (en el momento del envío) | El nombre visible de este número todavía no está aprobado en Meta. Si el número empieza con +1 555, es el número de prueba que da Meta: envía el nombre visible a aprobación en WhatsApp Manager y espera `APPROVED`, o conecta tu número real. `AVAILABLE_WITHOUT_REVIEW` no permite enviar. |
 | `META_CONTENT_FLAGGED` | `368` subcódigo `1346003` (en el momento del envío) | El sistema de integridad de Meta marcó el contenido de la plantilla como abusivo; normalmente es la URL de un botón que apunta a un dominio marcado, como un placeholder olvidado del tipo `example.com`. Revisa los enlaces de los botones y usa el dominio real de tu empresa. |
+| `PAYMENT_ACCOUNT_NOT_ACCESSIBLE` | `10` + “Paid Message Account” (en el momento del envío) | Meta bloqueó el envío: la cuenta de WhatsApp Business no tiene un método de pago válido (“Viewer cannot access the provided Paid Message Account”). Todo envío se rechaza hasta que se agregue un método de pago; la recepción sigue funcionando. Sin reintento. Consulta [Envío bloqueado: pago de Meta](#envio-bloqueado-pago-de-meta). |
 | `META_TEMPLATE_NOT_APPROVED` | — | Plantilla no aprobada para Meta Cloud API. La plantilla debe enviarse y ser aprobada por Meta antes de enviar mensajes desde un número de Meta. La plataforma rechaza el envío antes de llamar a Meta: `POST /v1/messages/send` lo devuelve como `400`, y el mensaje que registra lleva el mismo `errorCode`. En mensajes que fallaron antes de la alineación en el momento del envío, también puede ser un `131053` en el momento del envío (un error de subida de multimedia; ver abajo). |
 | `META_TEMPLATE_OR_TEXT_MISSING` | — | Un envío en un número oficial no tenía ni una plantilla aprobada de Meta que citar ni texto libre. Reenvía; si persiste, contacta a soporte. |
 | `META_CREDENTIALS_MISSING` | — | Un envío desde un número oficial llegó a la ruta de envío sin las credenciales de Meta del número (phone number id o access token). Vuelve a conectar el número en Numbers, o contacta a soporte si aparece como conectado. |
@@ -199,11 +200,26 @@ Cuando Meta no envía número, o envía uno que esta tabla no asocia, la falla s
   | `100`, Meta dice que la Groups API no está habilitada | `META_GROUPS_NOT_ELIGIBLE` |
   | `100`, `10`, `200` o `803` en una operación de grupo | `META_GROUPS_NOT_ELIGIBLE` |
   | `368` con subcódigo `1346003` | `META_CONTENT_FLAGGED` |
+  | `10` con “Paid Message Account” | `PAYMENT_ACCOUNT_NOT_ACCESSIBLE` |
   | `131037` | `META_NUMBER_INFO_NEEDED` |
   | `130032` | `META_RATE_LIMITED` |
 
   **Los mensajes que fallaron antes de esta alineación se corrigen al leer cuando el código antiguo no es ambiguo.** Cuatro códigos que la ruta del momento del envío ya no escribe venían cada uno de exactamente un número de Meta, así que un mensaje antiguo que lleva uno de ellos se lee con el código actual: `META_SPAM_RATE_LIMITED` (`4`, `80007`) como `META_RATE_LIMITED`, `META_TEMPLATE_BAD_PARAM` (`131052`) como `META_MEDIA_DOWNLOAD_ERROR`, `META_BAD_REQUEST` (`100` simple) como `META_INVALID_PARAM`, y `META_UPLOAD_SESSION_INVALID` (`131000`) como `META_GENERIC_ERROR`. Dos quedan como se almacenaron, porque el código antiguo es ambiguo: un `131048` antiguo en el momento del envío sigue leyéndose como `META_NO_CONVERSATION` (que también significa el `131026` del webhook), y un `131053` antiguo en el momento del envío sigue leyéndose como `META_TEMPLATE_NOT_APPROVED` (que también significa nuestra propia verificación previa).
 </Accordion>
+
+## Envío bloqueado: pago de Meta
+
+`PAYMENT_ACCOUNT_NOT_ACCESSIBLE` significa que Meta rechazó el envío con `(#10) Viewer cannot access the provided Paid Message Account`: la cuenta de WhatsApp Business (WABA) del número no tiene un método de pago válido. Meta rechaza **todos** los envíos de la cuenta — no solo plantillas — hasta que tenga uno. Los mensajes recibidos siguen llegando.
+
+Para resolverlo, un usuario que administra la cuenta de WhatsApp Business agrega un método de pago:
+
+1. Abre el **Administrador de WhatsApp** → **Herramientas de la cuenta** → **Métodos de pago** (o **Configuración del negocio** → **Cuentas de WhatsApp** → selecciona la cuenta → **Configuración de pagos**).
+2. Agrega un método de pago válido (tarjeta) a la cuenta y guarda.
+3. Envía un mensaje de nuevo. El aviso **Envío bloqueado: pago de Meta** en la pantalla **Números** desaparece solo con el primer envío que Meta acepte.
+
+Si otro socio (BSP) sigue conectado a la misma cuenta de WhatsApp Business, verifica también que la cuenta no esté vinculada a la línea de crédito de ese socio.
+
+Los mensajes que fallaron no se reintentan: reenvíalos después de agregar el método de pago.
 
 ## Códigos genéricos
 
