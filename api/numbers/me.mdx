@@ -1,0 +1,55 @@
+---
+title: "GET /v1/numbers/me — Who am I"
+sidebarTitle: "Who am I"
+description: "GET /v1/numbers/me — Returns the WhatsApp number your API key is bound to: id, phone, profile name, connection type, status and group participant id."
+mode: "wide"
+---
+
+# Who am I
+
+`GET /v1/numbers/me` returns the WhatsApp number your API key acts as. Use it when your integration runs with a **number key** and needs to learn its own `id`, phone or group identity: `GET /v1/numbers` lists every number of the workspace and answers `403 NUMBER_SCOPE_NOT_ALLOWED` to a number key.
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/me" \
+  -H "x-api-key: ps_your_number_key"
+```
+
+Response:
+
+```json
+{
+  "id": "cm0numberid000000000000000",
+  "phone": "+5511912345678",
+  "profileName": "Support",
+  "connection": "qr",
+  "status": "OPEN",
+  "participantId": "123456789012345"
+}
+```
+
+## Which credential
+
+| Credential | Answer |
+| --- | --- |
+| Number key | The number the key is bound to. |
+| Workspace key with the `x-whatsapp-number-id` header | The number named in the header. |
+| Workspace key without the header | `400 NUMBER_SCOPE_REQUIRED`. Use [GET /v1/numbers/{id}](/api/numbers/list) instead. |
+
+## Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | string | The number's `id`, the same one `GET /v1/numbers/{id}`, the `x-whatsapp-number-id` header and the webhooks' `data.numberId` use. |
+| `phone` | string | The phone number in E.164. |
+| `profileName` | string \| null | The verified name on an official number; otherwise the number's name. |
+| `connection` | string | `official` (WhatsApp Cloud API) or `qr` (connected by QR code). |
+| `status` | string | `OPEN`, `DISCONNECTED` or `SHADOWBAN`, the same value as `state` in `GET /v1/numbers/{id}`. |
+| `participantId` | string \| null | The id this number carries in **group** events. Compare it with `data.participantId` and `data.mentions[].participantId` to know a group message or mention is about this number. `null` until the number has been seen in a group, and always `null` on an official number. |
+
+## Errors
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `NUMBER_SCOPE_REQUIRED` | The credential is not bound to one number. |
+| `401` | — | Missing or invalid API key. |
+| `404` | `NUMBER_NOT_FOUND` | The key's number no longer exists. |
