@@ -6,14 +6,40 @@ icon: "clock-rotate-left"
 
 What's new on the Pilot Status platform — API additions, changes and notable fixes. Subscribe via the RSS icon above.
 
-<Update label="2026-12-03" tags={["Webhooks", "API", "MCP"]}>
+<Update label="2026-12-04" tags={["API","SDK","Breaking"]}>
+  ## `/v1/phone-lines/webhooks` removed; `DELETE /v1/webhooks/{id}` answers `{ id }`
+
+  **Two breaking changes to the public API.** Live since 2026-12-04.
+
+  - **`/v1/phone-lines/webhooks` is removed** — `GET` and `POST /v1/phone-lines/webhooks`, `GET` / `PATCH` / `DELETE /v1/phone-lines/webhooks/{id}`, `GET …/{id}/deliveries` and `GET …/{id}/deliveries/{deliveryId}` now answer `404`. Use instead: [`/v1/workspace/webhooks`](/api/workspace-webhooks), the same paths under `/v1/workspace/webhooks`. It serves the **same webhooks** — same ids, `plwh_` secrets, signature and delivery log — with every `phone_line.*` event plus `wallet.topup_paid`, so your receivers keep working: only your management calls change path. The MCP tools `phone_lines_webhooks_*` are removed (use `workspace_webhooks_*`), and so are `client.phoneLines.webhooks` (Node), `client.phone_lines.webhooks` (Python) and the n8n resource **Phone Line Webhook**.
+  - **`DELETE /v1/webhooks/{id}` answers `{ "id": "…" }`** instead of `{ "ok": true, "id": "…" }`. The status stays `200`. Use instead: the `2xx` status, or `id`.
+</Update>
+
+<Update label="2026-12-04" tags={["Webhooks", "API", "MCP"]}>
   ## Workspace webhooks: `"*"` now includes the wallet events
 
   **On the workspace webhooks, `"*"` now means every workspace event: every `phone_line.*` event plus the wallet events (today `wallet.topup_paid`), including events added later.** Until now `wallet.topup_paid` was opt-in and reached only the webhooks that named it, as in `["*", "wallet.topup_paid"]`. Not a breaking change: it only adds events to `"*"`. [Workspace webhooks](/api/workspace-webhooks)
 
   - **Explicit lists are unchanged.** A list naming only `phone_line.*` events does not receive `wallet.topup_paid`; naming it still works, and `["*", "wallet.topup_paid"]` stays valid (one delivery per event).
-  - **Phone-line webhooks:** they are the same rows, so a `"*"` webhook created on `/v1/phone-lines/webhooks` or under **Phone lines → Line webhooks** also receives `wallet.topup_paid` now. That surface still accepts only `phone_line.*` events and `"*"`. If your receiver does not handle the event, ignore it and answer `2xx`.
+  - **Webhooks created on the old phone-line routes** are the same rows: if they subscribe to `"*"`, they receive `wallet.topup_paid` too. If your receiver does not handle the event, ignore it and answer `2xx`.
   - **MCP:** the `workspace_webhooks_*` descriptions follow the new meaning of `"*"`.
+</Update>
+
+<Update label="2026-12-03" tags={["Webhooks"]}>
+  ## Webhooks: `"*"` now includes `lead.received`
+
+  **A webhook subscribed to `"*"` now receives every event, `lead.received` included.** Until now `lead.received` was opt-in and delivered only to webhooks that listed it by name. Webhooks that list `"lead.received"` by name keep receiving it. The lead carries personal data: if a webhook subscribed to `"*"` should not receive it, replace `"*"` with the events you want by name (`PATCH /v1/webhooks/{id}` replaces the whole list). [Details](/api/webhooks/events#lead-payload)
+</Update>
+
+<Update label="2026-12-03" tags={["Webhooks", "Plans"]}>
+  ## Free plan: received messages stop reaching webhooks once the message limit is used up
+
+  **On the Free plan, once the plan's message limit is used up (sends plus the received messages that count toward it), received messages keep showing in the chat but are no longer delivered to your webhooks.** Paused: `message.received`, `message.reply`, `message.group`, `message.newsletter`, and the received messages of the official API `messages` forward. Delivery statuses and every other event continue as before.
+
+  - **Notice:** you get an email and a banner in the dashboard.
+  - **Resuming:** delivery resumes on its own after you upgrade to a paid plan or buy a message package. Messages received during the pause are not re-sent.
+
+  [Details](/api/webhooks/events#received-messages-on-the-free-plan)
 </Update>
 
 <Update label="2026-12-03" tags={["Templates", "API", "MCP"]}>

@@ -6,14 +6,40 @@ icon: "clock-rotate-left"
 
 O que há de novo na plataforma Pilot Status — novidades de API, mudanças e correções notáveis. Assine pelo ícone RSS acima.
 
-<Update label="2026-12-03" tags={["Webhooks", "API", "MCP"]}>
+<Update label="2026-12-04" tags={["API","SDK","Breaking"]}>
+  ## `/v1/phone-lines/webhooks` removido; `DELETE /v1/webhooks/{id}` responde `{ id }`
+
+  **Duas mudanças incompatíveis na API pública.** Em vigor desde 04/12/2026.
+
+  - **`/v1/phone-lines/webhooks` foi removido** — `GET` e `POST /v1/phone-lines/webhooks`, `GET` / `PATCH` / `DELETE /v1/phone-lines/webhooks/{id}`, `GET …/{id}/deliveries` e `GET …/{id}/deliveries/{deliveryId}` agora respondem `404`. Use no lugar: [`/v1/workspace/webhooks`](/pt-BR/api/workspace-webhooks), os mesmos caminhos sob `/v1/workspace/webhooks`. Ele serve os **mesmos webhooks** — mesmos ids, segredos `plwh_`, assinatura e log de entregas — com todos os eventos `phone_line.*` e mais o `wallet.topup_paid`, então os seus receptores continuam funcionando: só as suas chamadas de gerenciamento mudam de caminho. As ferramentas MCP `phone_lines_webhooks_*` foram removidas (use `workspace_webhooks_*`), assim como `client.phoneLines.webhooks` (Node), `client.phone_lines.webhooks` (Python) e o recurso **Phone Line Webhook** do n8n.
+  - **`DELETE /v1/webhooks/{id}` responde `{ "id": "…" }`** em vez de `{ "ok": true, "id": "…" }`. O status continua `200`. Use no lugar: o status `2xx`, ou o `id`.
+</Update>
+
+<Update label="2026-12-04" tags={["Webhooks", "API", "MCP"]}>
   ## Webhooks do workspace: `"*"` passa a incluir os eventos da carteira
 
   **Nos webhooks do workspace, `"*"` agora significa todos os eventos do workspace: todos os eventos `phone_line.*` e mais os eventos da carteira (hoje, o `wallet.topup_paid`), inclusive os adicionados depois.** Até agora o `wallet.topup_paid` era opcional e só chegava aos webhooks que o nomeavam, como em `["*", "wallet.topup_paid"]`. Não é uma mudança que quebra: ela só acrescenta eventos ao `"*"`. [Webhooks do workspace](/pt-BR/api/workspace-webhooks)
 
   - **Listas explícitas não mudam.** Uma lista que nomeia só eventos `phone_line.*` não recebe o `wallet.topup_paid`; nomeá-lo continua funcionando, e `["*", "wallet.topup_paid"]` continua válido (uma entrega por evento).
-  - **Webhooks das linhas:** são as mesmas linhas do cadastro, então um webhook com `"*"` criado em `/v1/phone-lines/webhooks` ou em **Linhas → Webhooks das linhas** agora também recebe o `wallet.topup_paid`. Aquela superfície continua aceitando só eventos `phone_line.*` e `"*"`. Se o seu receptor não trata o evento, ignore-o e responda `2xx`.
+  - **Webhooks criados nas antigas rotas das linhas** são as mesmas linhas do cadastro: se assinam `"*"`, também recebem o `wallet.topup_paid`. Se o seu receptor não trata o evento, ignore-o e responda `2xx`.
   - **MCP:** as descrições de `workspace_webhooks_*` acompanham o novo significado de `"*"`.
+</Update>
+
+<Update label="2026-12-03" tags={["Webhooks"]}>
+  ## Webhooks: o `"*"` passa a incluir o `lead.received`
+
+  **Um webhook assinado com `"*"` passa a receber todos os eventos, inclusive o `lead.received`.** Até agora o `lead.received` era opt-in e só era entregue a webhooks que o citavam pelo nome. Webhooks que citam `"lead.received"` pelo nome continuam recebendo. O lead traz dados pessoais: se um webhook assinado com `"*"` não deve recebê-lo, troque o `"*"` pelos eventos que você quer, citados pelo nome (o `PATCH /v1/webhooks/{id}` substitui a lista inteira). [Detalhes](/pt-BR/api/webhooks/events#payload-de-lead)
+</Update>
+
+<Update label="2026-12-03" tags={["Webhooks", "Plans"]}>
+  ## Plano Free: mensagens recebidas deixam de chegar aos webhooks quando o limite de mensagens se esgota
+
+  **No plano Free, quando o limite de mensagens do plano se esgota (envios mais as mensagens recebidas que contam para ele), as mensagens recebidas continuam aparecendo no chat, mas deixam de ser entregues aos seus webhooks.** Ficam pausados: `message.received`, `message.reply`, `message.group`, `message.newsletter` e as mensagens recebidas do repasse de `messages` da API oficial. Os status de entrega e todos os outros eventos continuam como antes.
+
+  - **Aviso:** você recebe um e-mail e um aviso no painel.
+  - **Retomada:** a entrega volta sozinha depois que você assina um plano pago ou compra um pacote de mensagens. As mensagens recebidas durante a pausa não são reenviadas.
+
+  [Detalhes](/pt-BR/api/webhooks/events#mensagens-recebidas-no-plano-free)
 </Update>
 
 <Update label="2026-12-03" tags={["Templates", "API", "MCP"]}>

@@ -1,7 +1,7 @@
 ---
 title: "Linhas telefônicas no seu app pela API | Pilot Status"
 sidebarTitle: "Linhas pela API"
-description: "Ofereça linhas telefônicas dentro do seu produto: o seu backend busca números por DDD, compra com Idempotency-Key, abre a janela do código de ativação do WhatsApp, baixa a gravação e cadastra o webhook das linhas pela API — tudo com uma única chave ps_ de tenant."
+description: "Ofereça linhas telefônicas dentro do seu produto: o seu backend busca números por DDD, compra com Idempotency-Key, abre a janela do código de ativação do WhatsApp, baixa a gravação e cadastra o webhook do workspace pela API — tudo com uma única chave ps_ de tenant."
 mode: "wide"
 ---
 
@@ -187,11 +187,11 @@ Só o seu backend toca na API da Pilot Status. As rotas `/api/...` acima são as
 
     Referência completa: [Códigos de ativação](/pt-BR/api/phone-lines/activation-codes).
   </Step>
-  <Step title="Cadastre o webhook das linhas pela API">
-    Para o seu sistema saber na hora que um código chegou, que uma renovação falhou ou que uma linha foi suspensa, cadastre um **webhook das linhas**. É um cadastro separado dos webhooks de número: o `POST /v1/webhooks` dos números **não** recebe eventos `phone_line.*`. O cadastro das linhas é `POST /v1/phone-lines/webhooks`:
+  <Step title="Cadastre um webhook do workspace pela API">
+    Para o seu sistema saber na hora que um código chegou, que uma renovação falhou ou que uma linha foi suspensa, cadastre um **webhook do workspace**. É um cadastro separado dos webhooks de número: o `POST /v1/webhooks` dos números **não** recebe eventos `phone_line.*`. O cadastro das linhas são os webhooks do workspace, `POST /v1/workspace/webhooks`:
 
     ```bash cURL
-    curl -X POST "https://pilotstatus.com.br/v1/phone-lines/webhooks" \
+    curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks" \
       -H "Content-Type: application/json" \
       -H "x-api-key: ps_sua_chave_tenant" \
       -d '{
@@ -215,10 +215,10 @@ Só o seu backend toca na API da Pilot Status. As rotas `/api/...` acima são as
     }
     ```
 
-    Neste cadastro, `"*"` significa **todos os eventos de linha**, mais o evento da carteira `wallet.topup_paid` dos [webhooks do workspace](/pt-BR/api/workspace-webhooks), que usam o mesmo cadastro — ignore os eventos que você não trata e responda `2xx`. A URL precisa ser `https` e pública: `localhost`, um IP privado ou um nome que resolva para um deles é recusado com **400 `WEBHOOK_URL_REFUSED`** — em desenvolvimento, use um túnel com URL pública em `PUBLIC_BASE_URL`.
+    `"*"` significa **todos os eventos do workspace**: todos os eventos de linha mais o `wallet.topup_paid` — ignore os eventos que você não trata e responda `2xx`. A URL precisa ser `https` e pública: `localhost`, um IP privado ou um nome que resolva para um deles é recusado com **400 `WEBHOOK_URL_REFUSED`** — em desenvolvimento, use um túnel com URL pública em `PUBLIC_BASE_URL`.
 
     <Warning>
-      **O segredo `plwh_` aparece uma única vez, nesta resposta.** Guarde-o no seu servidor na hora: nenhuma leitura o devolve depois e não há rotação. Para trocá-lo, crie um webhook novo, passe o seu receptor a usar o segredo dele e exclua o antigo. A criação **não** é idempotente: dois `POST` criam dois webhooks, com dois segredos — liste os existentes com `GET /v1/phone-lines/webhooks` antes de criar outro.
+      **O segredo `plwh_` aparece uma única vez, nesta resposta.** Guarde-o no seu servidor na hora: nenhuma leitura o devolve depois. Perdeu ou vazou? Rotacione-o com `POST /v1/workspace/webhooks/{id}/rotate-secret`. A criação **não** é idempotente: dois `POST` criam dois webhooks, com dois segredos — liste os existentes com `GET /v1/workspace/webhooks` antes de criar outro.
     </Warning>
 
     **Verifique a assinatura e deduplique.** Toda entrega traz `x-pilot-status-signature`: o HMAC-SHA256 do **corpo bruto**, em hexadecimal, com o segredo inteiro (incluindo `plwh_`) como chave. Calcule sobre os bytes exatamente como chegaram, antes do parse do JSON, e compare em tempo constante:
@@ -254,7 +254,7 @@ Só o seu backend toca na API da Pilot Status. As rotas `/api/...` acima são as
     - **Responda `2xx` em até 10 segundos.** Qualquer outra coisa conta como falha; são **6 tentativas** em cerca de 15 minutos, e um redirecionamento `3xx` não é seguido.
     - **Os eventos são notificações, não a fonte da verdade.** Um `phone_line.code_received` evita a consulta do passo 4, mas, se o seu endpoint ficou fora do ar por mais tempo que as retentativas, leia o estado atual com `GET /v1/phone-lines` ou `GET /v1/phone-lines/activations/{activationId}`.
 
-    Editar (nome, URL, eventos), pausar com `active: false`, excluir e ler o log de entregas também são pela API — `PATCH` e `DELETE /v1/phone-lines/webhooks/{id}` e `GET …/{id}/deliveries`. Todos os eventos, payloads e endpoints: [Webhooks das linhas](/pt-BR/api/phone-lines/webhooks).
+    Editar (nome, URL, eventos), pausar com `active: false`, excluir e ler o log de entregas também são pela API — `PATCH` e `DELETE /v1/workspace/webhooks/{id}` e `GET …/{id}/deliveries`. Todos os eventos, payloads e endpoints: [Webhooks do workspace](/pt-BR/api/workspace-webhooks).
   </Step>
 </Steps>
 
@@ -387,7 +387,7 @@ A API é o caminho para quem quer as linhas dentro do próprio produto. Conforme
 - Verificar o titular por código: [Verificação do titular](/pt-BR/api/phone-lines/verification)
 - Compra e idempotência em detalhe: [Comprar linhas](/pt-BR/api/phone-lines/purchase)
 - Estados do pedido de código: [Códigos de ativação](/pt-BR/api/phone-lines/activation-codes)
-- Eventos, payloads e endpoints do webhook: [Webhooks das linhas](/pt-BR/api/phone-lines/webhooks)
+- Eventos, payloads e endpoints do webhook: [Webhooks do workspace](/pt-BR/api/workspace-webhooks)
 - Preço e renovação: [Preço e cobrança das linhas](/pt-BR/phone-lines-pricing)
 - Escopos de chave e cabeçalhos: [Autenticação da API](/pt-BR/api/authentication)
 - Prompts para construtores de IA: [Linhas para builders de IA](/pt-BR/guides/phone-lines-api-ai-builders)

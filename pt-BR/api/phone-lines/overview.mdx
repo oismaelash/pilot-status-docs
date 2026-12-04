@@ -1,7 +1,7 @@
 ---
 title: "API de Linhas Telefônicas — Visão Geral"
 sidebarTitle: "Visão geral"
-description: "Alugue números fixos brasileiros para ativar contas do WhatsApp Business: escopo da chave, permissões, verificação do titular, preço, o ciclo de vida da linha, o fluxo do código de ativação, idempotência e todos os códigos de erro de /v1/phone-lines, inclusive dos webhooks das linhas."
+description: "Alugue números fixos brasileiros para ativar contas do WhatsApp Business: escopo da chave, permissões, verificação do titular, preço, o ciclo de vida da linha, o fluxo do código de ativação, idempotência e todos os códigos de erro de /v1/phone-lines, e para onde vão os eventos de webhook delas."
 mode: "wide"
 ---
 
@@ -42,15 +42,8 @@ As linhas **só recebem**: não fazem ligações nem enviam SMS, e um número fi
 | `GET` | `/v1/phone-lines/activations/{activationId}/audio` | [Baixar a gravação da ligação](/pt-BR/api/phone-lines/activation-codes#baixar-a-gravação) de um pedido de código. |
 | `GET` | `/v1/phone-lines/{id}/activations` | [Histórico de códigos de uma linha](/pt-BR/api/phone-lines/activation-codes#histórico-de-códigos). |
 | `POST` | `/v1/phone-lines/{id}/activations/{activationId}/cancel` | [Cancelar a espera](/pt-BR/api/phone-lines/activation-codes#cancelar-a-espera) para pedir um novo código na hora. |
-| `GET` | `/v1/phone-lines/webhooks` | [Listar os webhooks das linhas](/pt-BR/api/phone-lines/webhooks#pela-api) e o catálogo de eventos. |
-| `POST` | `/v1/phone-lines/webhooks` | [Criar um webhook das linhas](/pt-BR/api/phone-lines/webhooks#criar-um-webhook). Devolve o segredo de assinatura uma única vez. |
-| `GET` | `/v1/phone-lines/webhooks/{id}` | [Obter um webhook das linhas](/pt-BR/api/phone-lines/webhooks#listar-e-obter). |
-| `PATCH` | `/v1/phone-lines/webhooks/{id}` | [Editar, pausar ou retomar](/pt-BR/api/phone-lines/webhooks#editar-pausar-e-excluir) um webhook das linhas. |
-| `DELETE` | `/v1/phone-lines/webhooks/{id}` | [Excluir um webhook das linhas](/pt-BR/api/phone-lines/webhooks#editar-pausar-e-excluir). |
-| `GET` | `/v1/phone-lines/webhooks/{id}/deliveries` | [O log de entregas](/pt-BR/api/phone-lines/webhooks#log-de-entregas) de um webhook das linhas. |
-| `GET` | `/v1/phone-lines/webhooks/{id}/deliveries/{deliveryId}` | [Uma entrega completa](/pt-BR/api/phone-lines/webhooks#log-de-entregas), com o corpo enviado. |
 
-Os eventos (`phone_line.purchased`, `phone_line.code_received`, …) são entregues aos **webhooks das linhas**, um cadastro separado dos webhooks dos seus números, que você gerencia pelo painel ou pelos endpoints `/v1/phone-lines/webhooks` acima — veja [Webhooks das linhas](/pt-BR/api/phone-lines/webhooks). Para o fluxo inteiro dentro do seu produto — verificação, busca, compra, código e webhook —, siga o guia [Linhas telefônicas no seu app pela API](/pt-BR/guides/phone-lines-api).
+Os eventos (`phone_line.purchased`, `phone_line.code_received`, …) são entregues aos **webhooks do workspace**, um cadastro separado dos webhooks dos seus números, que você gerencia pelo painel ou pelos endpoints `/v1/workspace/webhooks` — veja [Webhooks do workspace](/pt-BR/api/workspace-webhooks). Para o fluxo inteiro dentro do seu produto — verificação, busca, compra, código e webhook —, siga o guia [Linhas telefônicas no seu app pela API](/pt-BR/guides/phone-lines-api).
 
 ## Credenciais e permissões
 
@@ -70,7 +63,7 @@ Uma chave `ps_` clássica não tem usuário e, portanto, não tem papel: sua aut
 | `GET /v1/phone-lines/available`, `POST /v1/phone-lines` | `phone_lines:purchase` | ✅ | — | — | — |
 | `DELETE /v1/phone-lines/{id}` | `phone_lines:cancel` | ✅ | — | — | — |
 | Todos os endpoints `/v1/phone-lines/verification…` | `phone_lines:purchase` | ✅ | — | — | — |
-| Todos os endpoints `/v1/phone-lines/webhooks…` | `phone_lines:webhooks` | ✅ | ✅ | — | — |
+| Todos os endpoints `/v1/workspace/webhooks…` | `phone_lines:webhooks` | ✅ | ✅ | — | — |
 
 Um papel sem a permissão recebe **403 `PERMISSION_DENIED`**.
 
@@ -93,7 +86,7 @@ Um workspace não verificado pode buscar números e tentar comprar; a compra ent
 
 **Uma análise recusada desfaz o que deixou passar.** Comprar enquanto a verificação está em análise manual é permitido, mas depende da análise. Se ela for recusada, as linhas compradas durante a análise voltam: **3 dias depois da recusa** — o prazo que o aviso de recusa informa — cada uma que ainda é sua é devolvida à operadora (`phone_line.returned` com `reason: "verification_rejected"`), e toda cobrança que essas linhas pagaram — compra e renovações, inclusive a parte paga no cartão — é **estornada para a carteira**. Até lá elas continuam funcionando, e não são renovadas. As linhas compradas sob uma verificação anterior já aprovada não são afetadas.
 
-As mudanças de estado da verificação também são entregues como o [evento de webhook](/pt-BR/api/phone-lines/webhooks) `phone_line.verification_updated`.
+As mudanças de estado da verificação também são entregues como o [evento de webhook](/pt-BR/api/workspace-webhooks) `phone_line.verification_updated`.
 
 ## Preço e pagamento
 
@@ -189,7 +182,7 @@ Todo corpo de erro tem o mesmo envelope. A string `error` traz uma frase em ingl
 }
 ```
 
-Erros de validação gerados pelas próprias rotas podem incluir um objeto `details` (`unknownFields`, `invalidNumbers`, `maxLength`). Os erros de autenticação e de escopo compartilhados por toda a API são a exceção à regra bilíngue: um `401` traz só `error` (sem `code`), e os `403` de escopo e de papel trazem um `error` só em inglês. Outros erros comuns a toda a API também podem aparecer aqui — por exemplo `403 WORKSPACE_ARCHIVED` para um workspace arquivado, ou `404 NUMBER_NOT_FOUND` quando um header `x-whatsapp-number-id` não corresponde a nenhum número da sua conta. Os endpoints de verificação têm códigos próprios, listados em [Verificação → Erros](/pt-BR/api/phone-lines/verification#erros), e os de webhooks também, em [Webhooks das linhas → Erros](/pt-BR/api/phone-lines/webhooks#erros).
+Erros de validação gerados pelas próprias rotas podem incluir um objeto `details` (`unknownFields`, `invalidNumbers`, `maxLength`). Os erros de autenticação e de escopo compartilhados por toda a API são a exceção à regra bilíngue: um `401` traz só `error` (sem `code`), e os `403` de escopo e de papel trazem um `error` só em inglês. Outros erros comuns a toda a API também podem aparecer aqui — por exemplo `403 WORKSPACE_ARCHIVED` para um workspace arquivado, ou `404 NUMBER_NOT_FOUND` quando um header `x-whatsapp-number-id` não corresponde a nenhum número da sua conta. Os endpoints de verificação têm códigos próprios, listados em [Verificação → Erros](/pt-BR/api/phone-lines/verification#erros), e os de webhooks também, em [Webhooks do workspace → Erros](/pt-BR/api/workspace-webhooks#erros).
 
 | Status | `code` | Onde | O que aconteceu | O que fazer |
 | --- | --- | --- | --- | --- |

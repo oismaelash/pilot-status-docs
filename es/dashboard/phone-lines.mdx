@@ -1,7 +1,7 @@
 ---
 title: "Líneas telefónicas en el dashboard"
 sidebarTitle: "Líneas telefónicas"
-description: "Las pantallas de Phone lines del dashboard (/linhas): la lista de líneas, la compra en tres pasos (verificación del titular con CPF/CNPJ y códigos por e-mail y WhatsApp, búsqueda de números, recarga por Pix o tarjeta), la página de cada línea con su código de activación de WhatsApp, la grabación de la llamada y el historial de códigos, renombrar, cancelar y deshacer, pagar líneas vencidas, y los webhooks de líneas, cuyo secreto de firma plwh_ se muestra solo una vez. Indica quién puede hacer cada acción y cuáles existen también en la API y en MCP."
+description: "Las pantallas de Phone lines del dashboard (/linhas): la lista de líneas, la compra en tres pasos (verificación del titular con CPF/CNPJ y códigos por e-mail y WhatsApp, búsqueda de números, recarga por Pix o tarjeta), la página de cada línea con su código de activación de WhatsApp, la grabación de la llamada y el historial de códigos, renombrar, cancelar y deshacer, pagar líneas vencidas, y adónde se movieron los webhooks de líneas (Workspace webhooks). Indica quién puede hacer cada acción y cuáles existen también en la API y en MCP."
 mode: "wide"
 ---
 
@@ -18,7 +18,7 @@ El recorrido completo, desde la verificación del titular hasta escribir el cód
 | Verificación del titular y **Buy a line** | Sí | No: la lista vacía dice **Only the workspace owner can buy lines.** | No |
 | **Add balance**, **Pay … now**, **Pay for all**, **Choose which to keep** | Sí | No: ve **Only the workspace owner can pay or choose which lines to keep.** | No |
 | **Cancel line**, **Return number**, **Undo cancellation** | Sí | No | No |
-| **Line webhooks** (crear, editar, pausar, eliminar, ver entregas) | Sí | Sí | No |
+| Webhooks de líneas, en **Workspace webhooks** (crear, editar, pausar, eliminar, ver entregas) | Sí | Sí | No |
 
 Los permisos detrás de esto: `phone_lines:read` y `phone_lines:webhooks` (Admin en adelante), `phone_lines:purchase`, `phone_lines:cancel` y `billing:wallet:topup` (solo Owner).
 
@@ -26,7 +26,7 @@ Los permisos detrás de esto: `phone_lines:read` y `phone_lines:webhooks` (Admin
 
 La página **Phone lines** (`/linhas`) lista las líneas que siguen siendo tuyas: activas, con pago pendiente o suspendidas. Una línea devuelta o cancelada sale de la lista. Si todavía no tienes líneas, la página muestra **No lines yet** y, para el Owner, un botón **Buy a line · …/month** con **Billed monthly · cancel anytime**; los demás roles ven **Only the workspace owner can buy lines.** Si la lista no se puede cargar, la página dice **Could not load. Try again.**, con **Try again**.
 
-Arriba están **Line webhooks** y, cuando ya tienes líneas, **Buy a line**, además de un resumen como **3 lines · 1 needs attention**. La lista empieza por lo que requiere acción: primero las líneas suspendidas, luego las de pago pendiente, luego las de cancelación programada, y el resto por fecha de renovación. Cada fila tiene un botón para copiar el número con el código de país (`+55…`).
+Arriba, cuando ya tienes líneas, está **Buy a line**, además de un resumen como **3 lines · 1 needs attention**. La lista empieza por lo que requiere acción: primero las líneas suspendidas, luego las de pago pendiente, luego las de cancelación programada, y el resto por fecha de renovación. Cada fila tiene un botón para copiar el número con el código de país (`+55…`).
 
 Cada línea muestra su nombre (o su número, si no tiene nombre), su código de área y uno de estos estados:
 
@@ -185,23 +185,11 @@ El resultado aparece como un mensaje: **… lines kept and … returned.** Si un
 
 ## Webhooks de líneas
 
-**Line webhooks** (`/linhas/webhooks`, título **Phone line webhooks**), en la parte superior de la lista, es el registro de webhooks del producto Phone Lines, separado de los webhooks de números: un webhook de número nunca recibe eventos de líneas. Owner y Admin lo gestionan.
-
-- **New webhook**: un nombre opcional (hasta 100 caracteres: el campo se detiene en el límite y muestra el conteo, por ejemplo *14/100*; si se deja en blanco, toma el host de la URL), la URL `https` y los eventos: **Every phone line event** o los que elijas (**Line purchased**, **Call audio received**, **Code received**, **Code not obtained**, **Line renewed**, **Charge failed**, **Line suspended**, **Number returned**, **Line canceled**, **Verification updated**). **Create webhook** lo guarda. Un webhook en **Every phone line event** también recibe la recarga pagada de la billetera (`wallet.topup_paid`), porque son los mismos webhooks que los [webhooks de workspace](/es/api/workspace-webhooks). La URL y al menos un evento son obligatorios (**Invalid webhook: use an https URL and pick at least one event.**); un nombre más largo se rechaza al guardar (**Invalid name: use at most 100 characters.**), igual que una URL que apunte a una dirección interna o de red privada (**URL refused: it points to an internal or private network address, which we never call. Use your server's public address.**).
-- **Edit webhook** (**Save changes**), **Deactivate** / **Activate** y **Delete** (**Delete this webhook?**): un webhook inactivo aparece como **Paused** y no recibe entregas; eliminarlo detiene las entregas a esa URL de inmediato.
-- **Deliveries**: elige un webhook para ver sus entregas más recientes (hasta 50, sin filtros): **When**, **Event**, **Status** (**Pending**, **Delivered**, **Failed**), **Response** y **Attempts**. Hacer clic en una entrega abre sus detalles, con el body que se envió, la respuesta del endpoint y los intentos. No hay reenvío ni entrega de prueba.
-- El resumen del webhook elegido muestra su nombre, URL, **Active** o **Paused**, sus eventos y **Last delivery … · HTTP …** (o **No delivery yet**). Si todavía no hay webhooks, la página dice **No phone line webhook yet.**
-- Un webhook creado en **Workspace keys** que se suscribe a eventos del workspace (como `wallet.topup_paid`) también aparece aquí, pero aquí solo se puede eliminar: **This webhook subscribes to workspace events (such as wallet.topup_paid), which this screen does not edit.**, con un link para editarlo en **Workspace keys**.
-
-<Warning>
-  **El secreto de firma se muestra solo una vez.** Justo después de **Create webhook**, un diálogo **Signing secret** muestra el secreto (empieza con `plwh_`), con **Copy** y **Got it**: **Shown once. Store it now — no read returns it again.** Cada entrega lleva el header `x-pilot-status-signature`: el HMAC-SHA256 en hexadecimal del body sin procesar, con este secreto como clave. El dashboard, la API y el MCP nunca lo vuelven a mostrar, y el soporte de Pilot Status tampoco puede leerlo. Editar el webhook no lo cambia, y este registro no tiene rotación: **si lo perdiste, crea un webhook nuevo (obtienes un secreto nuevo), apunta tu sistema a él y elimina el anterior.**
-</Warning>
-
-Los contadores de arriba muestran **Total Webhooks**, **Active** e **Inactive**; o, con un webhook elegido, **Total deliveries**, **Delivered** y **Failed** para las entregas listadas.
+La pantalla **Line webhooks** (`/linhas/webhooks`) fue eliminada: esa dirección ahora abre **Workspace webhooks** (`/workspace-webhooks`), donde Owner y Admin crean, editan, pausan y eliminan los webhooks que reciben los eventos de líneas (`phone_line.*`) y `wallet.topup_paid`, ven sus entregas y rotan su secreto de firma. Los webhooks creados en la pantalla anterior están ahí, sin cambios: misma URL, eventos y secreto. Un webhook de número nunca recibe eventos de líneas.
 
 Los eventos de una línea llevan su nombre, y **Call audio received**, **Code received** y **Code not obtained** también llevan `audioUrl`, la dirección de la grabación de la llamada, que tu sistema descarga con la API key. Una entrega de **Code received** lleva el propio código de activación.
 
-Endpoints, payloads, verificación de firma y reintentos: [Webhooks de líneas telefónicas](/es/api/phone-lines/webhooks).
+Endpoints, payloads, verificación de firma y reintentos: [Webhooks del workspace](/es/api/workspace-webhooks).
 
 ## Cobros en Plans
 
@@ -236,6 +224,6 @@ Todas las rutas `/v1/phone-lines` aceptan una API key **con alcance de workspace
 | Deshacer cancelación | — | Solo en el dashboard |
 | Pay … now, Pay for all, Choose which to keep | — | Solo en el dashboard |
 | Agregar saldo a la billetera | `POST /v1/billing/checkout`; consulta [Billetera y tarjeta](/es/api/wallet-and-card) | `billing_checkout`, `billing_topups_get` (Owner) |
-| Webhooks de líneas y sus entregas | [`/v1/phone-lines/webhooks`](/es/api/phone-lines/webhooks) | `phone_lines_webhooks_list`, `phone_lines_webhooks_get`, `phone_lines_webhooks_create`, `phone_lines_webhooks_update`, `phone_lines_webhooks_delete`, `phone_lines_webhooks_deliveries_list`, `phone_lines_webhooks_deliveries_get` (Admin en adelante) |
+| Webhooks del workspace y sus entregas | [`/v1/workspace/webhooks`](/es/api/workspace-webhooks) | `workspace_webhooks_list`, `workspace_webhooks_get`, `workspace_webhooks_create`, `workspace_webhooks_update`, `workspace_webhooks_delete`, `workspace_webhooks_deliveries_list`, `workspace_webhooks_deliveries_get`, `workspace_webhooks_rotate_secret` (Admin en adelante) |
 
-Un webhook creado por la API o MCP aparece en esta pantalla, y viceversa. `phone_lines_webhooks_create` devuelve el secreto `plwh_` solo en su respuesta, exactamente como el dashboard. Descripción general de la API: [API de Phone Lines](/es/api/phone-lines/overview).
+Un webhook creado por la API o MCP aparece en esta pantalla, y viceversa. `workspace_webhooks_create` devuelve el secreto `plwh_` solo en su respuesta, exactamente como el dashboard. Descripción general de la API: [API de Phone Lines](/es/api/phone-lines/overview).
