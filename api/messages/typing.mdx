@@ -26,8 +26,12 @@ Shows the contact a live **"typing" (digitando)** or **"recording" (gravando)** 
 
 ## Body
 
-<ParamField body="to" type="string" required>
-  Destination phone in **E.164** or bare digits — the contact to show the indicator to.
+<ParamField body="to" type="string">
+  Destination phone in **E.164** or bare digits — the contact to show the indicator to. Send **exactly one** of `to` or `groupId`.
+</ParamField>
+
+<ParamField body="groupId" type="string">
+  Group id ending in `@g.us` — shows the indicator in that group. **QR numbers only**: on an official number the answer is `400 GROUP_TYPING_NOT_SUPPORTED`.
 </ParamField>
 
 <ParamField body="state" default="typing" type="string">
@@ -41,6 +45,13 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/typing" \
   -H "Content-Type: application/json" \
   -H "x-api-key: ps_your_key_here" \
   -d '{ "to": "5511999999999", "state": "typing" }'
+```
+
+```bash In a group (QR numbers only)
+curl -X POST "https://pilotstatus.com.br/v1/messages/typing" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{ "groupId": "120363000000000001@g.us", "state": "typing" }'
 ```
 
 ## Response (200)
@@ -76,7 +87,9 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/typing" \
   - the conversation becomes **read** (blue ticks) for the contact. If it must stay unread — an automated agent replying for a person to read later — do not call this endpoint, and send with [`markRead: false`](/api/messages/send#read-receipt-and-typing).
 </Warning>
 
-**Unofficial API** (QR code connection) numbers relay `composing` / `recording` / `paused` natively.
+**Unofficial API** (QR code connection) numbers relay `composing` / `recording` / `paused` natively, to a contact or to a group (`groupId`).
+
+**Groups** are supported on QR numbers only. Official numbers have no typing indicator for groups, so `groupId` there answers `400 GROUP_TYPING_NOT_SUPPORTED`.
 
 ## Common errors
 
@@ -84,10 +97,11 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/typing" \
 | --- | --- |
 | `400` | Body that is not valid JSON, empty included (`code: INVALID_BODY` — see [Malformed JSON body](/api/overview#malformed-json-body)), invalid `state`, or the key is not bound to a number (`code: NUMBER_NOT_FOUND`) |
 | `400` | `to` that does not normalize to a phone number (`code: INVALID_DESTINATION`) |
+| `400` | `groupId` on an official number (`code: GROUP_TYPING_NOT_SUPPORTED`) — group typing works on QR numbers only |
 | `401` | Missing/invalid credential (`{"error": "Invalid API key"}`) |
 | `403` | `TENANT_SCOPE_NOT_ALLOWED` — an account-wide key without `x-whatsapp-number-id`; `PERMISSION_DENIED` — OAuth/MCP token or account key whose role lacks `messages:send` |
 | `404` | No conversation with `to` (`code: CONVERSATION_NOT_FOUND`), or the key's number no longer exists (`code: NUMBER_NOT_FOUND`) |
 
-Missing `to` is `400 {"error": "Validation failed", "details": {…}}`, without a `code`.
+Sending neither or both of `to` and `groupId`, or a `groupId` that does not end in `@g.us`, is `400 {"error": "Validation failed", "details": {…}}`, without a `code`.
 
 Try it in the Playground: [Typing indicator](/playground/messages/typing-indicator).
