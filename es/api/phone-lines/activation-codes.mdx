@@ -38,7 +38,7 @@ WhatsApp verifica una línea fija **llamándola** y diciendo un código de 6 dí
     Revisamos la línea **aproximadamente cada 15 segundos** mientras la ventana está abierta, y una vez más justo después de que se cierra. Cuando aparece una grabación la guardamos (`CAPTURED`), la transcribimos y extraemos el código (`TRANSCRIBED`). Una transcripción fallida se reintenta a partir de la grabación guardada (hasta **3 intentos** en total), así que leer el código suele tardar segundos, pero puede tardar algunos minutos.
   </Step>
   <Step title="Lee el código">
-    Consulta `GET /v1/phone-lines/activations/{activationId}` cada pocos segundos (o escucha el webhook [`phone_line.code_received`](/es/api/phone-lines/webhooks)) y escribe el `code` en WhatsApp.
+    Consulta `GET /v1/phone-lines/activations/{activationId}` cada pocos segundos (o escucha el webhook [`phone_line.code_received`](/es/api/workspace-webhooks)) y escribe el `code` en WhatsApp.
   </Step>
 </Steps>
 
@@ -138,7 +138,7 @@ Consultar cada pocos segundos es más que suficiente: el estado solo puede cambi
 - **Las mismas credenciales que para consultar:** una key **con alcance de tenant**, o un token OAuth / MCP de un **Owner o Admin** (`phone_lines:read`).
 - **Headers:** `Content-Type` es el formato propio de la grabación, normalmente `audio/wav` o `audio/mpeg`, ya que el formato de la operadora varía de una llamada a otra, con su `Content-Length`. `Content-Disposition: attachment; filename="activation-{activationId}.wav"` (`.mp3` para un MP3; sin extensión para cualquier otro formato). `Cache-Control: private, no-store`: la grabación dice el código de activación.
 - **404 `ACTIVATION_NOT_FOUND`** responde, en todos los casos por igual: una solicitud de otro workspace o un id desconocido; una solicitud **sin grabación** (`hasAudio: false`: la espera expiró o se canceló antes de cualquier llamada, o la llamada no se pudo descargar ni guardar); y cualquier solicitud de una línea `RETURNED` o `CANCELED`: a una línea que sale de tu workspace se le eliminan las grabaciones.
-- **Rara vez necesitas construir esta URL.** Los [webhooks `phone_line.audio_received`, `phone_line.code_received` y `phone_line.code_failed`](/es/api/phone-lines/webhooks#la-url-del-audio) la incluyen como `audioUrl` siempre que la solicitud tenga una grabación. La URL no contiene ninguna credencial: envía tu key con ella.
+- **Rara vez necesitas construir esta URL.** Los [webhooks `phone_line.audio_received`, `phone_line.code_received` y `phone_line.code_failed`](/es/api/workspace-webhooks#la-url-del-audio) la incluyen como `audioUrl` siempre que la solicitud tenga una grabación. La URL no contiene ninguna credencial: envía tu key con ella.
 
 <CodeGroup>
 
@@ -162,7 +162,7 @@ cache-control: private, no-store
 
 `POST https://pilotstatus.com.br/v1/phone-lines/{id}/activations/{activationId}/cancel`, sin body. Termina una solicitud que sigue en `WAITING`, para que el siguiente `POST /v1/phone-lines/{id}/activations` se acepte de inmediato en lugar de responder `409 ACTIVATION_IN_PROGRESS` hasta que se cierre la ventana. Las mismas credenciales y el mismo permiso que los demás endpoints de activación (`phone_lines:read`).
 
-Responde **`200`** con `{ "activation": { … } }`, ahora en `TIMED_OUT` con `failureReason: "canceled_by_customer"`, enviado con `Cache-Control: no-store`. La línea deja de vigilarse para esa solicitud. Como cualquier solicitud que termina sin código, envía [`phone_line.code_failed`](/es/api/phone-lines/webhooks#payloads) y [`phone_line.code_received`](/es/api/phone-lines/webhooks#payloads) (con `code: null`) una sola vez, con `canceled_by_customer`, así que una integración que espera el webhook también se entera de una espera cancelada desde el dashboard.
+Responde **`200`** con `{ "activation": { … } }`, ahora en `TIMED_OUT` con `failureReason: "canceled_by_customer"`, enviado con `Cache-Control: no-store`. La línea deja de vigilarse para esa solicitud. Como cualquier solicitud que termina sin código, envía [`phone_line.code_failed`](/es/api/workspace-webhooks#payloads) y [`phone_line.code_received`](/es/api/workspace-webhooks#payloads) (con `code: null`) una sola vez, con `canceled_by_customer`, así que una integración que espera el webhook también se entera de una espera cancelada desde el dashboard.
 
 - **Una llamada que ya llegó nunca se descarta.** Una vez capturada la llamada, la solicitud ya no está en `WAITING`, y la cancelación responde **409 `ACTIVATION_NOT_WAITING`**: sigue consultando, su código se está leyendo. El mismo 409 responde a una solicitud que ya terminó. En ningún caso cambia nada.
 - `{id}` debe ser la línea a la que pertenece la solicitud. Una línea que no está en tu workspace responde **404 `LINE_NOT_FOUND`**; una solicitud que no está en esa línea (o no está en tu workspace) responde **404 `ACTIVATION_NOT_FOUND`**.
