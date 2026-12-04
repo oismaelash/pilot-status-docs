@@ -26,8 +26,12 @@ Los **tokens OAuth / MCP y las keys de cuenta** (`ps_account_`) también necesit
 
 ## Body
 
-<ParamField body="to" type="string" required>
-  Teléfono de destino en **E.164** o solo dígitos: el contacto al que se le muestra el indicador.
+<ParamField body="to" type="string">
+  Teléfono de destino en **E.164** o solo dígitos: el contacto al que se le muestra el indicador. Envía **exactamente uno** entre `to` y `groupId`.
+</ParamField>
+
+<ParamField body="groupId" type="string">
+  Id del grupo terminado en `@g.us`: muestra el indicador en ese grupo. **Solo en números QR**: en un número oficial la respuesta es `400 GROUP_TYPING_NOT_SUPPORTED`.
 </ParamField>
 
 <ParamField body="state" default="typing" type="string">
@@ -41,6 +45,13 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/typing" \
   -H "Content-Type: application/json" \
   -H "x-api-key: ps_your_key_here" \
   -d '{ "to": "5511999999999", "state": "typing" }'
+```
+
+```bash En un grupo (solo números QR)
+curl -X POST "https://pilotstatus.com.br/v1/messages/typing" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{ "groupId": "120363000000000001@g.us", "state": "typing" }'
 ```
 
 ## Respuesta (200)
@@ -76,7 +87,9 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/typing" \
   - la conversación queda **leída** (palomitas azules) para el contacto. Si debe permanecer sin leer (un agente automatizado que responde para que una persona lea después), no llames a este endpoint y envía con [`markRead: false`](/es/api/messages/send#confirmación-de-lectura-e-indicador-de-escritura).
 </Warning>
 
-Los números de la **API no oficial** (conexión por código QR) transmiten `composing` / `recording` / `paused` de forma nativa.
+Los números de la **API no oficial** (conexión por código QR) transmiten `composing` / `recording` / `paused` de forma nativa, a un contacto o a un grupo (`groupId`).
+
+Los **grupos** solo funcionan en números QR. Los números oficiales no tienen indicador de escritura en grupos; allí, `groupId` responde `400 GROUP_TYPING_NOT_SUPPORTED`.
 
 ## Errores comunes
 
@@ -84,10 +97,11 @@ Los números de la **API no oficial** (conexión por código QR) transmiten `com
 | --- | --- |
 | `400` | Body que no es JSON válido, incluido el vacío (`code: INVALID_BODY`, consulta [Malformed JSON body](/es/api/overview#cuerpo-json-mal-formado)), `state` inválido, o la key no está vinculada a un número (`code: NUMBER_NOT_FOUND`) |
 | `400` | `to` que no se normaliza a un número de teléfono (`code: INVALID_DESTINATION`) |
+| `400` | `groupId` en un número oficial (`code: GROUP_TYPING_NOT_SUPPORTED`): la escritura en grupos solo funciona en números QR |
 | `401` | Credencial ausente o inválida (`{"error": "Invalid API key"}`) |
 | `403` | `TENANT_SCOPE_NOT_ALLOWED`: una key de toda la cuenta sin `x-whatsapp-number-id`; `PERMISSION_DENIED`: token OAuth/MCP o key de cuenta cuyo rol no tiene `messages:send` |
 | `404` | No hay conversación con `to` (`code: CONVERSATION_NOT_FOUND`), o el número de la key ya no existe (`code: NUMBER_NOT_FOUND`) |
 
-Si falta `to`, la respuesta es `400 {"error": "Validation failed", "details": {…}}`, sin `code`.
+Si no envías ninguno o envías ambos entre `to` y `groupId`, o un `groupId` que no termina en `@g.us`, la respuesta es `400 {"error": "Validation failed", "details": {…}}`, sin `code`.
 
 Pruébalo en el Playground: [Indicador de escritura](/es/playground/messages/typing-indicator).
