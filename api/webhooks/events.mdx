@@ -188,13 +188,18 @@ On **`message.reply`**: **`quotedMessageId`** = the **`messageId`** of the origi
 | `content` | conditional | message text (or caption) |
 | `participantName` | conditional | sender's WhatsApp name (received / group / channel) |
 | `correlationId` | conditional | when correlated to a prior send |
-| `contentReplied` | conditional | text of the quoted message (`message.reply` only) |
-| `quotedMessageId` | conditional | `messageId` of the quoted message (`message.reply` only) |
+| `contentReplied` | conditional | text of the quoted message (`message.reply` / `message.group` only) |
+| `quotedMessageId` | conditional | `messageId` of the quoted message (`message.reply` / `message.group` only) |
 | `buttonId` | conditional | `message.reply` only: the `id` of the tapped list row (`rows[].id`) and, when WhatsApp reports one, of the tapped button. Absent on a plain quoted text reply. Present on every reply since 2026-10-23 |
 | `mediaLink` | conditional | durable, publicly-fetchable URL to the re-hosted media — present on inbound media events for all providers |
 | `mediaType` | conditional | media category (`image`/`video`/`audio`/`document`/`sticker`) |
 | `mediaCaption` | conditional | media caption |
 | `mediaFilename` | conditional | media file name |
+| `participantId` | conditional | `message.group` only: opaque, stable id of the group participant who sent the message. Same value in messages, reactions, edits, deletions and mentions; use it as the key when the phone is hidden |
+| `participantPhone` | conditional | `message.group` only: the participant's phone in E.164, only when known |
+| `mimeType` | conditional | MIME type of the media (for example `image/jpeg`) — on `message.received`, `message.reply`, `message.group` and `message.newsletter` with media |
+| `forwarded` | conditional | `true` when the message was forwarded (`message.received`, `message.reply`, `message.group`); omitted otherwise |
+| `mentions` | conditional | `message.group` only: array of `{ participantId, participantPhone, participantName }`, one per mentioned participant (each key present when known); omitted when there are no mentions |
 | `groupName` | conditional | group name (`message.group` only) |
 | `groupId` | conditional | group JID (`message.group` only) |
 | `newsletterName` | conditional | channel name (`message.newsletter` only) |
@@ -391,6 +396,7 @@ Media example. On inbound events (`message.received` / `message.reply`) that car
     "mediaType": "image",
     "mediaCaption": "Check this photo",
     "mediaFilename": "photo.jpg",
+    "mimeType": "image/jpeg",
     "createdAt": "2026-02-24T10:30:00.000Z"
   }
 }
@@ -422,20 +428,29 @@ The contact's **new** text is in `content`; the **quoted** original message text
 
 ### message.group
 
+A group message that replies to another message and mentions a participant. `participantId` stays the same for the same person across messages, reactions, edits, deletions and mentions, so use it as the key when `participantPhone` is absent.
+
 ```json
 {
   "event": "message.group",
   "data": {
-    "from": "+5511999999999",
+    "from": "+5511999990000",
     "to": "+5511888888888",
     "numberId": "cmm0abc123",
-    "messageId": "msg_in_id",
+    "messageId": "3EB0FAKE02",
     "id": "cmm04obm46zz0qv4ycjp8x6r2",
     "type": "text",
     "fromMe": false,
     "content": "Message in the group",
     "participantName": "WhatsApp name",
-    "groupId": "120363123456789012@g.us",
+    "participantId": "num_abc",
+    "participantPhone": "+5511999990000",
+    "quotedMessageId": "3EB0FAKE01",
+    "contentReplied": "Original message",
+    "mentions": [
+      { "participantId": "num_def", "participantPhone": "+5511999990001", "participantName": "Other participant" }
+    ],
+    "groupId": "grp_123@g.us",
     "groupName": "My Group",
     "createdAt": "2026-02-24T10:30:00.000Z"
   }
@@ -810,7 +825,9 @@ A deletion in a group, by a contact known only by their LID:
     "chatId": "120363012345678901@g.us",
     "isGroup": true,
     "fromMe": false,
-    "createdAt": "2026-11-29T12:05:00.000Z"
+    "createdAt": "2026-11-29T12:05:00.000Z",
+    "participantId": "num_abc",
+    "participantName": "WhatsApp name"
   }
 }
 ```
@@ -830,6 +847,11 @@ A deletion in a group, by a contact known only by their LID:
 | `data.createdAt` | ISO 8601 — when the change happened on WhatsApp |
 | `data.emoji` | `message.reaction` only: the emoji, or `null` when the reaction was **removed** |
 | `data.text` | `message.edited` only: the new text (or caption) |
+| `data.participantId` | groups only: opaque, stable id of the participant who made the change — the same `participantId` you receive in `message.group` |
+| `data.participantPhone` | groups only: the participant's phone in E.164, only when known |
+| `data.participantName` | groups only: the participant's WhatsApp name, when known |
+
+In groups, `data.from` is unchanged; key on `data.participantId` to match the participant across `message.group`, reactions, edits and deletions.
 
 - **Nothing changes in the events you already receive.** A reaction in a 1:1 chat on a QR Code number keeps arriving as `message.received` (`content: "Reaction: 👍"`) too; subscribe to `message.reaction` to get the target message and the removal.
 - Changes replayed when a number is paired (history) are **not** sent.

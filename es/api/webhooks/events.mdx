@@ -188,13 +188,18 @@ En **`message.reply`**: **`quotedMessageId`** = el **`messageId`** del **`messag
 | `content` | condicional | texto del mensaje (o leyenda) |
 | `participantName` | condicional | nombre de WhatsApp del remitente (recibido / grupo / canal) |
 | `correlationId` | condicional | cuando se correlaciona con un envío previo |
-| `contentReplied` | condicional | texto del mensaje citado (solo `message.reply`) |
-| `quotedMessageId` | condicional | `messageId` del mensaje citado (solo `message.reply`) |
+| `contentReplied` | condicional | texto del mensaje citado (solo `message.reply` / `message.group`) |
+| `quotedMessageId` | condicional | `messageId` del mensaje citado (solo `message.reply` / `message.group`) |
 | `buttonId` | condicional | solo `message.reply`: el `id` de la fila de lista tocada (`rows[].id`) y, cuando WhatsApp lo reporta, del botón tocado. Ausente en una respuesta de texto citada simple. Presente en todas las respuestas desde el 2026-10-23 |
 | `mediaLink` | condicional | URL duradera y de acceso público al multimedia realojado; presente en los eventos entrantes con multimedia para todos los proveedores |
 | `mediaType` | condicional | categoría del multimedia (`image`/`video`/`audio`/`document`/`sticker`) |
 | `mediaCaption` | condicional | leyenda del multimedia |
 | `mediaFilename` | condicional | nombre del archivo multimedia |
+| `participantId` | condicional | solo `message.group`: id opaco y estable del participante del grupo que envió el mensaje. Es el mismo valor en mensajes, reacciones, ediciones, eliminaciones y menciones; úsalo como clave cuando el teléfono está oculto |
+| `participantPhone` | condicional | solo `message.group`: teléfono del participante en E.164, solo cuando se conoce |
+| `mimeType` | condicional | tipo MIME del contenido multimedia (por ejemplo `image/jpeg`) — en `message.received`, `message.reply`, `message.group` y `message.newsletter` con multimedia |
+| `forwarded` | condicional | `true` cuando el mensaje fue reenviado (`message.received`, `message.reply`, `message.group`); se omite en los demás casos |
+| `mentions` | condicional | solo `message.group`: arreglo de `{ participantId, participantPhone, participantName }`, uno por participante mencionado (cada clave presente cuando se conoce); se omite cuando no hay menciones |
 | `groupName` | condicional | nombre del grupo (solo `message.group`) |
 | `groupId` | condicional | JID del grupo (solo `message.group`) |
 | `newsletterName` | condicional | nombre del canal (solo `message.newsletter`) |
@@ -391,6 +396,7 @@ Ejemplo con multimedia. En los eventos entrantes (`message.received` / `message.
     "mediaType": "image",
     "mediaCaption": "Check this photo",
     "mediaFilename": "photo.jpg",
+    "mimeType": "image/jpeg",
     "createdAt": "2026-02-24T10:30:00.000Z"
   }
 }
@@ -422,20 +428,29 @@ El texto **nuevo** del contacto está en `content`; el texto del mensaje origina
 
 ### message.group
 
+Un mensaje de grupo que responde a otro mensaje y menciona a un participante. El `participantId` es el mismo para la misma persona en mensajes, reacciones, ediciones, eliminaciones y menciones; úsalo como clave cuando no venga `participantPhone`.
+
 ```json
 {
   "event": "message.group",
   "data": {
-    "from": "+5511999999999",
+    "from": "+5511999990000",
     "to": "+5511888888888",
     "numberId": "cmm0abc123",
-    "messageId": "msg_in_id",
+    "messageId": "3EB0FAKE02",
     "id": "cmm04obm46zz0qv4ycjp8x6r2",
     "type": "text",
     "fromMe": false,
     "content": "Message in the group",
     "participantName": "WhatsApp name",
-    "groupId": "120363123456789012@g.us",
+    "participantId": "num_abc",
+    "participantPhone": "+5511999990000",
+    "quotedMessageId": "3EB0FAKE01",
+    "contentReplied": "Original message",
+    "mentions": [
+      { "participantId": "num_def", "participantPhone": "+5511999990001", "participantName": "Other participant" }
+    ],
+    "groupId": "grp_123@g.us",
     "groupName": "My Group",
     "createdAt": "2026-02-24T10:30:00.000Z"
   }
@@ -810,7 +825,9 @@ Una eliminación en un grupo, por un contacto conocido solo por su LID:
     "chatId": "120363012345678901@g.us",
     "isGroup": true,
     "fromMe": false,
-    "createdAt": "2026-11-29T12:05:00.000Z"
+    "createdAt": "2026-11-29T12:05:00.000Z",
+    "participantId": "num_abc",
+    "participantName": "WhatsApp name"
   }
 }
 ```
@@ -830,6 +847,11 @@ Una eliminación en un grupo, por un contacto conocido solo por su LID:
 | `data.createdAt` | ISO 8601: cuándo ocurrió el cambio en WhatsApp |
 | `data.emoji` | solo en `message.reaction`: el emoji, o `null` cuando la reacción fue **eliminada** |
 | `data.text` | solo en `message.edited`: el texto nuevo (o el pie de foto) |
+| `data.participantId` | solo en grupos: id opaco y estable del participante que hizo el cambio — el mismo `participantId` que recibes en `message.group` |
+| `data.participantPhone` | solo en grupos: teléfono del participante en E.164, solo cuando se conoce |
+| `data.participantName` | solo en grupos: nombre de WhatsApp del participante, cuando se conoce |
+
+En grupos, `data.from` no cambia; usa `data.participantId` como clave para relacionar al participante entre `message.group`, reacciones, ediciones y eliminaciones.
 
 - **Nada cambia en los eventos que ya recibes.** Una reacción en un chat 1:1 de un número QR Code sigue llegando también como `message.received` (`content: "Reaction: 👍"`); suscríbete a `message.reaction` para recibir el mensaje objetivo y la eliminación de la reacción.
 - Los cambios reproducidos al vincular el número (historial) **no** se envían.
