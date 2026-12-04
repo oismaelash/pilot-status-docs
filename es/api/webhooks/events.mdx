@@ -49,7 +49,7 @@ Cada evento llega como JSON:
 }
 ```
 
-**Esquema v3 (camelCase).** Todos los campos de `data` están en camelCase. Los números de teléfono van en **E.164 con `+`** (sin sufijo de dispositivo, sin `@s.whatsapp.net`). **Excepción — `@lid`:** WhatsApp puede identificar a un contacto o miembro de grupo solo por un ID de privacidad (LID). Mientras Pilot Status no conoce el teléfono detrás de ese LID, `from` lleva el LID completo, por ejemplo `"123456789012345@lid"`; si WhatsApp no envió nombre, `fromName` llega como `"Unknown"`. Cuando la ventana de retención de PII de la clave de API vacía el payload, `from` y `to` llegan como `""`. Consulta [el teléfono del contacto detrás de un LID](#resolver-un-lid). Las marcas de tiempo siempre están en **ISO 8601** en el único campo `createdAt` (cuándo ocurrió el mensaje, según el proveedor, no cuándo lo ingerimos).
+**Esquema v3 (camelCase).** Todos los campos de `data` están en camelCase. Los números de teléfono van en **E.164 con `+`** (sin sufijo de dispositivo, sin `@s.whatsapp.net`). **Excepción — teléfono oculto:** WhatsApp puede ocultar el teléfono de un contacto o miembro de grupo. Mientras Pilot Status no conoce ese teléfono, `from` lleva un identificador opaco y estable en lugar del E.164 (trátalo como texto opaco); si WhatsApp no envió nombre, `fromName` llega como `"Unknown"`. En grupos, usa `participantId` como clave estable. Cuando la ventana de retención de PII de la clave de API vacía el payload, `from` y `to` llegan como `""`. Consulta [identificador del contacto](#identificador-del-contacto). Las marcas de tiempo siempre están en **ISO 8601** en el único campo `createdAt` (cuándo ocurrió el mensaje, según el proveedor, no cuándo lo ingerimos).
 
 <Note>
   **Siguen apareciendo nombres de eventos nuevos: ignora los que no conozcas.** Una suscripción `"*"` recibe un evento nuevo en cuanto existe (`number.restored` es uno). Responde con un `2xx` a cualquier evento que tu código no maneje y sigue adelante. A partir de `@pilot-status/sdk` 0.12.0 (Node) y `pilot-status` 1.10.0 (Python), `parseCustomerWebhook` y `parse_customer_webhook` ya no lanzan error con un nombre de evento que no conocen: devuelven `{ type: "unknown", event, data, raw }` (en Python, un dict con las mismas claves), así que un evento nuevo nunca rompe tu integración. Un payload que no sea un objeto con un `event` de tipo string, o un evento conocido con campos inválidos, sigue lanzando error. El trigger de n8n ya deja pasar cualquier evento cuando está seleccionado **All Events**. Consulta [SDKs y n8n](/es/integrations/sdks#eventos-de-webhook-que-el-sdk-no-conoce).
@@ -177,7 +177,7 @@ En **`message.reply`**: **`quotedMessageId`** = el **`messageId`** del **`messag
 | Campo | Presencia | Descripción |
 | --- | --- | --- |
 | `event` | siempre | nombre del evento |
-| `from` | siempre | remitente: E.164 con `+`, o `<id>@lid` cuando el teléfono es desconocido; `""` con PII censurada |
+| `from` | siempre | remitente: E.164 con `+`, o un identificador opaco cuando el teléfono es desconocido; `""` con PII censurada |
 | `to` | siempre | destinatario en E.164; `""` con PII censurada |
 | `numberId` | siempre | ID público del número que manejó el mensaje |
 | `messageId` | siempre | ID del mensaje de WhatsApp/proveedor (`null` antes de que el proveedor devuelva uno) |
@@ -207,18 +207,20 @@ En **`message.reply`**: **`quotedMessageId`** = el **`messageId`** del **`messag
 | `error` | condicional | mensaje de error: solo `message.failed`, y no en todas sus formas (consulta `message.failed` más abajo) |
 | `errorCode` | condicional | solo `message.failed`: el mismo código público que [`GET /v1/messages`](/es/api/messages/log-error-codes) devuelve para el mensaje (por ejemplo, `WEB_SHADOWBAN`, `PLAN_LIMIT_REACHED`, `SEND_FAILED`) |
 
+Las menciones aparecen en el texto del mensaje como `@` seguido de un identificador; usa `mentions[]` para saber a quién se mencionó.
+
 ⚠️ `message.failed` es la excepción: dos de sus tres formas de cuerpo no siguen esta tabla; consulta `message.failed` más abajo.
 
 **Semántica de dirección de `from`/`to`:**
 
 - **Salientes** (`sent`/`delivered`/`read`/`failed`): `to` = número de destino (E.164); `from` = número propio (presente cuando se puede resolver sin costo, de lo contrario se omite); `fromMe` = `true`.
-- **Entrantes** (`received`/`reply`): `from` = contacto/remitente (E.164, o `<id>@lid`); `to` = número propio (E.164); `fromMe` = `false`.
-- **Grupo / canal** (`group`/`newsletter`): `from` = participante (E.164, o `<id>@lid`; se omite cuando es desconocido); `to` = número propio; además `groupId`/`groupName` o `newsletterId`/`newsletterName`.
-- **Estado** (`stories`): `from` = el contacto que publicó la historia (E.164, o `<id>@lid`). No hay `to`: un Estado se difunde a la lista de contactos de quien lo publica, no va dirigido a tu número.
+- **Entrantes** (`received`/`reply`): `from` = contacto/remitente (E.164, o un identificador opaco); `to` = número propio (E.164); `fromMe` = `false`.
+- **Grupo / canal** (`group`/`newsletter`): `from` = participante (E.164, o un identificador opaco; se omite cuando es desconocido); `to` = número propio; además `groupId`/`groupName` o `newsletterId`/`newsletterName`.
+- **Estado** (`stories`): `from` = el contacto que publicó la historia (E.164, o un identificador opaco). No hay `to`: un Estado se difunde a la lista de contactos de quien lo publica, no va dirigido a tu número.
 
-### Resolver un LID
+### Identificador del contacto
 
-En un número web nativo (no oficial), un `@lid` en `from` significa que WhatsApp ocultó el teléfono y Pilot Status todavía no vinculó ese LID a un teléfono. No es un error, y es estable: la misma persona conserva el mismo LID en ese número, así que puedes usarlo como clave. Cuando el teléfono pasa a conocerse (por ejemplo, cuando el contacto aparece con el teléfono en un evento posterior), los eventos siguientes traen el teléfono en E.164. Para resolver un `@lid` que ya recibiste, búscalo en [`GET /v1/conversations`](/es/api/conversations): la conversación cuyo `peerLid` es igual a él trae el teléfono en `from` cuando Pilot Status lo conoce, y `null` mientras no lo conoce. Los números de Meta Cloud API no usan LID: su envoltorio nativo identifica al contacto por `wa_id` (dígitos, sin `+`) o por el BSUID (`user_id`) cuando el contacto solo tiene nombre de usuario.
+En un número QR, un `from` que no es E.164 significa que WhatsApp ocultó el teléfono y Pilot Status todavía no lo vinculó a un teléfono. No es un error, y es estable: la misma persona conserva el mismo identificador en ese número, así que puedes usarlo como clave (en grupos, `participantId` lleva el id estable de la misma persona). Cuando el teléfono pasa a conocerse (por ejemplo, cuando el contacto aparece con el teléfono en un evento posterior), los eventos siguientes traen el teléfono en E.164, y los eventos de grupo traen `participantPhone`. Para encontrar el teléfono de un identificador que ya recibiste, busca la conversación correspondiente en [`GET /v1/conversations`](/es/api/conversations): trae el teléfono en `from` cuando Pilot Status lo conoce, y `null` mientras no lo conoce. Los números de Meta Cloud API identifican al contacto por `wa_id` (dígitos, sin `+`) o por el BSUID (`user_id`) cuando el contacto solo tiene nombre de usuario.
 
 ### message.sent
 
@@ -443,12 +445,12 @@ Un mensaje de grupo que responde a otro mensaje y menciona a un participante. El
     "fromMe": false,
     "content": "Message in the group",
     "participantName": "WhatsApp name",
-    "participantId": "num_abc",
+    "participantId": "190000000000001",
     "participantPhone": "+5511999990000",
     "quotedMessageId": "3EB0FAKE01",
     "contentReplied": "Original message",
     "mentions": [
-      { "participantId": "num_def", "participantPhone": "+5511999990001", "participantName": "Other participant" }
+      { "participantId": "190000000000002", "participantPhone": "+5511999990001", "participantName": "Other participant" }
     ],
     "groupId": "grp_123@g.us",
     "groupName": "My Group",
@@ -716,7 +718,7 @@ Los cuatro eventos comparten el sobre `{ id, event, data }`. `id` es un valor po
   **El primer cambio en la lista de bloqueo de cada número solo calibra.** Después de que un número se conecta (o después de una actualización de la plataforma), el primer cambio en la lista de bloqueo sirve de punto de partida y no envía `contact.blocked`/`contact.unblocked`; los cambios siguientes sí se envían. Para probar, bloquea y desbloquea un contacto una vez antes del cambio que quieres observar.
 </Note>
 
-**Archivar desde el celular:** el `jid` puede llegar como el id interno del chat (`…@lid`). El `phone` sigue trayendo el número del contacto cuando WhatsApp lo conoce; si no, llega `null`.
+**Archivar desde el celular:** el `jid` puede llegar como el id interno del chat. El `phone` sigue trayendo el número del contacto cuando WhatsApp lo conoce; si no, llega `null`.
 
 
 ```json
@@ -741,8 +743,8 @@ Los cuatro eventos comparten el sobre `{ id, event, data }`. `id` es un valor po
 | `data.numberId` | ID de tu número (el mismo `id` de `GET /v1/numbers`) |
 | `data.numberPhone` | tu número en E.164 |
 | `data.provider` | `qrcode` (número conectado por QR Code) o `meta` (Cloud API) |
-| `data.jid` | el JID del chat o del contacto, tal como lo envió WhatsApp (`@s.whatsapp.net`, `@lid` o `@g.us`) |
-| `data.phone` | el chat o el contacto en E.164, o `null` cuando el JID no es un teléfono (LID, grupo) |
+| `data.jid` | el id del chat o del contacto, tal como lo envió WhatsApp (id basado en el teléfono, id opaco del contacto o `…@g.us` para grupo); trátalo como opaco |
+| `data.phone` | el chat o el contacto en E.164, o `null` cuando el id no es un teléfono (teléfono oculto, grupo) |
 | `data.isGroup` | `true` para un chat de grupo (solo en eventos de archivar) |
 | `data.occurredAt` | ISO 8601: cuándo ocurrió el cambio |
 | `data.source` | `phone` (hecho en la app de WhatsApp) o `api` (hecho por la API de Pilot Status) |
@@ -808,7 +810,7 @@ Una edición (número oficial en coexistencia):
 }
 ```
 
-Una eliminación en un grupo, por un contacto conocido solo por su LID:
+Una eliminación en un grupo:
 
 ```json
 {
@@ -820,13 +822,14 @@ Una eliminación en un grupo, por un contacto conocido solo por su LID:
     "originalInternalMessageId": "cmchatmsg123",
     "whatsappNumberId": "cmabc123number",
     "provider": "qrcode",
-    "from": "12345678901234@lid",
+    "from": "+5511988887777",
     "to": "+5511999990000",
     "chatId": "120363012345678901@g.us",
     "isGroup": true,
     "fromMe": false,
     "createdAt": "2026-11-29T12:05:00.000Z",
-    "participantId": "num_abc",
+    "participantId": "12345678901234",
+    "participantPhone": "+5511988887777",
     "participantName": "WhatsApp name"
   }
 }
@@ -839,7 +842,7 @@ Una eliminación en un grupo, por un contacto conocido solo por su LID:
 | `data.originalInternalMessageId` | id de Pilot Status del mensaje original cuando se guardó; si no, `null` |
 | `data.whatsappNumberId` | ID de tu número (el mismo `id` de `GET /v1/numbers`) |
 | `data.provider` | `qrcode` (número vinculado por QR Code) o `meta` (Cloud API) |
-| `data.from` | quién hizo el cambio: E.164, o el `…@lid` completo (QR Code) / id de usuario (Meta) cuando no hay teléfono |
+| `data.from` | quién hizo el cambio: E.164, o un identificador opaco (QR Code) / id de usuario (Meta) cuando no hay teléfono. En grupos, prefiere `participantId` |
 | `data.to` | tu número en E.164 |
 | `data.chatId` | el chat: el JID del contacto en 1:1 QR Code, `…@g.us` en un grupo, el número del contacto en 1:1 Meta |
 | `data.isGroup` | `true` cuando el cambio ocurrió en un grupo |
