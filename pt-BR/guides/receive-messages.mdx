@@ -132,6 +132,107 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
   `message.reply` é disparado quando um contato cita uma das suas mensagens — use `quotedMessageId` para relacioná-lo ao `messageId` do seu `message.sent` original. `message.read` só é disparado quando o destinatário tem as confirmações de leitura habilitadas.
 </Note>
 
+## Mantenha o seu webhook saudável (checagem na inicialização)
+
+Não existe um evento periódico de "estou vivo". Em vez disso, rode uma checagem curta toda vez que o seu serviço iniciar (e, se quiser, também num intervalo fixo), do mesmo jeito que você registraria de novo o webhook de um bot do Telegram ao subir.
+
+<Steps>
+  <Step title="Liste os webhooks do seu número">
+    Com uma chave de número, `GET /v1/webhooks` lista só os webhooks inscritos nesse número. Com uma chave de workspace, envie `x-whatsapp-number-id` para obter a mesma lista filtrada.
+
+    ```bash
+    curl "https://pilotstatus.com.br/v1/webhooks" \
+      -H "x-api-key: ps_sua_chave_de_numero"
+    ```
+
+    ```json Resposta (200)
+    [
+      {
+        "id": "wh_01HZX...",
+        "name": "meu-servico",
+        "url": "https://exemplo.com/hooks/whatsapp",
+        "active": true,
+        "events": ["message.received", "number.connected", "number.disconnected"],
+        "hasSecret": true,
+        "lastTriggered": "2026-12-05T09:59:00.000Z",
+        "whatsappNumberIds": ["num_01HZX..."],
+        "circuitOpen": false,
+        "heldCount": 0,
+        "droppedCount": 0
+      }
+    ]
+    ```
+
+    Procure a sua URL. Confira se `active` é `true`, se `circuitOpen` é `false` (se for `true`, chame [`POST /v1/webhooks/{id}/reactivate`](/pt-BR/api/webhooks/configure#pausa-automática-e-reactivate)) e se `events` tem o que você precisa.
+  </Step>
+  <Step title="Crie o webhook se ele não existir">
+    ```bash
+    curl -X POST "https://pilotstatus.com.br/v1/webhooks" \
+      -H "x-api-key: ps_sua_chave_de_numero" \
+      -H "Content-Type: application/json" \
+      -d '{ "url": "https://exemplo.com/hooks/whatsapp", "name": "meu-servico", "events": ["message.received", "number.connected", "number.disconnected"] }'
+    ```
+
+    A resposta `201` traz o `secret` de assinatura. Ele aparece **só desta vez**: guarde antes de qualquer outra coisa. Perdeu? Use `POST /v1/webhooks/{id}/rotate-secret`.
+  </Step>
+  <Step title="Inscreva-se nos eventos de conexão">
+    `number.connected` e `number.disconnected` avisam o seu serviço quando o número fica offline e quando volta, então você fica sabendo por um webhook, e não pelo silêncio.
+  </Step>
+  <Step title="Confira o próprio número">
+    ```bash
+    curl "https://pilotstatus.com.br/v1/numbers/num_01HZX.../status" \
+      -H "x-api-key: ps_sua_chave_de_numero"
+    ```
+
+    ```json Resposta (200)
+    { "id": "num_01HZX...", "state": "OPEN", "stale": false, "checkedAt": "2026-12-05T10:00:00.000Z" }
+    ```
+
+    `state: "OPEN"` significa que o número está conectado. Veja [Status do número](/pt-BR/api/numbers/status).
+  </Step>
+  <Step title="Leia o histórico de entregas">
+    ```bash
+    curl "https://pilotstatus.com.br/v1/webhooks/wh_01HZX.../logs?limit=20" \
+      -H "x-api-key: ps_sua_chave_de_numero"
+    ```
+
+    Cada linha mostra o evento, o status HTTP que o seu endpoint respondeu e quando. Uma sequência de falhas aqui aponta para o seu endpoint (URL, TLS, tempo de resposta). Detalhes em [Lendo os logs de entrega](/pt-BR/api/webhooks/configure#ler-os-logs-de-entrega).
+  </Step>
+</Steps>
+
+## Recupere as mensagens recebidas enquanto o webhook estava fora
+
+As mensagens que chegam ao número ficam guardadas mesmo quando não havia webhook para recebê-las. Busque-as com a chave do número, usando a janela de tempo em que o seu serviço ficou fora:
+
+```bash
+curl "https://pilotstatus.com.br/v1/messages/history?startDate=2026-12-05T08:00:00Z&endDate=2026-12-05T10:00:00Z&pageSize=100&page=1" \
+  -H "x-api-key: ps_sua_chave_de_numero"
+```
+
+```json Resposta (200)
+{
+  "messages": [
+    {
+      "id": "cm_01HZX...",
+      "conversationId": "conv_01HZX...",
+      "direction": "INBOUND",
+      "messageType": "text",
+      "text": "Oi, ainda está disponível?",
+      "providerTimestamp": "2026-12-05T08:42:10.000Z"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "pageSize": 100,
+  "totalPages": 1
+}
+```
+
+- Das mais novas para as mais antigas. `pageSize` vai até 100; aumente `page` até chegar a `totalPages`.
+- Filtre por `direction: "INBOUND"` e pule os `id`s que você já processou, para tratar cada mensagem uma vez só.
+- Para ver quais conversas tiveram movimento, use [`GET /v1/conversations`](/pt-BR/api/conversations).
+- Com uma chave de workspace, adicione `x-whatsapp-number-id`. Referência completa: [Histórico de mensagens](/pt-BR/api/messages/history).
+
 ## Relacionados
 
 - [Conceito de webhooks](/pt-BR/concepts/webhooks)
