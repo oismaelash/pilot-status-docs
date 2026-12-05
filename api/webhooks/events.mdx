@@ -153,7 +153,8 @@ Delivery resumes on its own as soon as you upgrade to a paid plan or buy a messa
 Every message event carries two distinct IDs:
 
 - `messageId` — WhatsApp/provider message ID (e.g. `key.id`). Exception: on a `message.failed` sent by the worker or for the plan limit it carries the internal id instead, and the reconciler's flat body has no `messageId` — see `message.failed` below.
-- `id` — Pilot Status internal message ID. Same value as the `id` in the `HTTP 202` of `POST /v1/messages/send`.
+- `internalMessageId`: Pilot Status internal message ID on outbound status events (`message.sent`, `message.delivered`, `message.read`, `message.failed`). Same value as the `id` in the `HTTP 202` of `POST /v1/messages/send`, so it is the key to match a status event to your send.
+- `id`: Pilot Status internal message ID, when the event has one. To correlate outbound status events with your send, read `internalMessageId`.
 - `numberId` — the **public** ID of the number that handled the event. On every `number.*` event it is now always the WhatsApp **number** ID (see the [breaking change](#number-payload) on the `number.*` family).
 - `correlationId` — present when the event correlates to a prior send (same value as the `202` `correlationId`).
 - `quotedMessageId` — on `message.reply`, the `messageId` of the quoted original message (equals the `messageId` of the original `message.sent`).
@@ -164,11 +165,44 @@ After an accepted send, the API returns **HTTP 202** with **`id`** and **`correl
 
 | `202` field | Webhook equivalent |
 | --- | --- |
-| **`id`** | **`id`** on `message.sent` / `message.delivered` / `message.read` / `message.failed` (same value). |
+| **`id`** | **`data.internalMessageId`** on `message.sent` / `message.delivered` / `message.read` / `message.failed` (same value). On the flat `message.failed` shape it is at the top level. |
 | **`correlationId`** | May repeat on outbound status events and on **`message.reply`** / **`message.received`** when correlated to the send. |
 | _(not in `202`)_ | WhatsApp **`messageId`** — only appears from `message.sent` onward. |
 
 On **`message.reply`**: **`quotedMessageId`** = the **`messageId`** of the original **`message.sent`**; the reply's own **`messageId`** is the **new** inbound message. Use `quotedMessageId` (and `correlationId` when present) to match the reply to your prior send.
+
+#### Example: from the send response to the webhook
+
+The `id` you get back from the send is the `data.internalMessageId` of every status event of that message:
+
+<CodeGroup>
+
+```json 1. POST /v1/messages/send (HTTP 202)
+{
+  "id": "cmm04obm46zz0qv4ycjp8x6r2",
+  "correlationId": "corr_123",
+  "status": "QUEUED",
+  "createdAt": "2026-02-24T15:00:04.000Z"
+}
+```
+
+```json 2. Webhook message.delivered
+{
+  "event": "message.delivered",
+  "data": {
+    "messageId": "A52298BB1619CB5EC464BEFB8A3ACB94",
+    "internalMessageId": "cmm04obm46zz0qv4ycjp8x6r2",
+    "correlationId": "corr_123",
+    "to": "+5511999999999",
+    "fromMe": true,
+    "createdAt": "2026-02-24T15:00:06.000Z"
+  }
+}
+```
+
+</CodeGroup>
+
+Good practice: store the `202` `id` with your own record and look the record up by `data.internalMessageId` when a status event arrives. Keep `data.messageId` as well: a later `message.reply` quotes it in `quotedMessageId`.
 
 ## `message.*` payload
 
@@ -181,7 +215,8 @@ On **`message.reply`**: **`quotedMessageId`** = the **`messageId`** of the origi
 | `to` | always | recipient in E.164; `""` under PII redaction |
 | `numberId` | always | public ID of the number that handled the message |
 | `messageId` | always | WhatsApp/provider message ID (`null` before the provider returns one) |
-| `id` | always | Pilot Status internal ID (= `id` from the `HTTP 202`) |
+| `id` | conditional | Pilot Status internal ID, when the event has one. On outbound status events, correlate with `internalMessageId` |
+| `internalMessageId` | outbound | Pilot Status internal ID on `message.sent` / `delivered` / `read` / `failed` (= `id` from the `HTTP 202`) |
 | `type` | always | `text`, `image`, `audio`, `video`, `document`, `location`, `contacts`, `sticker` or `reaction` |
 | `fromMe` | always | boolean — `true` on outbound events, `false` on inbound |
 | `createdAt` | always | ISO 8601 — when the **message** happened, as reported by the provider (not when we ingested it) |
@@ -200,6 +235,7 @@ On **`message.reply`**: **`quotedMessageId`** = the **`messageId`** of the origi
 | `mimeType` | conditional | MIME type of the media (for example `image/jpeg`) — on `message.received`, `message.reply`, `message.group` and `message.newsletter` with media |
 | `forwarded` | conditional | `true` when the message was forwarded (`message.received`, `message.reply`, `message.group`); omitted otherwise |
 | `mentions` | conditional | `message.group` only: array of `{ participantId, participantPhone, participantName }`, one per mentioned participant (each key present when known); omitted when there are no mentions |
+| `isGif` | conditional | `mediaType: "video"` only: `true` when WhatsApp sent the video as a GIF (plays on loop, no sound), `false` otherwise |
 | `groupName` | conditional | group name (`message.group` only) |
 | `groupId` | conditional | group JID (`message.group` only) |
 | `newsletterName` | conditional | channel name (`message.newsletter` only) |
@@ -233,6 +269,7 @@ On a QR number, a `from` that is not E.164 means WhatsApp hid the phone and Pilo
     "numberId": "cmm0abc123",
     "messageId": "A52298BB1619CB5EC464BEFB8A3ACB94",
     "id": "cmm04obm46zz0qv4ycjp8x6r2",
+    "internalMessageId": "cmm04obm46zz0qv4ycjp8x6r2",
     "type": "text",
     "fromMe": true,
     "content": "sent text",
@@ -253,6 +290,7 @@ On a QR number, a `from` that is not E.164 means WhatsApp hid the phone and Pilo
     "numberId": "cmm0abc123",
     "messageId": "A52298BB1619CB5EC464BEFB8A3ACB94",
     "id": "cmm04obm46zz0qv4ycjp8x6r2",
+    "internalMessageId": "cmm04obm46zz0qv4ycjp8x6r2",
     "type": "text",
     "fromMe": true,
     "content": "sent text",
@@ -267,6 +305,10 @@ On a QR number, a `from` that is not E.164 means WhatsApp hid the phone and Pilo
   `message.read` only fires when the recipient has **WhatsApp read receipts** enabled.
 </Note>
 
+<Note>
+  **Read implies delivered.** If the provider reports a message as read without having reported it as delivered (common for messages sent to groups), we send `message.delivered` first (with `deliveredAt`) and then `message.read`, so a webhook subscribed only to `message.delivered` still receives the delivery. Delivered then read sends only `message.read`; a repeated read sends nothing.
+</Note>
+
 ```json
 {
   "event": "message.read",
@@ -276,6 +318,7 @@ On a QR number, a `from` that is not E.164 means WhatsApp hid the phone and Pilo
     "numberId": "cmm0abc123",
     "messageId": "A52298BB1619CB5EC464BEFB8A3ACB94",
     "id": "cmm04obm46zz0qv4ycjp8x6r2",
+    "internalMessageId": "cmm04obm46zz0qv4ycjp8x6r2",
     "type": "text",
     "fromMe": true,
     "content": "sent text",
@@ -429,6 +472,10 @@ The contact's **new** text is in `content`; the **quoted** original message text
 ```
 
 ### message.group
+
+<Tip>
+  **Turn on groups for a QR Code number.** Group messages reach a QR Code number only when an active webhook that covers the number subscribes to `message.group`, or to `"*"`, which includes every event. Until then, group messages are not received or stored, and `GET /v1/messages/group` returns an empty list. To enable groups, add `message.group` to the events of a [webhook](/api/webhooks/events) that covers the number. If you set `settings.ignoreGroups` on the [number](/api/numbers/settings), that setting takes precedence over the webhook subscription.
+</Tip>
 
 A group message that replies to another message and mentions a participant. `participantId` stays the same for the same person across messages, reactions, edits, deletions and mentions, so use it as the key when `participantPhone` is absent.
 
@@ -764,6 +811,16 @@ To react to a contact's message yourself, see [Reactions](/api/messages/reaction
   **Official numbers: `message.edited` and `message.deleted` only for numbers in coexistence.** The Cloud API sends the [`edit`](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/edit) and [`revoke`](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/revoke) webhooks only to numbers also connected to the WhatsApp Business app ("Coexistence"). An official number that is not in coexistence never receives these two events. `message.reaction` fires on every official number ([Meta reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/reaction)).
 </Warning>
 
+When each event fires:
+
+| Event | Fires when | QR Code numbers | Meta Cloud API numbers |
+| --- | --- | --- | --- |
+| `message.reaction` | a contact adds or removes a reaction | yes | yes |
+| `message.edited` | a contact edits a message they sent | yes | only in coexistence |
+| `message.deleted` | a contact deletes a message for everyone | yes | only in coexistence |
+
+They fire in direct chats and in groups (`data.isGroup`). On a QR Code number, a message deleted for everyone is also left out of the API message lists, such as [`GET /v1/messages/group`](/api/messages/group-messages).
+
 A reaction (QR Code number):
 
 ```json
@@ -859,6 +916,17 @@ In groups, `data.from` is unchanged; key on `data.participantId` to match the pa
 - **Nothing changes in the events you already receive.** A reaction in a 1:1 chat on a QR Code number keeps arriving as `message.received` (`content: "Reaction: 👍"`) too; subscribe to `message.reaction` to get the target message and the removal.
 - Changes replayed when a number is paired (history) are **not** sent.
 - `"*"` includes the three events.
+
+### Edited messages in the API
+
+When a contact edits a message, Pilot Status updates the **original** message in place: `text` becomes the edited text and `editedAt` is set. This works in direct chats and groups, on official and QR numbers. The message keeps its `id` and `externalMessageId`, so [`GET /v1/messages/history`](/api/messages/history), [`GET /v1/messages/group`](/api/messages/group-messages) and [`GET /v1/messages/unread`](/api/messages/unread) return the edited text with `editedAt`. The dashboard shows the message as **edited**.
+
+To keep your system in sync, either:
+
+- on `message.edited`, find the message by `data.originalInternalMessageId` (the message `id`) or `data.originalMessageId` (the message `externalMessageId`) and replace its text with `data.text`; or
+- poll the message history and compare `editedAt`.
+
+If the original message was never stored (for example, it was sent before the number was connected), `data.originalInternalMessageId` is `null` and the history keeps the edited text as a separate message.
 
 ## `flow.*` payload
 
