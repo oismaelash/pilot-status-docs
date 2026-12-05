@@ -2655,7 +2655,7 @@
     "/v1/numbers/{id}/status": {
       "get": {
         "summary": "Number connection status",
-        "description": "Syncs and returns the number's current connection state (OPEN/CONNECTING/CLOSE). Meta numbers return OPEN. A Meta number created by POST /v1/numbers/remote-pairing answers PENDING while the end user is still inside the Embedded Signup dialog and EXPIRED once that window closed without completion — both carry `expiresAt`. A 200 does NOT mean connected: poll until `state` is OPEN and stop on EXPIRED. Useful to poll after creating/connecting. On a Meta number `state` is always `OPEN` (no `checkedAt`/`lastKnownAt`) and the response carries `sendable` and `health` (`status`, `code`, `reason`, `qualityRating`, `metaStatus`) — read those to know whether the number can send.",
+        "description": "Syncs and returns the number's current connection state (OPEN/CONNECTING/CLOSE). Meta numbers return OPEN. A Meta number created by POST /v1/numbers/remote-pairing answers PENDING while the end user is still inside the Embedded Signup dialog and EXPIRED once that window closed without completion — both carry `expiresAt`. A 200 does NOT mean connected: poll until `state` is OPEN and stop on EXPIRED. Useful to poll after creating/connecting. On a Meta number `state` is always `OPEN` (no `checkedAt`/`lastKnownAt`) and the response carries `sendable` and `health` (`status`, `code`, `reason`, `qualityRating`, `metaStatus`) — read those to know whether the number can send. With `waitFor=connected` the request waits until the number is connected (or `timeoutSeconds` pass, or the Meta signup window ends) and the body adds `waited` and `timedOut`; it returns at once when the number is already connected. At most 5 concurrent waits per workspace: one more answers 429 TOO_MANY_WAITS with Retry-After.",
         "tags": [
           "Numbers"
         ],
@@ -2670,6 +2670,32 @@
               "type": "string"
             },
             "example": "cm0numberid000000000000000"
+          },
+          {
+            "name": "waitFor",
+            "in": "query",
+            "required": false,
+            "description": "`connected`: hold the request until the number is connected.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "connected"
+              ]
+            },
+            "example": "connected"
+          },
+          {
+            "name": "timeoutSeconds",
+            "in": "query",
+            "required": false,
+            "description": "With waitFor=connected: seconds to wait, 1-90 (default 60). Above 90 answers 400.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 60
+            },
+            "example": 60
           }
         ],
         "responses": {
@@ -2716,6 +2742,16 @@
                       "type": "string",
                       "description": "ISO 8601 end of the pairing window. Only on PENDING/EXPIRED.",
                       "example": "2026-08-04T18:27:31.000Z"
+                    },
+                    "waited": {
+                      "type": "boolean",
+                      "description": "Only with waitFor=connected. false = the number was already connected and the answer came at once.",
+                      "example": true
+                    },
+                    "timedOut": {
+                      "type": "boolean",
+                      "description": "Only with waitFor=connected. true = timeoutSeconds passed without a connection; call again.",
+                      "example": false
                     }
                   }
                 },
@@ -2790,7 +2826,15 @@
             }
           },
           "429": {
-            "description": "Rate limit exceeded",
+            "description": "Too many concurrent waits in the workspace (`TOO_MANY_WAITS`); retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2805,7 +2849,8 @@
                   }
                 },
                 "example": {
-                  "error": "Too many requests"
+                  "error": "Too many concurrent waits",
+                  "code": "TOO_MANY_WAITS"
                 }
               }
             }
