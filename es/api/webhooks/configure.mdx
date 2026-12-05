@@ -76,6 +76,21 @@ Un webhook pertenece a un único número de WhatsApp.
 - `GET /v1/webhooks` lista solo los webhooks visibles para el alcance de la clave (una clave con alcance de número ve solo los webhooks de su propio número). Un webhook fuera del alcance de la clave devuelve **404 `WEBHOOK_NOT_FOUND`**.
 - Un token OAuth/MCP con permiso solo sobre algunos números debe enviar `x-whatsapp-number-id` en cada uno de estos endpoints; de lo contrario, **400 `NUMBER_REQUIRED`**.
 
+### Mover un webhook a otro número
+
+`PATCH /v1/webhooks/{id}` con `whatsappNumberId` mueve el webhook a otro número del workspace. Conserva el mismo `id`, el `secret` de firma, los registros de entrega y el reenvío, así que tu receptor no necesita cambiar ni rotar nada.
+
+```bash
+curl -X PATCH "https://pilotstatus.com.br/v1/webhooks/wh_abc" \
+  -H "x-api-key: ps_tu_clave_del_tenant" \
+  -H "Content-Type: application/json" \
+  -d '{ "whatsappNumberId": "num_nuevo" }'
+```
+
+- El destino debe ser un número **activo** de tu workspace (no uno eliminado).
+- Solo puedes moverlo a un número que tu clave alcance. Una clave por número solo puede apuntar a su propio número, y una clave o token restringido a un número no puede sacar el webhook de él: **403**.
+- Si otro webhook ya entrega la misma `url` para el número de destino: **409 `WEBHOOK_DUPLICATE`**.
+
 ## El objeto webhook
 
 `GET /v1/webhooks` devuelve un arreglo de estos, y `GET /v1/webhooks/{id}` uno de ellos:
@@ -96,6 +111,7 @@ Un webhook pertenece a un único número de WhatsApp.
   "lastTriggered": "2026-06-28T09:59:00.000Z",
   "whatsappInstanceIds": [],
   "whatsappNumberIds": ["num_01HZX..."],
+  "orphaned": false,
   "circuitOpen": false,
   "circuitOpenedAt": null,
   "circuitSuccessPct": null,
@@ -114,6 +130,7 @@ Un webhook pertenece a un único número de WhatsApp.
 | `hasSecret` | Si las entregas están firmadas. El secreto en sí nunca se devuelve en una lectura. |
 | `lastTriggered` | Cuándo ocurrió el último intento de entrega, o `null`. |
 | `whatsappNumberIds` | El número al que está suscrito el webhook. |
+| `orphaned` | `true` cuando el webhook está activo, pero todos los números vinculados a él fueron eliminados: no recibe nada. Para corregirlo, muévelo a un número activo con `PATCH` y `whatsappNumberId` ([detalles](#mover-un-webhook-a-otro-número)). |
 | `circuitOpen`, `circuitOpenedAt`, `circuitSuccessPct`, `heldCount`, `droppedCount` | El estado de la [pausa automática](#pausa-automática-y-reactivate). |
 
 `POST` responde la fila almacenada (de `id` a `updatedAt`) más `hasSecret` y `secret`; `PATCH` responde solo la fila almacenada: sin `hasSecret`, sin estado de pausa, sin ids de número. Vuelve a leerlos con `GET`.
@@ -217,7 +234,9 @@ cuando el evento lo tenía.
 | --- | --- |
 | Crear sin un número (clave con alcance de tenant, sin `whatsappNumberId` / encabezado) | **400 `NUMBER_REQUIRED`** |
 | `whatsappNumberId` distinto del número de una clave con alcance de número | **400 `NUMBER_MISMATCH`** |
-| `whatsappNumberId` en `PATCH` (el número no se puede cambiar después de la creación: elimina y vuelve a crear) | **400 `NUMBER_RESCOPE_NOT_SUPPORTED`** |
+| `whatsappNumberId` en `PATCH` apuntando a un número que la clave no alcanza (clave por número apuntando a otro número, o clave restringida a un número) | **403** |
+| `whatsappNumberId` en `PATCH` apuntando a un número eliminado o fuera de tu workspace | **404 `NUMBER_NOT_FOUND`** |
+| `PATCH` que mueve el webhook a un número donde otro webhook ya usa la misma `url` | **409 `WEBHOOK_DUPLICATE`** |
 | Cuerpo de `POST` / `PATCH` que no es JSON válido, incluido el vacío; no se crea ni se cambia nada | **400 `INVALID_BODY`**: `"The request body is not valid JSON \| O corpo da requisição não é um JSON válido"` |
 | Cuerpo de `POST` / `PATCH` que es JSON válido pero no un objeto (`null`, una cadena, un número) | **400 `INVALID_BODY`**: `"The request body must be a JSON object \| O corpo da requisição deve ser um objeto JSON"` |
 | Un campo de tipo incorrecto, un arreglo como cuerpo, una `url` que no es una URL, un `name` de más de 100 caracteres | **400** `{ "error": "Validation error", "details": { … } }`: sin `code`; `details.fieldErrors` indica el campo |

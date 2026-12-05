@@ -1694,7 +1694,7 @@
       },
       "delete": {
         "summary": "Remover número",
-        "description": "Exclui o número com um soft delete de 30 dias. O aparelho pareado é desconectado na hora; o número em si é mantido até `restorableUntil` (devolvido na resposta) e depois apagado de vez por um job. Dentro da janela: `POST /v1/numbers/{id}/restore` traz de volta (é preciso reconectar) e `DELETE /v1/numbers/{id}/purge` destrói na hora. Enquanto o número está na janela, criar o MESMO telefone de novo devolve `409 NUMBER_SOFT_DELETED` — um fluxo de excluir-e-recriar precisa purgar antes. Número excluído não é cobrado na próxima virada do Pay As You Go; nos outros planos, excluir NÃO reduz a capacidade paga (veja `DELETE /v1/subscription/extra-numbers`). `{id}` aceita o id do número ou o id da instância.",
+        "description": "Exclui o número com um soft delete de 30 dias. O aparelho pareado é desconectado na hora; o número em si é mantido até `restorableUntil` (devolvido na resposta) e depois apagado de vez por um job. Dentro da janela: `POST /v1/numbers/{id}/restore` traz de volta (é preciso reconectar) e `DELETE /v1/numbers/{id}/purge` destrói na hora. Enquanto o número está na janela, criar o MESMO telefone de novo devolve `409 NUMBER_SOFT_DELETED` — um fluxo de excluir-e-recriar precisa purgar antes. Número excluído não é cobrado na próxima virada do Pay As You Go; nos outros planos, excluir NÃO reduz a capacidade paga (veja `DELETE /v1/subscription/extra-numbers`). `{id}` aceita o id do número ou o id da instância. A resposta lista `orphanedWebhooks` (sempre presente, vazio quando não há nenhum): webhooks ligados só a este número, que não recebem nada até serem movidos para outro número com `PATCH /v1/webhooks/{id}` ou até o número ser restaurado. Quando o número é purgado depois dos 30 dias, os webhooks que ficaram sem número são desativados (`active: false`), não excluídos.",
         "tags": [
           "Numbers"
         ],
@@ -1718,7 +1718,44 @@
               "application/json": {
                 "example": {
                   "ok": true,
-                  "restorableUntil": "2026-10-23T12:33:06.604Z"
+                  "restorableUntil": "2026-10-23T12:33:06.604Z",
+                  "orphanedWebhooks": [
+                    {
+                      "id": "wh_01HZX...",
+                      "name": "n8n",
+                      "url": "https://hooks.acme.com/whatsapp"
+                    }
+                  ]
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "restorableUntil": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "orphanedWebhooks": {
+                      "type": "array",
+                      "description": "Webhooks ligados só a este número. Não recebem nada até serem movidos para outro número ou até o número ser restaurado.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -19923,6 +19960,10 @@
                         },
                         "description": "O número em que este webhook está inscrito."
                       },
+                      "orphaned": {
+                        "type": "boolean",
+                        "description": "`true` quando o webhook está ativo, mas todos os números ligados a ele foram excluídos: ele não recebe nada. Mova-o com `PATCH /v1/webhooks/{id}` e um `whatsappNumberId` ativo."
+                      },
                       "whatsappInstanceIds": {
                         "type": "array",
                         "items": {
@@ -19981,6 +20022,7 @@
                     "whatsappNumberIds": [
                       "num_01HZX..."
                     ],
+                    "orphaned": false,
                     "circuitOpen": false,
                     "circuitOpenedAt": null,
                     "circuitSuccessPct": null,
@@ -20932,7 +20974,7 @@
       },
       "patch": {
         "summary": "Atualizar webhook",
-        "description": "Atualiza um webhook: qualquer subconjunto de `name`, `url`, `active` (`false` interrompe as entregas sem excluir) e `events`. `events` SUBSTITUI a lista inteira de assinaturas — lista vazia = não dispara nada; `\"*\"` = todos os eventos, inclusive o `lead.received`; eventos que o provedor do número não emite são descartados. Campos desconhecidos no corpo são ignorados. O número do webhook NÃO pode ser trocado pela API pública (`400 NUMBER_RESCOPE_NOT_SUPPORTED`) — exclua e recrie. Apontar para uma URL que outro webhook já usa no mesmo número → `409 WEBHOOK_DUPLICATE`. `404 WEBHOOK_NOT_FOUND` se não for visível para quem chama.\n\nResponde a linha atualizada do webhook — sem `secret`, e sem `hasSecret` nem o estado da pausa (leia-os com `GET`). Editar nunca troca o segredo.\n\nPermissões: `webhooks:manage` (Proprietário ou Admin com chave de conta ou token OAuth/MCP).",
+        "description": "Atualiza um webhook: qualquer subconjunto de `name`, `url`, `active` (`false` interrompe as entregas sem excluir) e `events`. `events` SUBSTITUI a lista inteira de assinaturas — lista vazia = não dispara nada; `\"*\"` = todos os eventos, inclusive o `lead.received`; eventos que o provedor do número não emite são descartados. Campos desconhecidos no corpo são ignorados. `whatsappNumberId` move o webhook para outro número ativo do workspace, mantendo o mesmo id, o segredo de assinatura, os logs de entrega e o reenvio; só números que a chave alcança (chave por número ou chave restrita a um número não sai dele → `403`), número excluído ou desconhecido → `404 NUMBER_NOT_FOUND`, e a mesma URL já ligada ao número de destino por outro webhook → `409 WEBHOOK_DUPLICATE`. Apontar para uma URL que outro webhook já usa no mesmo número → `409 WEBHOOK_DUPLICATE`. `404 WEBHOOK_NOT_FOUND` se não for visível para quem chama.\n\nResponde a linha atualizada do webhook — sem `secret`, e sem `hasSecret` nem o estado da pausa (leia-os com `GET`). Editar nunca troca o segredo.\n\nPermissões: `webhooks:manage` (Proprietário ou Admin com chave de conta ou token OAuth/MCP).",
         "tags": [
           "Webhooks"
         ],
@@ -21010,6 +21052,11 @@
                     "minimum": 1000,
                     "maximum": 15000,
                     "description": "**Só para a equipe da Pilot Status.** Prazo de entrega deste webhook em ms, inteiro de 1000 a 15000; `null` o remove (volta ao padrão de 10 s). Enviar a chave — inclusive com `null` — com qualquer outra credencial → `403 DELIVERY_TIMEOUT_STAFF_ONLY`. Keys `ps_` clássicas nunca são da equipe."
+                  },
+                  "whatsappNumberId": {
+                    "type": "string",
+                    "description": "Move o webhook para este número (um número ativo do workspace que a chave alcança). Mesmo id, segredo de assinatura e logs de entrega.",
+                    "example": "num_01HZY..."
                   }
                 }
               }
@@ -21142,13 +21189,6 @@
                     "value": {
                       "error": "URL de webhook recusada: host de loopback (localhost)",
                       "code": "INVALID_WEBHOOK_URL"
-                    }
-                  },
-                  "rescope": {
-                    "summary": "`whatsappNumberId` no PATCH",
-                    "value": {
-                      "error": "whatsappNumberId cannot be changed via the public API — delete and recreate the webhook",
-                      "code": "NUMBER_RESCOPE_NOT_SUPPORTED"
                     }
                   },
                   "numberRequired": {

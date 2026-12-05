@@ -76,6 +76,21 @@ Um webhook pertence a um único número do WhatsApp.
 - `GET /v1/webhooks` lista apenas os webhooks visíveis no escopo da chave (uma chave com escopo de número vê apenas os webhooks do seu próprio número). Um webhook fora do escopo da chave retorna **404 `WEBHOOK_NOT_FOUND`**.
 - Um token OAuth/MCP com acesso só a alguns números precisa enviar `x-whatsapp-number-id` em todos estes endpoints — caso contrário, **400 `NUMBER_REQUIRED`**.
 
+### Mover um webhook para outro número
+
+`PATCH /v1/webhooks/{id}` com `whatsappNumberId` move o webhook para outro número do workspace. Ele mantém o mesmo `id`, o mesmo `secret` de assinatura, os logs de entrega e o reenvio, então o seu receptor não precisa mudar nem rotacionar nada.
+
+```bash
+curl -X PATCH "https://pilotstatus.com.br/v1/webhooks/wh_abc" \
+  -H "x-api-key: ps_sua_chave_do_tenant" \
+  -H "Content-Type: application/json" \
+  -d '{ "whatsappNumberId": "num_novo" }'
+```
+
+- O destino precisa ser um número **ativo** do seu workspace (não um número excluído).
+- Só dá para mover para um número que a sua chave alcança. Uma chave por número só pode apontar para o próprio número, e uma chave ou token restrito a um número não consegue tirar o webhook dele: **403**.
+- Se outro webhook já entrega a mesma `url` para o número de destino: **409 `WEBHOOK_DUPLICATE`**.
+
 ## O objeto webhook
 
 `GET /v1/webhooks` devolve uma lista destes, e `GET /v1/webhooks/{id}` um deles:
@@ -96,6 +111,7 @@ Um webhook pertence a um único número do WhatsApp.
   "lastTriggered": "2026-06-28T09:59:00.000Z",
   "whatsappInstanceIds": [],
   "whatsappNumberIds": ["num_01HZX..."],
+  "orphaned": false,
   "circuitOpen": false,
   "circuitOpenedAt": null,
   "circuitSuccessPct": null,
@@ -114,6 +130,7 @@ Um webhook pertence a um único número do WhatsApp.
 | `hasSecret` | Se as entregas são assinadas. O segredo em si nunca é devolvido por uma leitura. |
 | `lastTriggered` | Quando aconteceu a última tentativa de entrega, ou `null`. |
 | `whatsappNumberIds` | O número em que o webhook está inscrito. |
+| `orphaned` | `true` quando o webhook está ativo, mas todos os números ligados a ele foram excluídos: ele não recebe nada. Para corrigir, mova-o para um número ativo com `PATCH` e `whatsappNumberId` ([detalhes](#mover-um-webhook-para-outro-número)). |
 | `circuitOpen`, `circuitOpenedAt`, `circuitSuccessPct`, `heldCount`, `droppedCount` | O estado da [pausa automática](#pausa-automática-e-reactivate). |
 
 O `POST` responde a linha gravada (de `id` a `updatedAt`) mais `hasSecret` e `secret`; o `PATCH` responde só a linha gravada — sem `hasSecret`, sem o estado da pausa, sem os ids de número. Leia-os de novo com `GET`.
@@ -217,7 +234,9 @@ quando o evento o tinha.
 | --- | --- |
 | Criar sem um número (chave com escopo de tenant, sem `whatsappNumberId` / cabeçalho) | **400 `NUMBER_REQUIRED`** |
 | `whatsappNumberId` difere do número de uma chave com escopo de número | **400 `NUMBER_MISMATCH`** |
-| `whatsappNumberId` no `PATCH` (o número não pode ser alterado após a criação — exclua e recrie) | **400 `NUMBER_RESCOPE_NOT_SUPPORTED`** |
+| `whatsappNumberId` no `PATCH` apontando para um número que a chave não alcança (chave por número apontando para outro número, ou chave restrita a um número) | **403** |
+| `whatsappNumberId` no `PATCH` apontando para um número excluído ou fora do seu workspace | **404 `NUMBER_NOT_FOUND`** |
+| `PATCH` que move o webhook para um número em que outro webhook já usa a mesma `url` | **409 `WEBHOOK_DUPLICATE`** |
 | Corpo de `POST` / `PATCH` que não é JSON válido, inclusive vazio — nada é criado nem alterado | **400 `INVALID_BODY`** — `"The request body is not valid JSON \| O corpo da requisição não é um JSON válido"` |
 | Corpo de `POST` / `PATCH` que é JSON válido mas não é objeto (`null`, uma string, um número) | **400 `INVALID_BODY`** — `"The request body must be a JSON object \| O corpo da requisição deve ser um objeto JSON"` |
 | Campo com tipo errado, uma lista como corpo, uma `url` que não é URL, um `name` com mais de 100 caracteres | **400** `{ "error": "Validation error", "details": { … } }` — sem `code`; `details.fieldErrors` diz o campo |

@@ -1694,7 +1694,7 @@
       },
       "delete": {
         "summary": "Delete number",
-        "description": "Deletes the number with a 30-day SOFT delete. The paired device is logged out right away; the number itself is kept until `restorableUntil` (returned in the response) and then purged for good by a background job. Within the window: `POST /v1/numbers/{id}/restore` brings it back (reconnection required), `DELETE /v1/numbers/{id}/purge` destroys it immediately. While the number sits in the window, creating the SAME phone again returns `409 NUMBER_SOFT_DELETED`, so a delete-and-recreate flow must purge first. A deleted number is not charged on the next Pay As You Go cycle; on the other plans deleting does NOT reduce paid capacity (see `DELETE /v1/subscription/extra-numbers`). `{id}` accepts the number id or the instance id.",
+        "description": "Deletes the number with a 30-day SOFT delete. The paired device is logged out right away; the number itself is kept until `restorableUntil` (returned in the response) and then purged for good by a background job. Within the window: `POST /v1/numbers/{id}/restore` brings it back (reconnection required), `DELETE /v1/numbers/{id}/purge` destroys it immediately. While the number sits in the window, creating the SAME phone again returns `409 NUMBER_SOFT_DELETED`, so a delete-and-recreate flow must purge first. A deleted number is not charged on the next Pay As You Go cycle; on the other plans deleting does NOT reduce paid capacity (see `DELETE /v1/subscription/extra-numbers`). `{id}` accepts the number id or the instance id. The response lists `orphanedWebhooks` (always present, empty when none): webhooks linked only to this number, which receive nothing until moved to another number with `PATCH /v1/webhooks/{id}` or until the number is restored. When the number is purged after the 30 days, webhooks left with no number are deactivated (`active: false`), not deleted.",
         "tags": [
           "Numbers"
         ],
@@ -1718,7 +1718,44 @@
               "application/json": {
                 "example": {
                   "ok": true,
-                  "restorableUntil": "2026-10-23T12:33:06.604Z"
+                  "restorableUntil": "2026-10-23T12:33:06.604Z",
+                  "orphanedWebhooks": [
+                    {
+                      "id": "wh_01HZX...",
+                      "name": "n8n",
+                      "url": "https://hooks.acme.com/whatsapp"
+                    }
+                  ]
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "restorableUntil": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "orphanedWebhooks": {
+                      "type": "array",
+                      "description": "Webhooks linked only to this number. They receive nothing until moved to another number or until the number is restored.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -19923,6 +19960,10 @@
                         },
                         "description": "The number this webhook is subscribed to."
                       },
+                      "orphaned": {
+                        "type": "boolean",
+                        "description": "`true` when the webhook is active but every number it is linked to was deleted: it receives nothing. Move it with `PATCH /v1/webhooks/{id}` and a live `whatsappNumberId`."
+                      },
                       "whatsappInstanceIds": {
                         "type": "array",
                         "items": {
@@ -19981,6 +20022,7 @@
                     "whatsappNumberIds": [
                       "num_01HZX..."
                     ],
+                    "orphaned": false,
                     "circuitOpen": false,
                     "circuitOpenedAt": null,
                     "circuitSuccessPct": null,
@@ -20932,7 +20974,7 @@
       },
       "patch": {
         "summary": "Update webhook",
-        "description": "Updates a webhook: any subset of `name`, `url`, `active` (`false` stops deliveries without deleting) and `events`. `events` REPLACES the full subscription list — empty list = dispatches nothing; `\"*\"` = all events, `lead.received` included; events the number's provider cannot emit are dropped. Unknown body fields are ignored. The webhook's number CANNOT be changed via the public API (`400 NUMBER_RESCOPE_NOT_SUPPORTED`) — delete and recreate. Repointing onto a URL another webhook already uses on the same number → `409 WEBHOOK_DUPLICATE`. `404 WEBHOOK_NOT_FOUND` if not visible to the caller.\n\nAnswers the updated webhook row — without `secret`, and without `hasSecret` or the pause status (read them with `GET`). Editing never changes the secret.\n\nPermissions: `webhooks:manage` (Owner or Admin with an account key or OAuth/MCP token).",
+        "description": "Updates a webhook: any subset of `name`, `url`, `active` (`false` stops deliveries without deleting) and `events`. `events` REPLACES the full subscription list — empty list = dispatches nothing; `\"*\"` = all events, `lead.received` included; events the number's provider cannot emit are dropped. Unknown body fields are ignored. `whatsappNumberId` moves the webhook to another live number of the workspace, keeping the same id, signing secret, delivery logs and redelivery; only numbers the key can reach (a number-scoped key or a key narrowed to a number cannot leave it → `403`), a deleted or unknown number → `404 NUMBER_NOT_FOUND`, and the same URL already linked to the target number by another webhook → `409 WEBHOOK_DUPLICATE`. Repointing onto a URL another webhook already uses on the same number → `409 WEBHOOK_DUPLICATE`. `404 WEBHOOK_NOT_FOUND` if not visible to the caller.\n\nAnswers the updated webhook row — without `secret`, and without `hasSecret` or the pause status (read them with `GET`). Editing never changes the secret.\n\nPermissions: `webhooks:manage` (Owner or Admin with an account key or OAuth/MCP token).",
         "tags": [
           "Webhooks"
         ],
@@ -21010,6 +21052,11 @@
                     "minimum": 1000,
                     "maximum": 15000,
                     "description": "**Pilot Status staff only.** Per-webhook delivery deadline in ms, integer 1000–15000; `null` clears it (back to the 10 s default). Sending the key at all — `null` included — with any other credential → `403 DELIVERY_TIMEOUT_STAFF_ONLY`. Classic `ps_` keys are never staff."
+                  },
+                  "whatsappNumberId": {
+                    "type": "string",
+                    "description": "Moves the webhook to this number (a live number of the workspace that the key can reach). Same id, signing secret and delivery logs.",
+                    "example": "num_01HZY..."
                   }
                 }
               }
@@ -21142,13 +21189,6 @@
                     "value": {
                       "error": "URL de webhook recusada: host de loopback (localhost)",
                       "code": "INVALID_WEBHOOK_URL"
-                    }
-                  },
-                  "rescope": {
-                    "summary": "`whatsappNumberId` on PATCH",
-                    "value": {
-                      "error": "whatsappNumberId cannot be changed via the public API — delete and recreate the webhook",
-                      "code": "NUMBER_RESCOPE_NOT_SUPPORTED"
                     }
                   },
                   "numberRequired": {
