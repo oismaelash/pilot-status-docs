@@ -1,0 +1,87 @@
+---
+title: "GET /v1/messages/search — Buscar mensagens"
+description: "Busca no texto das mensagens em todas as conversas de um número, ou de todos os números que a sua chave enxerga."
+mode: "wide"
+---
+
+Busca no **texto das mensagens através das conversas** (trecho, sem diferenciar maiúsculas), da mais nova para a mais antiga.
+
+## Endpoint
+
+`GET https://pilotstatus.com.br/v1/messages/search`
+
+<Note>
+  **Escopo:** uma chave de número (ou uma chave da conta com [`x-whatsapp-number-id`](/pt-BR/api/authentication)) busca no seu número; uma chave limitada a alguns números busca neles; uma chave da conta busca em todos os números do workspace, a menos que `numberId` restrinja.
+
+  **Tokens OAuth / MCP e chaves da conta** também precisam da permissão `chat:read` (papéis `AGENT`, `ADMIN`, `OWNER`); `ANALYST` é recusado com `403 PERMISSION_DENIED`.
+</Note>
+
+## Parâmetros de consulta
+
+<ParamField query="q" type="string" required>
+  Texto a buscar, 2–100 caracteres.
+</ParamField>
+
+<ParamField query="numberId" type="string">
+  Só este número de WhatsApp. Precisa ser um que a sua credencial acessa.
+</ParamField>
+
+<ParamField query="contact" type="string">
+  Só conversas com este telefone (comparam-se os dígitos).
+</ParamField>
+
+<ParamField query="conversationId" type="string">
+  Só esta conversa.
+</ParamField>
+
+<ParamField query="from" type="string">
+  Limite inferior ISO-8601. Padrão: 90 dias antes de `to`.
+</ParamField>
+
+<ParamField query="to" type="string">
+  Limite superior ISO-8601. Padrão: agora. O período não pode passar de 365 dias.
+</ParamField>
+
+<ParamField query="direction" type="string">
+  `inbound` (recebidas) ou `outbound` (enviadas).
+</ParamField>
+
+<ParamField query="cursor" type="string">
+  O `cursor` da resposta anterior, sem alteração.
+</ParamField>
+
+<ParamField query="limit" type="integer" default="20">
+  Resultados por página, `1`–`50`.
+</ParamField>
+
+## Resposta
+
+```json Resposta (200)
+{
+  "messages": [
+    {
+      "id": "cm…",
+      "conversationId": "cv…",
+      "contact": "5511999999999",
+      "direction": "inbound",
+      "type": "text",
+      "text": "Segue o pix",
+      "sentAt": "2026-12-01T10:00:00.000Z"
+    }
+  ],
+  "cursor": null
+}
+```
+
+`cursor` é `null` na última página. Quando o modo de privacidade de um número não guarda o texto das mensagens, elas não entram na busca e a resposta traz um `notice`.
+
+## Erros comuns
+
+- `400 INVALID_QUERY` — `q` com menos de 2 ou mais de 100 caracteres.
+- `400 INVALID_PERIOD` — datas inválidas, `from` não anterior a `to`, ou período acima de 365 dias.
+- `400 INVALID_DIRECTION`, `INVALID_PAGINATION`, `INVALID_CURSOR`, `INVALID_CONTACT` — parâmetro fora do intervalo.
+- `403 PERMISSION_DENIED` — o papel não tem `chat:read`, ou `numberId` está fora dos números da credencial.
+- `404 NUMBER_NOT_FOUND` — `numberId` não é um número desta conta.
+- `504 SEARCH_TIMEOUT` — a busca passou de 5 segundos; reduza o período ou escolha um número.
+
+MCP: [`messages_search`](/pt-BR/integrations/mcp-server).

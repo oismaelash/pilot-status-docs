@@ -1,0 +1,82 @@
+---
+title: "GET /v1/inbox — Caixa de entrada desde a última consulta"
+description: "Tudo o que aconteceu num número desde a sua última chamada — mensagens recebidas e enviadas, status de entrega, chamadas, mudanças de conexão — com um cursor durável. Para agentes e integrações sem URL pública de webhook."
+mode: "wide"
+---
+
+Devolve **tudo o que aconteceu no número desde a sua última chamada**: mensagens recebidas, mensagens enviadas, status de entrega, chamadas e mudanças de conexão. Guarde o `cursor` devolvido e envie-o na próxima chamada; nada se perde nem se repete entre consultas. Use quando você não consegue expor uma URL pública para [webhooks](/pt-BR/api/webhooks/configure).
+
+## Endpoint
+
+`GET https://pilotstatus.com.br/v1/inbox`
+
+<Note>
+  Atua em **um número**: use uma chave de API **de número** (`ps_*`) no header `x-api-key`, ou uma chave da conta que indique o número no header [`x-whatsapp-number-id`](/pt-BR/api/authentication). Uma chave da conta sem esse header recebe `403 TENANT_SCOPE_NOT_ALLOWED`.
+
+  **Tokens OAuth / MCP e chaves da conta** também precisam da permissão `chat:read` (papéis `AGENT`, `ADMIN`, `OWNER`); `ANALYST` é recusado com `403 PERMISSION_DENIED`.
+
+  Em liberação gradual: enquanto não estiver ativo na sua conta, o endpoint responde `404 NOT_FOUND`.
+</Note>
+
+## Parâmetros de consulta
+
+<ParamField query="cursor" type="string">
+  O `cursor` da resposta anterior, sem alteração. Sem `cursor` e sem `since`, a chamada não devolve eventos e traz um cursor na posição atual ("começar de agora").
+</ParamField>
+
+<ParamField query="since" type="string">
+  Data-hora ISO-8601 de onde começar, em vez de agora. Os eventos ficam guardados por **7 dias**; um valor mais antigo é ajustado para a retenção. Não envie junto com `cursor`.
+</ParamField>
+
+<ParamField query="limit" type="integer" default="50">
+  Máximo de eventos por página, `1`–`100`.
+</ParamField>
+
+<ParamField query="types" type="string">
+  Filtro separado por vírgula: `message.received`, `message.sent`, `message.status`, `call.updated`, `number.connection`. Omita para todos.
+</ParamField>
+
+<ParamField query="waitSeconds" type="integer" default="0">
+  Long-poll: quando não há nada pendente, mantém a chamada aberta por até esse número de segundos (`0`–`20`) até chegar um evento.
+</ParamField>
+
+## Resposta
+
+```json Resposta (200)
+{
+  "events": [
+    {
+      "type": "message.received",
+      "occurredAt": "2026-12-04T13:02:11.000Z",
+      "message": { "id": "cm…", "conversationId": "cv…", "from": "5511999999999", "type": "text", "text": "Oi" }
+    },
+    {
+      "type": "message.status",
+      "occurredAt": "2026-12-04T13:02:15.000Z",
+      "message": { "id": "msg…", "status": "read" }
+    },
+    {
+      "type": "number.connection",
+      "occurredAt": "2026-12-04T13:05:00.000Z",
+      "number": { "id": "wn…", "connected": false }
+    }
+  ],
+  "cursor": "eyJzIjoxMjM0fQ",
+  "hasMore": false
+}
+```
+
+- Os eventos vêm na ordem em que foram registrados. Cada um traz `type`, `occurredAt` e, conforme o tipo, `message`, `call` ou `number`.
+- `hasMore: true` significa que há mais eventos esperando: chame de novo em seguida com o novo `cursor`.
+- Os eventos aparecem cerca de 2 segundos depois de acontecerem. O histórico importado quando o número conecta não entra.
+
+## Erros comuns
+
+- `400 INVALID_CURSOR` — `cursor` não é um valor devolvido por este endpoint.
+- `400 INVALID_PARAMS` — `cursor` e `since` enviados juntos.
+- `400 INVALID_SINCE`, `INVALID_LIMIT`, `INVALID_WAIT_SECONDS`, `INVALID_TYPES` — parâmetro fora do intervalo.
+- `403 TENANT_SCOPE_NOT_ALLOWED` — chave da conta sem `x-whatsapp-number-id`.
+- `403 PERMISSION_DENIED` — o papel não tem `chat:read`.
+- `410 CURSOR_EXPIRED` — o cursor é mais antigo que a retenção de 7 dias; recomece com `since`.
+
+MCP: [`inbox_poll`](/pt-BR/integrations/mcp-server).
