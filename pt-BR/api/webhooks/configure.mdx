@@ -15,6 +15,39 @@ Gerencie todo o ciclo de vida do webhook via API pública — ou use a página *
 
 Para payloads e a lista completa de eventos, consulte a [referência de eventos](/pt-BR/api/webhooks/events).
 
+## Depure o seu webhook
+
+Toda tentativa de entrega fica registrada. Quando um evento não aparece do seu lado, leia o histórico antes de mudar o código: ele mostra quais eventos foram enviados, o status HTTP que o seu endpoint respondeu, quanto tempo levou e o payload que saiu.
+
+- **API:** `GET /v1/webhooks/{id}/logs`, do mais recente para o mais antigo. Filtre com `event` e limite com `limit` (1 a 50).
+- **MCP:** a ferramenta `webhook_events` devolve o mesmo histórico a um assistente de IA (veja [Ferramentas MCP](/pt-BR/integrations/mcp-tools)).
+- **Painel:** os eventos de entrega de cada webhook na página **Webhooks**.
+
+```bash
+curl "https://pilotstatus.com.br/v1/webhooks/wh_abc/logs?limit=5&event=message.delivered" \
+  -H "x-api-key: ps_sua_chave_aqui"
+```
+
+```json
+{
+  "logs": [
+    {
+      "id": "cmlog9k2x0001",
+      "event": "message.delivered",
+      "status": "SUCCESS",
+      "statusCode": 200,
+      "durationMs": 182,
+      "messageId": "cmm04obm46zz0qv4ycjp8x6r2",
+      "payload": "{\"event\":\"message.delivered\",\"data\":{\"internalMessageId\":\"cmm04obm46zz0qv4ycjp8x6r2\"}}",
+      "response": "ok",
+      "createdAt": "2026-02-24T15:00:06.200Z"
+    }
+  ]
+}
+```
+
+Boa prática: compare o `payload` (o corpo JSON enviado, como texto) com o que o seu handler registrou e procure um envio específico pelo `id` da resposta `202` dele, que aparece como `messageId` na linha do log. [Ler os logs de entrega](#ler-os-logs-de-entrega) explica `status`, `statusCode` e `response`.
+
 ## Endpoints
 
 | Método | Endpoint | Descrição |
@@ -173,7 +206,7 @@ quando o evento o tinha.
   Uma **lista `events` vazia (ou omitida) NÃO dispara NADA** — não existe "assinar todos" implícito. Use `"*"` para assinar todos os eventos.
 </Warning>
 
-- **O `"*"` cobre todos os eventos, exceto o `lead.received`.** Esse é opt-in: só é entregue quando citado pelo nome, por exemplo `["*", "lead.received"]`. Veja [`lead.received`](/pt-BR/api/webhooks/events#payload-de-lead).
+- **O `"*"` cobre todos os eventos, inclusive o `lead.received`.** O lead traz dados pessoais: para não mandá-lo a um endpoint, cite pelo nome os eventos que você quer em vez de `"*"`. Veja [`lead.received`](/pt-BR/api/webhooks/events#payload-de-lead).
 
 - No `PATCH`, **`events` substitui toda a lista de assinatura** (não é uma mesclagem).
 - Eventos que o provedor do número não consegue emitir são descartados silenciosamente.

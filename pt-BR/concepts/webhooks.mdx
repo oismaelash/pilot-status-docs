@@ -36,7 +36,7 @@ Todo evento `message.*` / `number.*` chega como:
 }
 ```
 
-Todos os campos de `data` são **camelCase**. Números de telefone estão em **E.164 com `+`** (sem sufixo de dispositivo, sem `@s.whatsapp.net`), exceto quando o WhatsApp esconde o telefone do contato atrás de um ID de privacidade (LID) que a Pilot Status ainda não ligou a um telefone: aí `from` é o `<id>@lid` completo e, se o WhatsApp não mandou nome, `fromName` é `"Unknown"`. Dentro da janela de retenção de PII da chave de API, `from`/`to` chegam como `""`. Veja [o telefone do contato por trás de um LID](/pt-BR/api/webhooks/events#resolver-um-lid). Timestamps estão em **ISO 8601** em um único campo `createdAt`. Eventos `call.*` normalizados são planos (sem o wrapper `data`).
+Todos os campos de `data` são **camelCase**. Números de telefone estão em **E.164 com `+`** (sem sufixo de dispositivo, sem `@s.whatsapp.net`), exceto quando o WhatsApp esconde o telefone do contato e a Pilot Status ainda não o conhece: aí `from` é um identificador opaco e estável e, se o WhatsApp não mandou nome, `fromName` é `"Unknown"`. Dentro da janela de retenção de PII da chave de API, `from`/`to` chegam como `""`. Veja [identificador do contato](/pt-BR/api/webhooks/events#identificador-do-contato). Timestamps estão em **ISO 8601** em um único campo `createdAt`. Eventos `call.*` normalizados são planos (sem o wrapper `data`).
 
 <Warning>
   **Mudança incompatível — `data.numberId` é sempre o ID do número.** Em todo evento `number.*`, `data.numberId` agora é o ID do **número** de WhatsApp. Antes, `number.created`, `number.connected` e `number.removed` carregavam o ID interno da **instância**, enquanto os eventos de saúde já carregavam o ID do número. **Se o seu consumidor casava os eventos de ciclo de vida pelo ID da instância, ele vai parar de casar — passe a usar o ID do número.** É o mesmo `id` que o `GET /v1/numbers` devolve.
@@ -48,9 +48,11 @@ Todos os campos de `data` são **camelCase**. Números de telefone estão em **E
 
 | Campo do `202` | Equivalente no webhook |
 | --- | --- |
-| `id` | `id` em `message.sent` / `delivered` / `read` / `failed` (mesmo valor) |
+| `id` | `data.internalMessageId` em `message.sent` / `delivered` / `read` / `failed` (mesmo valor) |
 | `correlationId` | Repete-se em eventos de status de saída e em `message.reply` / `message.received` quando correlacionado |
 | _(não presente no 202)_ | `messageId` do WhatsApp — aparece primeiro em `message.sent` |
+
+Veja [o exemplo lado a lado](/pt-BR/api/webhooks/events#exemplo-da-resposta-do-envio-ao-webhook) com uma resposta de envio e o evento de status dela.
 
 Em `message.reply`, `quotedMessageId` é igual ao `messageId` do seu `message.sent` original, e `contentReplied` carrega o texto citado.
 
@@ -63,6 +65,7 @@ Em `message.reply`, `quotedMessageId` é igual ao `messageId` do seu `message.se
 - `number.disconnected` é emitido a partir da transição de saúde do número, que controla a janela anti-oscilação e a deduplicação de um alerta por transição — um evento por queda confirmada, não um por oscilação do socket. Ele dispara para números **web nativos (não oficiais)**, que antes não produziam nenhum evento assinável quando caíam. Números da **Meta Cloud API** só o emitem quando a Pilot Status perde o acesso a eles na Meta (app removido da WABA ou WABA desvinculada), na hora em que a Meta avisa; fora isso, sinalizam problemas pelos eventos de saúde.
 - Com a retenção de dados desativada ([modos de PII](/pt-BR/trust/data-retention)), campos condicionais como `content` podem estar vazios; IDs e timestamps sempre existem.
 - Eventos que o provedor do número não consegue emitir são silenciosamente descartados de uma assinatura.
+- **Plano Free:** quando o limite de mensagens do plano se esgota, as mensagens recebidas continuam aparecendo no chat, mas deixam de ser entregues aos webhooks (`message.received`, `message.reply`, `message.group`, `message.newsletter` e as mensagens recebidas do repasse de `messages` da API oficial). Os status de entrega e todos os outros eventos continuam. A entrega volta sozinha depois de assinar um plano pago ou comprar um pacote de mensagens; as mensagens recebidas durante a pausa não são reenviadas. Veja [Mensagens recebidas no plano Free](/pt-BR/api/webhooks/events#mensagens-recebidas-no-plano-free).
 
 ## Relacionados
 

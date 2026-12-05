@@ -20,6 +20,10 @@ Obtén mensajes de conversaciones de **GRUPO** del número conectado.
   El endpoint lee los mensajes de grupo **guardados** para el número: nunca llama al proveedor, así que no falla para un número sin grupos; la lista simplemente viene vacía. En un número oficial (Meta) solo hay mensajes de grupo si el número participa en grupos a través de la Groups API de Meta.
 </Note>
 
+<Tip>
+  **Activa los grupos en un número QR Code.** Los mensajes de grupo llegan a un número QR Code solo cuando un webhook activo que cubre el número se suscribe a `message.group`, o a `"*"`, que incluye todos los eventos. Hasta entonces, los mensajes de grupo no se reciben ni se guardan, y esta lista queda vacía. Para activar los grupos, agrega `message.group` a los eventos de un [webhook](/es/api/webhooks/events) que cubra el número. Si configuraste `settings.ignoreGroups` en el [número](/es/api/numbers/settings), esa configuración tiene prioridad sobre la suscripción del webhook.
+</Tip>
+
 ## Parámetros de consulta
 
 <ParamField query="startDate" type="string">
@@ -41,6 +45,8 @@ Obtén mensajes de conversaciones de **GRUPO** del número conectado.
 `startDate` y `endDate` son opcionales de forma individual. Si se envían, cada uno debe ser un string ISO 8601 válido y `startDate` no puede ser posterior a `endDate`; de lo contrario, se devuelve `400 INVALID_DATE_RANGE`.
 
 Los resultados se ordenan por `createdAt` descendente (los más recientes primero).
+
+Los mensajes eliminados no se listan: un mensaje eliminado en el chat del panel, o eliminado para todos en un número QR Code, sale de la lista. No hay un parámetro para incluirlos.
 
 ## Efecto del modo PII
 
@@ -92,6 +98,7 @@ curl "https://pilotstatus.com.br/v1/messages/group?startDate=2026-06-01T00:00:00
       "readAt": null,
       "providerTimestamp": "2026-06-27T09:30:00.000Z",
       "createdAt": "2026-06-27T09:30:00.400Z",
+      "editedAt": null,
       "referral": null
     }
   ],
@@ -125,6 +132,7 @@ curl "https://pilotstatus.com.br/v1/messages/group?startDate=2026-06-01T00:00:00
       "readAt": null,
       "providerTimestamp": "2026-06-27T09:30:00.000Z",
       "createdAt": "2026-06-27T09:30:00.400Z",
+      "editedAt": null,
       "referral": null,
       "redacted": true
     }
@@ -203,6 +211,7 @@ Cada elemento tiene la misma forma que los elementos de [`GET /v1/messages/histo
   - `media.url`: URL de descarga directa cuando está disponible. La multimedia entrante **META** se replica en el almacenamiento de Pilot Status (por eso los mensajes META suelen traer tanto `id` **como** `url`); los números web proporcionan su propio enlace. Mejor esfuerzo: puede ser `null`.
   - `media.mimeType`: tipo MIME de la multimedia cuando se conoce (puede ser `null`).
   - `media.fileName`: nombre de archivo de la multimedia cuando se conoce (puede ser `null`).
+  - `media.isGif`: solo en mensajes de video: `true` cuando WhatsApp envió el video como GIF (se repite en bucle, sin sonido), `false` en caso contrario. Ausente en los demás tipos de mensaje.
 </ResponseField>
 
 <ResponseField name="sentAt" type="string | null">
@@ -223,6 +232,10 @@ Cada elemento tiene la misma forma que los elementos de [`GET /v1/messages/histo
 
 <ResponseField name="createdAt" type="string" required>
   ISO 8601: cuándo se creó el registro en Pilot Status.
+</ResponseField>
+
+<ResponseField name="editedAt" type="string | null">
+  ISO 8601 (UTC): cuándo el contacto editó este mensaje por última vez; `text` ya contiene el texto editado. `null` si el mensaje nunca se editó.
 </ResponseField>
 
 <ResponseField name="referral" type="object | null">

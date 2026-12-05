@@ -1,7 +1,7 @@
 ---
 title: "Workspace Webhooks — Phone Line and Wallet Events"
 sidebarTitle: "Workspace webhooks"
-description: "Webhooks for events of the workspace rather than of a number: every phone-line event (purchase, activation call and code, renewal, payment failure, suspension, return, cancellation, verification) plus wallet.topup_paid, the paid wallet top-up — with payloads, signature verification and retries. Manage them in the dashboard or through /v1/workspace/webhooks; wallet events are opt-in, and \"*\" covers phone-line events only."
+description: "Webhooks for events of the workspace rather than of a number: every phone-line event (purchase, activation call and code, renewal, payment failure, suspension, return, cancellation, verification) plus wallet.topup_paid, the paid wallet top-up — with payloads, signature verification and retries. Manage them in the dashboard or through /v1/workspace/webhooks; \"*\" covers every workspace event, wallet events included."
 mode: "wide"
 ---
 
@@ -17,7 +17,7 @@ Some events belong to the **workspace**, not to a WhatsApp number: a phone line 
 - A workspace webhook receives **only** workspace events, never message or number events.
 
 <Note>
-  `/v1/phone-lines/webhooks` was removed on AAAA-MM-DD. `/v1/workspace/webhooks` serves the same webhooks — same rows, ids, `plwh_` secrets, signature and delivery log — so a webhook created there keeps working with no change: only the path of your management calls moves. See the [changelog](/changelog).
+  `/v1/phone-lines/webhooks` was removed on 2026-12-04. `/v1/workspace/webhooks` serves the same webhooks — same rows, ids, `plwh_` secrets, signature and delivery log — so a webhook created there keeps working with no change: only the path of your management calls moves. See the [changelog](/changelog).
 </Note>
 
 ## Configure
@@ -41,7 +41,7 @@ The rules are the same in the dashboard and in the API:
 
 - **Name** — optional, up to 100 characters, to tell your webhooks apart in the list. Left blank, the webhook is named after the URL's host (`hooks.example.com`), as number webhooks are. This webhook name is not sent in the deliveries (the `name` in a delivery is the line's).
 - **Destination URL** — must be `https`, and must reach a public address. A URL that points to an internal or private network address — `localhost`, a loopback or private IP, a host name without a dot, or a name that resolves to one of those — is refused when you save it (`WEBHOOK_URL_REFUSED`), since it would never be called.
-- **Events** — pick one or more of the events below, or **all** (`"*"`). `"*"` means every phone-line event — wallet events are opt-in (see below). At least one is required.
+- **Events** — pick one or more of the events below, or **all** (`"*"`). `"*"` means every workspace event — the phone-line events and the wallet events (see below). At least one is required.
 - **Signing secret** — shown **once**, when the webhook is created (it starts with `plwh_`): in the dashboard, in the **Signing secret** window that opens right after you click **Create webhook** (with a **Copy** button; it closes on **Got it**); in the API, in the `POST` response. Store it right away: nothing shows it again. Lost or leaked it? [Rotate it](#rotate-the-signing-secret).
 - **Pause / resume, edit (name, URL and events), and delete.** Editing never changes the signing secret. A new URL is checked the same way as on creation; saving without changing the URL does not check it again, so a webhook can always be paused.
 - **Delivery log** — per webhook: event, status (pending, delivered, failed), attempts, the HTTP status your endpoint answered and the last error.
@@ -58,7 +58,7 @@ A workspace can have more than one webhook; each receives the events it subscrib
 </ParamField>
 
 <ParamField body="events" type="string[]" required>
-  One or more names from the [events table](#events), or `["*"]` for every phone-line event. Duplicates are ignored.
+  One or more names from the [events table](#events), or `["*"]` for every workspace event (phone-line and wallet). Duplicates are ignored.
 </ParamField>
 
 <ParamField body="name" type="string">
@@ -276,9 +276,13 @@ curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks/cmh2c1d2e0001wh8e
 
 ### `"*"` and wallet events
 
-**`"*"` means every phone-line event, and only those.** Wallet events are **opt-in**: a webhook receives `wallet.topup_paid` only if it names it in `events`. That keeps a webhook created for phone lines with `"*"` from starting to receive money events it never asked for.
+**`"*"` means every workspace event:** every phone-line event **and** the wallet events (today `wallet.topup_paid`), including events added later. A webhook with an explicit list receives only the events it names: a list of `phone_line.*` events does not receive `wallet.topup_paid` — add it to the list to get it.
 
-To get everything, list both: `["*", "wallet.topup_paid"]`.
+`["*", "wallet.topup_paid"]` is still accepted and gets the same as `["*"]`: one delivery per event, not two.
+
+<Note>
+  Before this change, `"*"` covered phone-line events only and `wallet.topup_paid` reached only the webhooks that named it. A `"*"` webhook — including one created on the removed phone-line routes — now receives `wallet.topup_paid` too. If your receiver does not handle it, ignore events you do not know and answer `2xx`.
+</Note>
 
 ## Events
 

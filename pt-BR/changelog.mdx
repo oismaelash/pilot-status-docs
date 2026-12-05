@@ -6,13 +6,81 @@ icon: "clock-rotate-left"
 
 O que há de novo na plataforma Pilot Status — novidades de API, mudanças e correções notáveis. Assine pelo ícone RSS acima.
 
-<Update label="AAAA-MM-DD" tags={["API","SDK","Breaking"]}>
+<Update label="2026-12-05" tags={["SDK","n8n"]}>
+  ## Novas versões dos SDKs e do n8n: busca de mensagens, upload de mídia e reenvio de webhooks
+
+  **`@pilot-status/sdk` (Node) 0.35.0, `pilot-status` (Python) 3.1.0 e `n8n-nodes-pilot-status` 4.1.0 trazem as novidades mais recentes da API pública.** Sem quebra: tudo é novo. [SDKs](/pt-BR/integrations/sdks) · [n8n](/pt-BR/integrations/n8n)
+
+  - **Busca de mensagens:** `client.messages.search({ q, ... })` (`GET /v1/messages/search`) encontra texto em todas as conversas, das mais recentes para as mais antigas. No n8n: **Message → Search**.
+  - **Upload de mídia:** `client.media.upload()` (`POST /v1/media`) devolve um `mediaId` (`up_…`, válido por 24 h) que você pode passar em `messages.send({ media: { id } })`; o tipo de mídia vem do upload. No n8n: **Media → Upload**, e o campo **Media URL** de Message → Send também aceita o `mediaId`.
+  - **Reenvio de webhooks:** `client.webhooks.redeliver()` (`POST /v1/webhooks/{id}/redeliver`) reenvia um log armazenado, ou todos os logs com falha em um intervalo de tempo (até 30 dias, 1000 por chamada). `webhooks.logs()` aceita os novos filtros `status`, `from` e `to`. No n8n: **Webhook → Redeliver** e os novos filtros em **Get Logs**.
+  - **Tipos de webhook mais completos:** `message.group` traz `participantId`, `participantPhone`, `quotedMessageId`, `contentReplied` e `mentions`; reações, edições e exclusões em grupos trazem o autor; mensagens com mídia trazem `mimeType`, mensagens encaminhadas `forwarded: true` e vídeos enviados como GIF `isGif`.
+  - **Status da importação de histórico:** os números expõem `historyImport`, o resultado da importação do histórico do WhatsApp (`none`, `importing`, `done`, `discarded` ou `refused`, com contagens e período).
+</Update>
+
+<Update label="2026-12-05" tags={["API","Webhooks"]}>
+  ## Vídeos enviados como GIF vêm marcados com `isGif`
+
+  **O WhatsApp envia GIFs como vídeos curtos. Agora as mensagens de vídeo dizem se são um GIF, para você exibi-las em loop e sem som.** Vale para números oficiais e números QR. Não é uma mudança incompatível: só adiciona um campo.
+
+  - **API:** em mensagens de vídeo, `media.isGif` (`true`/`false`) em `GET /v1/messages/history`, `GET /v1/messages/group` e `GET /v1/messages/unread`. Ausente nos outros tipos de mensagem. [Detalhes](/pt-BR/api/messages/history#campos-do-objeto-de-mensagem)
+  - **Webhooks:** em mensagens de vídeo, `isGif` ao lado de `mediaType`. [Detalhes](/pt-BR/api/webhooks/events)
+</Update>
+
+<Update label="2026-12-05" tags={["API","Webhooks"]}>
+  ## Mensagens editadas: a mensagem original é atualizada, novo campo `editedAt`
+
+  **Quando um contato edita uma mensagem no WhatsApp, a mensagem original agora é atualizada no lugar: o texto é trocado pelo texto editado e o novo campo `editedAt` (ISO 8601, UTC) é preenchido.** Vale para conversas diretas e grupos, em números oficiais e números QR. O painel mostra a mensagem como **editada**.
+
+  - **API:** os objetos de mensagem de `GET /v1/messages/history`, `GET /v1/messages/group` e `GET /v1/messages/unread` trazem `editedAt` (`null` se nunca foi editada). Não é uma mudança incompatível: só adiciona um campo.
+  - **Webhooks:** o `message.edited` não muda. Para manter seu sistema sincronizado, encontre a mensagem por `data.originalInternalMessageId` (ou `data.originalMessageId`) e troque o texto por `data.text`, ou consulte o histórico e compare `editedAt`. [Detalhes](/pt-BR/api/webhooks/events#mensagens-editadas-na-api)
+</Update>
+
+<Update label="2026-12-04" tags={["SDK","n8n","Breaking"]}>
+  ## Novas versões dos SDKs e do n8n: clientes de webhooks de linha removidos
+
+  **`@pilot-status/sdk` (Node) 0.34.0, `pilot-status` (Python) 3.0.0 e `n8n-nodes-pilot-status` 4.0.0 acompanham as mudanças da API pública de 2026-12-04.** Pelo semver estrito, são versões com quebra (minor no pacote `0.x`). [SDKs](/pt-BR/integrations/sdks) · [n8n](/pt-BR/integrations/n8n)
+
+  - **Removido (quebra):** `client.phoneLines.webhooks` (Node), `client.phone_lines.webhooks` (Python) e o recurso **Phone Line Webhook** do n8n. Use no lugar: `client.workspace.webhooks` / **Workspace Webhook** — os mesmos webhooks, segredos `plwh_`, assinatura e entregas.
+  - **Alterado (quebra):** `webhooks.delete()` retorna `{ id }`; o campo `ok` saiu.
+  - **`"*"` inclui os eventos de carteira:** tipos, documentação e a opção do n8n (agora **All Workspace Events**) dizem que `"*"` nos webhooks do workspace também entrega `wallet.topup_paid`.
+  - **Documentação:** `templates.create` / `templates.update` documentam `400 TEMPLATE_PERMISSION_DENIED`.
+</Update>
+
+<Update label="2026-12-04" tags={["API","SDK","Breaking"]}>
   ## `/v1/phone-lines/webhooks` removido; `DELETE /v1/webhooks/{id}` responde `{ id }`
 
-  **Duas mudanças incompatíveis na API pública.** Elas entram no próximo deploy do backend.
+  **Duas mudanças incompatíveis na API pública.** Em vigor desde 04/12/2026.
 
   - **`/v1/phone-lines/webhooks` foi removido** — `GET` e `POST /v1/phone-lines/webhooks`, `GET` / `PATCH` / `DELETE /v1/phone-lines/webhooks/{id}`, `GET …/{id}/deliveries` e `GET …/{id}/deliveries/{deliveryId}` agora respondem `404`. Use no lugar: [`/v1/workspace/webhooks`](/pt-BR/api/workspace-webhooks), os mesmos caminhos sob `/v1/workspace/webhooks`. Ele serve os **mesmos webhooks** — mesmos ids, segredos `plwh_`, assinatura e log de entregas — com todos os eventos `phone_line.*` e mais o `wallet.topup_paid`, então os seus receptores continuam funcionando: só as suas chamadas de gerenciamento mudam de caminho. As ferramentas MCP `phone_lines_webhooks_*` foram removidas (use `workspace_webhooks_*`), assim como `client.phoneLines.webhooks` (Node), `client.phone_lines.webhooks` (Python) e o recurso **Phone Line Webhook** do n8n.
   - **`DELETE /v1/webhooks/{id}` responde `{ "id": "…" }`** em vez de `{ "ok": true, "id": "…" }`. O status continua `200`. Use no lugar: o status `2xx`, ou o `id`.
+</Update>
+
+<Update label="2026-12-04" tags={["Webhooks", "API", "MCP"]}>
+  ## Webhooks do workspace: `"*"` passa a incluir os eventos da carteira
+
+  **Nos webhooks do workspace, `"*"` agora significa todos os eventos do workspace: todos os eventos `phone_line.*` e mais os eventos da carteira (hoje, o `wallet.topup_paid`), inclusive os adicionados depois.** Até agora o `wallet.topup_paid` era opcional e só chegava aos webhooks que o nomeavam, como em `["*", "wallet.topup_paid"]`. Não é uma mudança que quebra: ela só acrescenta eventos ao `"*"`. [Webhooks do workspace](/pt-BR/api/workspace-webhooks)
+
+  - **Listas explícitas não mudam.** Uma lista que nomeia só eventos `phone_line.*` não recebe o `wallet.topup_paid`; nomeá-lo continua funcionando, e `["*", "wallet.topup_paid"]` continua válido (uma entrega por evento).
+  - **Webhooks criados nas antigas rotas das linhas** são as mesmas linhas do cadastro: se assinam `"*"`, também recebem o `wallet.topup_paid`. Se o seu receptor não trata o evento, ignore-o e responda `2xx`.
+  - **MCP:** as descrições de `workspace_webhooks_*` acompanham o novo significado de `"*"`.
+</Update>
+
+<Update label="2026-12-03" tags={["Webhooks"]}>
+  ## Webhooks: o `"*"` passa a incluir o `lead.received`
+
+  **Um webhook assinado com `"*"` passa a receber todos os eventos, inclusive o `lead.received`.** Até agora o `lead.received` era opt-in e só era entregue a webhooks que o citavam pelo nome. Webhooks que citam `"lead.received"` pelo nome continuam recebendo. O lead traz dados pessoais: se um webhook assinado com `"*"` não deve recebê-lo, troque o `"*"` pelos eventos que você quer, citados pelo nome (o `PATCH /v1/webhooks/{id}` substitui a lista inteira). [Detalhes](/pt-BR/api/webhooks/events#payload-de-lead)
+</Update>
+
+<Update label="2026-12-03" tags={["Webhooks", "Plans"]}>
+  ## Plano Free: mensagens recebidas deixam de chegar aos webhooks quando o limite de mensagens se esgota
+
+  **No plano Free, quando o limite de mensagens do plano se esgota (envios mais as mensagens recebidas que contam para ele), as mensagens recebidas continuam aparecendo no chat, mas deixam de ser entregues aos seus webhooks.** Ficam pausados: `message.received`, `message.reply`, `message.group`, `message.newsletter` e as mensagens recebidas do repasse de `messages` da API oficial. Os status de entrega e todos os outros eventos continuam como antes.
+
+  - **Aviso:** você recebe um e-mail e um aviso no painel.
+  - **Retomada:** a entrega volta sozinha depois que você assina um plano pago ou compra um pacote de mensagens. As mensagens recebidas durante a pausa não são reenviadas.
+
+  [Detalhes](/pt-BR/api/webhooks/events#mensagens-recebidas-no-plano-free)
 </Update>
 
 <Update label="2026-12-03" tags={["Templates", "API", "MCP"]}>

@@ -1,7 +1,7 @@
 ---
 title: "Webhooks del workspace: eventos de líneas telefónicas y de la billetera"
 sidebarTitle: "Webhooks del workspace"
-description: "Webhooks para eventos del workspace en lugar de un número: todos los eventos de líneas telefónicas (compra, llamada y código de activación, renovación, fallo de pago, suspensión, devolución, cancelación, verificación) más wallet.topup_paid, la recarga de billetera pagada, con payloads, verificación de firma y reintentos. Adminístralos en el panel o a través de /v1/workspace/webhooks; los eventos de billetera son opt-in, y \"*\" cubre solo los eventos de líneas telefónicas."
+description: "Webhooks para eventos del workspace en lugar de un número: todos los eventos de líneas telefónicas (compra, llamada y código de activación, renovación, fallo de pago, suspensión, devolución, cancelación, verificación) más wallet.topup_paid, la recarga de billetera pagada, con payloads, verificación de firma y reintentos. Adminístralos en el panel o a través de /v1/workspace/webhooks; \"*\" cubre todos los eventos del workspace, incluidos los de billetera."
 mode: "wide"
 ---
 
@@ -17,7 +17,7 @@ Algunos eventos pertenecen al **workspace**, no a un número de WhatsApp: se com
 - Un webhook del workspace recibe **solo** eventos del workspace, nunca eventos de mensajes ni de números.
 
 <Note>
-  `/v1/phone-lines/webhooks` se eliminó el AAAA-MM-DD. `/v1/workspace/webhooks` sirve los mismos webhooks (mismas filas, ids, secretos `plwh_`, firma y registro de entregas), así que un webhook creado allí sigue funcionando sin cambios: solo cambia la ruta de tus llamadas de gestión. Consulta el [changelog](/es/changelog).
+  `/v1/phone-lines/webhooks` se eliminó el 2026-12-04. `/v1/workspace/webhooks` sirve los mismos webhooks (mismas filas, ids, secretos `plwh_`, firma y registro de entregas), así que un webhook creado allí sigue funcionando sin cambios: solo cambia la ruta de tus llamadas de gestión. Consulta el [changelog](/es/changelog).
 </Note>
 
 ## Configurar
@@ -40,7 +40,7 @@ Las reglas son las mismas en el panel y en la API:
 
 - **Nombre**: opcional, hasta 100 caracteres, para distinguir tus webhooks en la lista. Si se deja en blanco, el webhook recibe el nombre del host de la URL (`hooks.example.com`), igual que los webhooks de número. Este nombre del webhook no se envía en las entregas (el `name` de una entrega es el de la línea).
 - **URL de destino**: debe ser `https` y debe apuntar a una dirección pública. Una URL que apunta a una dirección interna o de red privada (`localhost`, una IP de loopback o privada, un nombre de host sin punto, o un nombre que resuelve a alguna de esas) se rechaza al guardarla (`WEBHOOK_URL_REFUSED`), ya que nunca se llamaría.
-- **Eventos**: elige uno o más de los eventos de abajo, o **todos** (`"*"`). `"*"` significa todos los eventos de líneas telefónicas; los eventos de billetera son opt-in (ver abajo). Se requiere al menos uno.
+- **Eventos**: elige uno o más de los eventos de abajo, o **todos** (`"*"`). `"*"` significa todos los eventos del workspace: los de líneas telefónicas y los de billetera (ver abajo). Se requiere al menos uno.
 - **Secret de firma**: se muestra **una sola vez**, cuando se crea el webhook (empieza con `plwh_`): en el dashboard, en la ventana **Signing secret** que se abre justo después de hacer clic en **Create webhook** (con un botón **Copy**; se cierra con **Got it**); en la API, en la respuesta del `POST`. Guárdalo de inmediato: nada lo vuelve a mostrar. ¿Lo perdiste o se filtró? [Rótalo](#rotar-el-secreto-de-firma).
 - **Pausar / reanudar, editar (nombre, URL y eventos) y eliminar.** Editar nunca cambia el secret de firma. Una URL nueva se verifica igual que al crear; guardar sin cambiar la URL no la vuelve a verificar, así que un webhook siempre se puede pausar.
 - **Registro de entregas**: por webhook: evento, estado (pendiente, entregado, fallido), intentos, el status HTTP que respondió tu endpoint y el último error.
@@ -56,7 +56,7 @@ Un workspace puede tener más de un webhook; cada uno recibe los eventos a los q
 </ParamField>
 
 <ParamField body="events" type="string[]" required>
-  Uno o más nombres de la [tabla de eventos](#eventos), o `["*"]` para todos los eventos de líneas telefónicas. Los duplicados se ignoran.
+  Uno o más nombres de la [tabla de eventos](#eventos), o `["*"]` para todos los eventos del workspace (de líneas telefónicas y de billetera). Los duplicados se ignoran.
 </ParamField>
 
 <ParamField body="name" type="string">
@@ -274,9 +274,13 @@ curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks/cmh2c1d2e0001wh8e
 
 ### `"*"` y los eventos de billetera
 
-**`"*"` significa todos los eventos de líneas telefónicas, y solo esos.** Los eventos de billetera son **opt-in**: un webhook recibe `wallet.topup_paid` solo si lo nombra en `events`. Así, un webhook creado para líneas telefónicas con `"*"` no empieza a recibir eventos de dinero que nunca pidió.
+**`"*"` significa todos los eventos del workspace:** todos los eventos de líneas telefónicas **y** los eventos de billetera (hoy, `wallet.topup_paid`), incluidos los que se agreguen después. Un webhook con una lista explícita recibe solo los eventos que nombra: una lista de eventos `phone_line.*` no recibe `wallet.topup_paid`; agrégalo a la lista para recibirlo.
 
-Para recibir todo, lista ambos: `["*", "wallet.topup_paid"]`.
+`["*", "wallet.topup_paid"]` se sigue aceptando y recibe lo mismo que `["*"]`: una entrega por evento, no dos.
+
+<Note>
+  Antes de este cambio, `"*"` cubría solo los eventos de líneas telefónicas, y `wallet.topup_paid` llegaba solo a los webhooks que lo nombraban. Un webhook con `"*"`, incluido uno creado en las antiguas rutas de líneas telefónicas, ahora también recibe `wallet.topup_paid`. Si tu receptor no maneja ese evento, ignora los eventos que no conozcas y responde `2xx`.
+</Note>
 
 ## Eventos
 

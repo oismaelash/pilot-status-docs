@@ -15,6 +15,39 @@ Manage the full webhook lifecycle via the public API — or use the dashboard **
 
 For payloads and the full event list, see the [event reference](/api/webhooks/events).
 
+## Debug your webhook
+
+Every delivery attempt is recorded. When an event does not show up on your side, read the history before changing code: it shows which events were sent, the HTTP status your endpoint answered, how long it took and the payload that went out.
+
+- **API:** `GET /v1/webhooks/{id}/logs`, newest first. Filter with `event` and size with `limit` (1 to 50).
+- **MCP:** the `webhook_events` tool returns the same history to an AI assistant (see [MCP tools](/integrations/mcp-tools)).
+- **Dashboard:** the delivery events of each webhook on the **Webhooks** page.
+
+```bash
+curl "https://pilotstatus.com.br/v1/webhooks/wh_abc/logs?limit=5&event=message.delivered" \
+  -H "x-api-key: ps_your_token_here"
+```
+
+```json
+{
+  "logs": [
+    {
+      "id": "cmlog9k2x0001",
+      "event": "message.delivered",
+      "status": "SUCCESS",
+      "statusCode": 200,
+      "durationMs": 182,
+      "messageId": "cmm04obm46zz0qv4ycjp8x6r2",
+      "payload": "{\"event\":\"message.delivered\",\"data\":{\"internalMessageId\":\"cmm04obm46zz0qv4ycjp8x6r2\"}}",
+      "response": "ok",
+      "createdAt": "2026-02-24T15:00:06.200Z"
+    }
+  ]
+}
+```
+
+Good practice: compare `payload` (the JSON body that was sent, as a string) with what your handler logged, and look up a specific send by the `id` from its `202` response, which appears as `messageId` in the log row. [Reading delivery logs](#reading-delivery-logs) explains `status`, `statusCode` and `response`.
+
 ## Endpoints
 
 | Method | Endpoint | Description |
@@ -173,7 +206,7 @@ when the event had one.
   An **empty (or omitted) `events` list dispatches NOTHING** — there is no implicit "subscribe to all". Use `"*"` to subscribe to every event.
 </Warning>
 
-- **`"*"` covers every event except `lead.received`.** That one is opt-in: it is delivered only when listed by name, for example `["*", "lead.received"]`. See [`lead.received`](/api/webhooks/events#lead-payload).
+- **`"*"` covers every event, `lead.received` included.** The lead carries personal data: to keep it off an endpoint, list the events you want by name instead of `"*"`. See [`lead.received`](/api/webhooks/events#lead-payload).
 
 - On `PATCH`, **`events` replaces the whole subscription list** (it is not a merge).
 - Events the number's provider cannot emit are silently dropped.
