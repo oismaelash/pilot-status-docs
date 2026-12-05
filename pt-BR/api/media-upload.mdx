@@ -1,0 +1,144 @@
+---
+title: "POST /v1/media — Enviar Mídia (upload)"
+description: "Envie um arquivo uma vez e mande-o depois pelo id com POST /v1/messages/send."
+mode: "wide"
+---
+
+Faça upload de um arquivo (imagem, vídeo, áudio ou documento) e receba um `mediaId` (`up_…`). Depois envie-o com [`POST /v1/messages/send`](/pt-BR/api/messages/send) usando `media: { "id": "up_…" }`, sem hospedar o arquivo nem colocar base64 em cada envio.
+
+<Note>
+  O arquivo enviado **expira 24 horas** após o upload e então é apagado. Para mandá-lo depois disso, faça o upload de novo.
+</Note>
+
+## Endpoint
+
+`POST https://pilotstatus.com.br/v1/media`
+
+## Autenticação
+
+Uma chave **de número** em `x-api-key`, ou uma chave do workspace que indique o número no header [`x-whatsapp-number-id`](/pt-BR/api/authentication) — sem ele, `403 TENANT_SCOPE_NOT_ALLOWED`. A credencial precisa da permissão `messages:send`. O upload pertence a esse número: só ele pode enviá-lo.
+
+## Corpo
+
+Envie o arquivo de uma das duas formas.
+
+**`multipart/form-data`** com um campo:
+
+<ParamField body="file" type="file" required>
+  O arquivo. Nome e tipo vêm da própria parte.
+</ParamField>
+
+**JSON** (`application/json`) — até **16 MB** decodificados; acima disso, use multipart:
+
+<ParamField body="data" type="string" required>
+  O conteúdo do arquivo em base64.
+</ParamField>
+
+<ParamField body="filename" type="string" required>
+  Nome do arquivo, ex.: `boleto.pdf`.
+</ParamField>
+
+<ParamField body="mimeType" type="string" required>
+  O tipo do arquivo, ex.: `application/pdf`.
+</ParamField>
+
+Campos desconhecidos são recusados com `400 UNKNOWN_FIELDS`.
+
+## Limites
+
+Os tipos e tamanhos aceitos dependem do tipo de número:
+
+| Tipo | Número oficial | Número QR |
+| --- | --- | --- |
+| Imagem | JPEG, PNG — 5 MB | JPEG, PNG, WEBP, GIF — 10 MB |
+| Vídeo | MP4, 3GP — 16 MB | MP4, WEBM, MOV, 3GP — 64 MB |
+| Áudio | AAC, MP4, MPEG, AMR, OGG, OPUS — 16 MB | 16 MB |
+| Documento | PDF, Word, Excel, PowerPoint, TXT — 100 MB | PDF, Office, TXT, CSV, ZIP — 100 MB |
+
+HTML e SVG nunca são aceitos. Os bytes são conferidos contra o tipo declarado: um arquivo cujo conteúdo não corresponde ao `mimeType` é recusado com `422 MEDIA_TYPE_MISMATCH`.
+
+## Exemplo
+
+<CodeGroup>
+
+```bash cURL (multipart)
+curl -X POST "https://pilotstatus.com.br/v1/media" \
+  -H "x-api-key: ps_sua_chave_aqui" \
+  -F "file=@boleto.pdf;type=application/pdf"
+```
+
+```bash cURL (JSON)
+curl -X POST "https://pilotstatus.com.br/v1/media" \
+  -H "x-api-key: ps_sua_chave_aqui" \
+  -H "Content-Type: application/json" \
+  -d '{ "data": "JVBERi0xLjQK…", "filename": "boleto.pdf", "mimeType": "application/pdf" }'
+```
+
+```json Resposta (201)
+{
+  "mediaId": "up_…",
+  "type": "document",
+  "mimeType": "application/pdf",
+  "size": 182344,
+  "expiresAt": "2026-12-05T13:00:00.000Z"
+}
+```
+
+</CodeGroup>
+
+## Campos da resposta
+
+<ResponseField name="mediaId" type="string" required>
+  O id do upload (`up_…`). Passe-o como `media.id` em `POST /v1/messages/send`.
+</ResponseField>
+
+<ResponseField name="type" type="string" required>
+  `image`, `video`, `audio` ou `document`. É o `mediaType` padrão do envio.
+</ResponseField>
+
+<ResponseField name="mimeType" type="string" required>
+  O tipo do arquivo.
+</ResponseField>
+
+<ResponseField name="size" type="number" required>
+  Tamanho em bytes.
+</ResponseField>
+
+<ResponseField name="expiresAt" type="string" required>
+  Quando o arquivo é apagado (ISO 8601, 24 h após o upload).
+</ResponseField>
+
+## Enviar o upload
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
+  -H "x-api-key: ps_sua_chave_aqui" \
+  -H "Content-Type: application/json" \
+  -d '{ "destinationNumber": "5511999999999", "media": { "id": "up_…" }, "caption": "Sua fatura" }'
+```
+
+O `mediaType` assume o `type` do upload. Funciona também para áudio. Se o upload expirou ou pertence a outro número ou workspace, o envio retorna `404 MEDIA_NOT_FOUND`.
+
+## Erros
+
+Os erros usam o envelope `{ "error": "English | Português", "code": "..." }`.
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `VALIDATION_ERROR` | Falta `file`, ou `data`/`filename`/`mimeType` inválido. |
+| `400` | `UNKNOWN_FIELDS` | O corpo JSON tem um campo não listado acima. |
+| `401` | — | Credencial ausente ou inválida. |
+| `403` | `TENANT_SCOPE_NOT_ALLOWED` | Chave do workspace sem `x-whatsapp-number-id`. |
+| `413` | `MEDIA_TOO_LARGE` | O arquivo passa do limite do seu tipo e do tipo de número. |
+| `415` | `MEDIA_TYPE_NOT_ALLOWED` | O tipo não é aceito para este tipo de número (HTML e SVG nunca são). |
+| `422` | `MEDIA_TYPE_MISMATCH` | Os bytes não correspondem ao tipo declarado. |
+
+## Clientes
+
+| Cliente | Como |
+| --- | --- |
+| SDK Node | `client.media.upload(buffer, { filename, mimeType })` |
+| SDK Python | `client.media.upload("boleto.pdf")` |
+| MCP | ferramenta `media_upload { data, filename, mimeType }` — base64 até 5 MB; acima disso, hospede o arquivo e passe uma URL ao `messages_send` |
+| MCP modo código | `ps.media_upload({ data, filename, mimeType })` |
+| n8n | operação **Upload Media** (entrada binária) |
