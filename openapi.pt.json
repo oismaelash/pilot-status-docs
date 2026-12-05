@@ -21544,7 +21544,7 @@
     "/v1/webhooks/{id}/logs": {
       "get": {
         "summary": "Eventos de entrega do webhook",
-        "description": "Lista as tentativas de entrega recentes de um webhook, da mais nova para a mais antiga (somente leitura). O corpo é `{ logs: [...] }`; cada item traz `event`, `status` (`SUCCESS`|`FAILED`), `statusCode`, `payload`, `response`, `durationMs`, `messageId` e `createdAt` (UTC). Numa tentativa entregue, `response` traz o corpo do seu endpoint (truncado em 1000 caracteres) e `statusCode` o status HTTP. Quando a requisição nem se completou — DNS, conexão recusada, timeout, TLS — `statusCode` é `null` e `response` traz a cadeia de causas, com a mais interna por último, unidas por ` <- ` e marcadas com o código de erro do sistema, ex.: `fetch failed <- getaddrinfo EAI_AGAIN hooks.example.com [EAI_AGAIN]`. Trate `response` como texto de diagnóstico: a redação vem do runtime e não é um contrato estável. Use `limit` (1–50) e `event` para filtrar. `404 WEBHOOK_NOT_FOUND` se o webhook não for visível para quem chama; respeita o mesmo escopo de número de `GET /v1/webhooks`.\n\nPermissões: `webhooks:read` (Proprietário ou Admin com chave de conta ou token OAuth/MCP).",
+        "description": "Lista as tentativas de entrega recentes de um webhook, da mais nova para a mais antiga (somente leitura). O corpo é `{ logs: [...] }`; cada item traz `event`, `status` (`SUCCESS`|`FAILED`), `statusCode`, `payload`, `response`, `durationMs`, `messageId` e `createdAt` (UTC). Numa tentativa entregue, `response` traz o corpo do seu endpoint (truncado em 1000 caracteres) e `statusCode` o status HTTP. Quando a requisição nem se completou — DNS, conexão recusada, timeout, TLS — `statusCode` é `null` e `response` traz a cadeia de causas, com a mais interna por último, unidas por ` <- ` e marcadas com o código de erro do sistema, ex.: `fetch failed <- getaddrinfo EAI_AGAIN hooks.example.com [EAI_AGAIN]`. Trate `response` como texto de diagnóstico: a redação vem do runtime e não é um contrato estável. Cada item também traz `responseBody`: a mesma resposta, cortada em 2 KB de UTF-8 sem partir um caractere, mais `responseTruncated: true` só quando foi cortada (`null` quando nada foi guardado); prefira-o a `response`, mantido por compatibilidade. Cabeçalhos da requisição e o segredo de assinatura nunca são retornados. Para listar só as falhas, passe `status=failed` (no MCP `webhook_events`: `failedOnly: true`). Use `limit` (1–50), `event`, `status` (`success`|`failed`) e o intervalo `from`/`to` (ISO 8601, `[from, to)`) para filtrar; um valor inválido responde `400 INVALID_QUERY`. Os logs são guardados por 30 dias. Para enviar de novo tentativas com falha, use `POST /v1/webhooks/{id}/redeliver`. `404 WEBHOOK_NOT_FOUND` se o webhook não for visível para quem chama; respeita o mesmo escopo de número de `GET /v1/webhooks`.\n\nPermissões: `webhooks:read` (Proprietário ou Admin com chave de conta ou token OAuth/MCP).",
         "tags": [
           "Webhooks"
         ],
@@ -21582,6 +21582,42 @@
             "example": "message.delivered"
           },
           {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Só tentativas criadas a partir deste instante (ISO 8601).",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "example": "2026-12-03T10:00:00Z"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Só tentativas criadas antes deste instante (ISO 8601).",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "example": "2026-12-03T12:00:00Z"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Só tentativas com sucesso (`success`) ou com falha (`failed`). Use `failed` para listar só as falhas.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "success",
+                "failed"
+              ]
+            },
+            "example": "failed"
+          },
+          {
             "name": "x-whatsapp-number-id",
             "in": "header",
             "required": false,
@@ -21616,6 +21652,7 @@
                       "statusCode": 200,
                       "payload": "{\"event\":\"message.delivered\",\"data\":{}}",
                       "response": "ok",
+                      "responseBody": "ok",
                       "durationMs": 142,
                       "messageId": "msg_01HZX...",
                       "createdAt": "2026-06-28T09:59:00.000Z"
@@ -21627,6 +21664,7 @@
                       "statusCode": null,
                       "payload": "{\"event\":\"message.delivered\",\"data\":{}}",
                       "response": "fetch failed <- getaddrinfo EAI_AGAIN hooks.example.com [EAI_AGAIN]",
+                      "responseBody": "fetch failed <- getaddrinfo EAI_AGAIN hooks.example.com [EAI_AGAIN]",
                       "durationMs": 21,
                       "messageId": "msg_01HZY...",
                       "createdAt": "2026-06-28T10:02:00.000Z"
@@ -21667,6 +21705,13 @@
                     "value": {
                       "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
                       "code": "WORKSPACE_ID_REQUIRED"
+                    }
+                  },
+                  "invalidQuery": {
+                    "summary": "`from`, `to` ou `status` inválido",
+                    "value": {
+                      "error": "Invalid query: from/to must be ISO 8601 dates with from < to, status must be success or failed | Consulta inválida: from/to devem ser datas ISO 8601 com from < to, status deve ser success ou failed",
+                      "code": "INVALID_QUERY"
                     }
                   }
                 }
@@ -22266,6 +22311,381 @@
                 "example": {
                   "error": "Webhook not found",
                   "code": "WEBHOOK_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Falha inesperada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal server error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/webhooks/{id}/redeliver": {
+      "post": {
+        "summary": "Reenviar eventos de webhook",
+        "description": "Envia de novo ao seu endpoint eventos de webhook já registrados. Use depois que o seu endpoint ficou fora do ar ou respondeu com erro, para recuperar os eventos que ele perdeu. O corpo aceita exatamente uma de duas formas:\n\n- `{ \"logId\": \"...\" }` reenvia uma tentativa de entrega de `GET /v1/webhooks/{id}/logs`.\n- `{ \"from\": \"...\", \"to\": \"...\", \"event\": \"...\" }` reenvia toda tentativa **com falha** criada em `[from, to)` (ISO 8601; `event` é opcional).\n\nResponde `202` com `{ queued, skipped: { alreadyDelivered, noPayload }, truncated }`. Os eventos reenviados passam pela fila normal de entrega, do mais antigo para o mais novo, com o mesmo cronograma de novas tentativas e a mesma pausa automática dos eventos ao vivo.\n\n**Limites**\n\n- Os logs de entrega são guardados por 30 dias: eventos mais antigos não podem ser reenviados, e o intervalo entre `from` e `to` não pode passar de 30 dias (`400 RANGE_TOO_LARGE`).\n- No máximo 1.000 tentativas com falha por chamada, das mais antigas para as mais novas. Se houver mais, `truncated` vem `true`: chame de novo com `from` depois do período já coberto.\n- Um evento que depois foi entregue com sucesso (mesmo evento e mesma mensagem) não é enviado de novo; ele entra em `skipped.alreadyDelivered`. Um evento que falhou várias vezes é reenviado uma vez só.\n- Webhooks criados com `storePayload: false` não guardam o conteúdo do evento, então não podem ser reenviados: essas tentativas entram em `skipped.noPayload` (e a forma `logId` responde `400 NO_PAYLOAD`).\n- Números no modo só repasse (`RELAY_ONLY`) apagam o conteúdo guardado quando a entrega dá certo, então só entregas **com falha** podem ser reenviadas; o conteúdo é apagado de novo depois que o reenvio dá certo.\n- Se a entrega deste webhook estiver pausada, a chamada responde `409 WEBHOOK_PAUSED` e não enfileira nada. Retome antes com `POST /v1/webhooks/{id}/reactivate`; o reenvio nunca retoma sozinho um webhook pausado.\n- Até 10 chamadas por minuto por workspace (`429`).\n\nPermissões: `webhooks:manage` (Proprietário ou Admin com chave de conta ou token OAuth/MCP). Mesmo escopo de número de `GET /v1/webhooks/{id}`.",
+        "tags": [
+          "Webhooks"
+        ],
+        "operationId": "post_webhooks_id_redeliver",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Id do webhook.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "wh_01HZX..."
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Restringe a um único número (obrigatório para concessões OAuth por número).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "num_01HZX..."
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Só com chave de conta (`ps_account_`): o workspace em que agir, obtido em `GET /v1/workspaces`. Sem ele, uma chave de conta recebe `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "logId": {
+                    "type": "string",
+                    "description": "Id de uma tentativa de entrega (de `GET /v1/webhooks/{id}/logs`). Não combine com `from`/`to`."
+                  },
+                  "from": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Início do intervalo (inclusivo), ISO 8601."
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Fim do intervalo (exclusivo), ISO 8601. No máximo 30 dias depois de `from`."
+                  },
+                  "event": {
+                    "type": "string",
+                    "description": "Reenvia só este evento (ex.: message.received). Só na forma de intervalo."
+                  }
+                }
+              },
+              "examples": {
+                "range": {
+                  "summary": "Toda tentativa com falha num intervalo de tempo",
+                  "value": {
+                    "from": "2026-12-03T10:00:00Z",
+                    "to": "2026-12-03T12:00:00Z",
+                    "event": "message.received"
+                  }
+                },
+                "single": {
+                  "summary": "Uma tentativa",
+                  "value": {
+                    "logId": "wl_01HZX..."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Eventos enfileirados para reenvio",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "queued": {
+                      "type": "integer",
+                      "description": "Eventos colocados na fila de entrega."
+                    },
+                    "skipped": {
+                      "type": "object",
+                      "description": "Tentativas que não foram enfileiradas.",
+                      "properties": {
+                        "alreadyDelivered": {
+                          "type": "integer",
+                          "description": "Eventos que depois foram entregues com sucesso."
+                        },
+                        "noPayload": {
+                          "type": "integer",
+                          "description": "Tentativas sem conteúdo guardado (webhook com `storePayload: false`, ou conteúdo já apagado no modo só repasse)."
+                        }
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "`true` quando mais de 1.000 tentativas com falha entraram no filtro; chame de novo para o restante."
+                    }
+                  }
+                },
+                "example": {
+                  "queued": 214,
+                  "skipped": {
+                    "alreadyDelivered": 31,
+                    "noPayload": 5
+                  },
+                  "truncated": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Requisição inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "examples": {
+                  "numberRequired": {
+                    "summary": "Concessão OAuth por número sem `x-whatsapp-number-id`",
+                    "value": {
+                      "error": "Provide x-whatsapp-number-id for a per-number connection",
+                      "code": "NUMBER_REQUIRED"
+                    }
+                  },
+                  "workspaceIdRequired": {
+                    "summary": "Chave de conta sem `x-workspace-id`",
+                    "value": {
+                      "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
+                      "code": "WORKSPACE_ID_REQUIRED"
+                    }
+                  },
+                  "invalidBody": {
+                    "summary": "Nenhuma ou as duas formas, datas inválidas, ou `from` não anterior a `to`",
+                    "value": {
+                      "error": "Send either logId or from/to (with optional event) | Envie logId ou from/to (com event opcional)",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "rangeTooLarge": {
+                    "summary": "Intervalo maior que 30 dias",
+                    "value": {
+                      "error": "The range between from and to cannot exceed 30 days | O intervalo entre from e to não pode passar de 30 dias",
+                      "code": "RANGE_TOO_LARGE"
+                    }
+                  },
+                  "noPayload": {
+                    "summary": "A tentativa não tem conteúdo guardado",
+                    "value": {
+                      "error": "Webhook log has no stored payload to redeliver | O log não tem o conteúdo salvo para reenviar",
+                      "code": "NO_PAYLOAD"
+                    }
+                  },
+                  "unknownFields": {
+                    "summary": "Campo não aceito por esta rota",
+                    "value": {
+                      "error": "Unknown fields: retries | Campos desconhecidos: retries",
+                      "code": "UNKNOWN_FIELDS"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "missing": {
+                    "summary": "Sem credencial",
+                    "value": {
+                      "error": "Missing x-api-key or Authorization Bearer token"
+                    }
+                  },
+                  "invalid": {
+                    "summary": "API key inválida",
+                    "value": {
+                      "error": "Invalid API key"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Não permitido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "permissionDenied": {
+                    "summary": "Usuário de chave de conta / OAuth que não é Proprietário nem Admin",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (webhooks:manage).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  },
+                  "notMember": {
+                    "summary": "Usuário de chave de conta / OAuth que não é membro ativo",
+                    "value": {
+                      "error": "The user behind this token is not an active member of this workspace.",
+                      "code": "WORKSPACE_MEMBERSHIP_REQUIRED"
+                    }
+                  },
+                  "tenantRequired": {
+                    "summary": "Credencial sem workspace",
+                    "value": {
+                      "error": "This credential is not bound to a workspace.",
+                      "code": "TENANT_REQUIRED"
+                    }
+                  },
+                  "archived": {
+                    "summary": "Workspace arquivado",
+                    "value": {
+                      "error": "This workspace has been archived and its API is closed. | Este workspace foi arquivado e sua API está encerrada.",
+                      "code": "WORKSPACE_ARCHIVED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Webhook ou tentativa de entrega não visível para quem chama",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "webhook": {
+                    "summary": "Webhook não encontrado",
+                    "value": {
+                      "error": "Webhook not found",
+                      "code": "WEBHOOK_NOT_FOUND"
+                    }
+                  },
+                  "log": {
+                    "summary": "Tentativa de entrega não encontrada",
+                    "value": {
+                      "error": "Webhook log not found | Log do webhook não encontrado",
+                      "code": "WEBHOOK_LOG_NOT_FOUND"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Entrega do webhook pausada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Webhook delivery is paused; reactivate it with POST /v1/webhooks/{id}/reactivate first | A entrega deste webhook está pausada; reative com POST /v1/webhooks/{id}/reactivate antes",
+                  "code": "WEBHOOK_PAUSED"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Limite de taxa excedido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many requests"
                 }
               }
             }
@@ -30331,7 +30751,7 @@
             "description": "`MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS` (chave `ps_` de workspace ou de número), `NUMBER_SCOPE_NOT_ALLOWED` (credencial restrita a alguns números), `PERMISSION_DENIED` (usuário abaixo de ADMIN), `WORKSPACE_MEMBERSHIP_REQUIRED`, `ROLE_NOT_ASSIGNABLE` (com `assignableRoles`) ou `FEATURE_DISABLED` (convites desligados para a conta)."
           },
           "409": {
-            "description": "`ALREADY_MEMBER`: o endereço já é membro ativo."
+            "description": "`ALREADY_MEMBER`: o endereço (ou a conta por trás dele) já é membro ativo. `ALREADY_INVITED`: a conta por trás desse endereço já tem um convite pendente com outro e-mail; reenvie esse."
           },
           "429": {
             "description": "`RATE_LIMITED` — 30/h por workspace, 3/h por destinatário, 60/h por IP. `retryAfterSeconds` no corpo e header `Retry-After`."
@@ -39823,7 +40243,7 @@
       },
       "post": {
         "summary": "Criar um workspace",
-        "description": "Cria um workspace do qual o usuário da chave de conta é dono e gera a chave PRINCIPAL dele, devolvida **só nesta resposta**. O workspace de um usuário comum nasce no Free; o de um revendedor (marcado pela equipe da Pilot Status), no Pay As You Go, cobrado pela carteira, com os preços do revendedor. Cada usuário pode ser dono de até 10 workspaces por padrão (`409 WORKSPACE_LIMIT_REACHED`, com `limit`). `shareCard: true` vincula o novo workspace ao seu cartão de reserva (o cartão compartilhado cujo workspace de origem a equipe da Pilot Status configurou para você); `false` ou AUSENTE significa NÃO compartilhado. **Mudança de comportamento (29/10/2026):** antes, o workspace de um revendedor herdava o cartão de reserva automaticamente. Com `shareCard: true` o cartão é conferido primeiro e, em `409 SHARED_CARD_NOT_CONFIGURED`, `SOURCE_ARCHIVED` ou `NO_SHARED_OWNER`, nenhum workspace é criado. `name` e `shareCard` são os únicos campos aceitos; um corpo que não é um objeto JSON (JSON malformado inclusive) é lido como vazio, então recebe `400 NAME_REQUIRED`. Se a chave não puder ser gerada, a resposta continua `201`, com `apiKey: null` — gere a principal com `POST /v1/api-keys/regenerate` (chave de conta + `x-workspace-id`). Não é idempotente: duas chamadas criam dois workspaces.\n\n**Requer uma chave de conta** (`ps_account_`, criada em Perfil → API). Chaves de workspace, de número e tokens OAuth/MCP recebem `403 ACCOUNT_KEY_REQUIRED`. Enviado com `Cache-Control: no-store`.",
+        "description": "Cria um workspace do qual o usuário da chave de conta é dono e gera a chave PRINCIPAL dele, devolvida **só nesta resposta**. O workspace de um usuário comum nasce no Free; o de um revendedor (marcado pela equipe da Pilot Status), no Pay As You Go, cobrado pela carteira, com os preços do revendedor. Cada usuário pode ser dono de até 10 workspaces por padrão, e um revendedor de até 100 (`409 WORKSPACE_LIMIT_REACHED`, com `limit`); aumentamos sob pedido. `shareCard: true` vincula o novo workspace ao seu cartão de reserva (o cartão compartilhado cujo workspace de origem a equipe da Pilot Status configurou para você); `false` ou AUSENTE significa NÃO compartilhado. **Mudança de comportamento (29/10/2026):** antes, o workspace de um revendedor herdava o cartão de reserva automaticamente. Com `shareCard: true` o cartão é conferido primeiro e, em `409 SHARED_CARD_NOT_CONFIGURED`, `SOURCE_ARCHIVED` ou `NO_SHARED_OWNER`, nenhum workspace é criado. `name` e `shareCard` são os únicos campos aceitos; um corpo que não é um objeto JSON (JSON malformado inclusive) é lido como vazio, então recebe `400 NAME_REQUIRED`. Se a chave não puder ser gerada, a resposta continua `201`, com `apiKey: null` — gere a principal com `POST /v1/api-keys/regenerate` (chave de conta + `x-workspace-id`). Não é idempotente: duas chamadas criam dois workspaces.\n\n**Requer uma chave de conta** (`ps_account_`, criada em Perfil → API). Chaves de workspace, de número e tokens OAuth/MCP recebem `403 ACCOUNT_KEY_REQUIRED`. Enviado com `Cache-Control: no-store`.",
         "tags": [
           "Workspace"
         ],

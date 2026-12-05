@@ -154,7 +154,8 @@ A entrega volta sozinha assim que você assina um plano pago ou compra um pacote
 Todo evento de mensagem carrega dois IDs distintos:
 
 - `messageId` — ID da mensagem do WhatsApp/provedor (ex.: `key.id`). Exceção: num `message.failed` enviado pelo worker ou pelo limite do plano ele traz o id interno, e o corpo plano do reconciliador não tem `messageId` — veja `message.failed` abaixo.
-- `id` — ID interno da mensagem no Pilot Status. Mesmo valor do `id` no `HTTP 202` de `POST /v1/messages/send`.
+- `internalMessageId`: ID interno da mensagem no Pilot Status nos eventos de status de saída (`message.sent`, `message.delivered`, `message.read`, `message.failed`). Mesmo valor do `id` no `HTTP 202` de `POST /v1/messages/send`, por isso é a chave para associar um evento de status ao seu envio.
+- `id`: ID interno da mensagem no Pilot Status, quando o evento tem um. Para correlacionar eventos de status de saída com o seu envio, leia o `internalMessageId`.
 - `numberId` — o ID **público** do número que tratou o evento. Em todo evento `number.*` ele agora é sempre o ID do **número** de WhatsApp (veja a [mudança incompatível](#payload-de-number) na família `number.*`).
 - `correlationId` — presente quando o evento se correlaciona a um envio anterior (mesmo valor do `correlationId` do `202`).
 - `quotedMessageId` — em `message.reply`, o `messageId` da mensagem original citada (igual ao `messageId` do `message.sent` original).
@@ -165,11 +166,44 @@ Após um envio aceito, a API retorna **HTTP 202** com **`id`** e **`correlationI
 
 | Campo do `202` | Equivalente no webhook |
 | --- | --- |
-| **`id`** | **`id`** em `message.sent` / `message.delivered` / `message.read` / `message.failed` (mesmo valor). |
+| **`id`** | **`data.internalMessageId`** em `message.sent` / `message.delivered` / `message.read` / `message.failed` (mesmo valor). Na forma plana do `message.failed` ele fica no nível de cima. |
 | **`correlationId`** | Pode se repetir em eventos de status de saída e em **`message.reply`** / **`message.received`** quando correlacionado ao envio. |
 | _(não presente no `202`)_ | **`messageId`** do WhatsApp — só aparece a partir de `message.sent`. |
 
 Em **`message.reply`**: **`quotedMessageId`** = o **`messageId`** do **`message.sent`** original; o próprio **`messageId`** da resposta é a **nova** mensagem de entrada. Use `quotedMessageId` (e `correlationId` quando presente) para associar a resposta ao seu envio anterior.
+
+#### Exemplo: da resposta do envio ao webhook
+
+O `id` que você recebe do envio é o `data.internalMessageId` de todos os eventos de status daquela mensagem:
+
+<CodeGroup>
+
+```json 1. POST /v1/messages/send (HTTP 202)
+{
+  "id": "cmm04obm46zz0qv4ycjp8x6r2",
+  "correlationId": "corr_123",
+  "status": "QUEUED",
+  "createdAt": "2026-02-24T15:00:04.000Z"
+}
+```
+
+```json 2. Webhook message.delivered
+{
+  "event": "message.delivered",
+  "data": {
+    "messageId": "A52298BB1619CB5EC464BEFB8A3ACB94",
+    "internalMessageId": "cmm04obm46zz0qv4ycjp8x6r2",
+    "correlationId": "corr_123",
+    "to": "+5511999999999",
+    "fromMe": true,
+    "createdAt": "2026-02-24T15:00:06.000Z"
+  }
+}
+```
+
+</CodeGroup>
+
+Boa prática: guarde o `id` do `202` junto do seu registro e localize o registro pelo `data.internalMessageId` quando chegar um evento de status. Guarde também o `data.messageId`: um `message.reply` posterior o cita em `quotedMessageId`.
 
 ## Payload de `message.*`
 
@@ -182,7 +216,8 @@ Em **`message.reply`**: **`quotedMessageId`** = o **`messageId`** do **`message.
 | `to` | sempre | destinatário em E.164; `""` com PII redigida |
 | `numberId` | sempre | ID público do número que tratou a mensagem |
 | `messageId` | sempre | ID da mensagem do WhatsApp/provedor (`null` antes de o provedor retornar um) |
-| `id` | sempre | ID interno do Pilot Status (= `id` do `HTTP 202`) |
+| `id` | condicional | ID interno do Pilot Status, quando o evento tem um. Nos eventos de status de saída, correlacione pelo `internalMessageId` |
+| `internalMessageId` | saída | ID interno do Pilot Status em `message.sent` / `delivered` / `read` / `failed` (= `id` do `HTTP 202`) |
 | `type` | sempre | `text`, `image`, `audio`, `video`, `document`, `location`, `contacts`, `sticker` ou `reaction` |
 | `fromMe` | sempre | booleano — `true` em eventos de saída, `false` em eventos de entrada |
 | `createdAt` | sempre | ISO 8601 — quando a **mensagem** aconteceu, segundo o provedor (não quando nós a processamos) |
@@ -226,6 +261,7 @@ Num número web nativo (não oficial), um `@lid` em `from` significa que o Whats
     "numberId": "cmm0abc123",
     "messageId": "A52298BB1619CB5EC464BEFB8A3ACB94",
     "id": "cmm04obm46zz0qv4ycjp8x6r2",
+    "internalMessageId": "cmm04obm46zz0qv4ycjp8x6r2",
     "type": "text",
     "fromMe": true,
     "content": "sent text",
@@ -246,6 +282,7 @@ Num número web nativo (não oficial), um `@lid` em `from` significa que o Whats
     "numberId": "cmm0abc123",
     "messageId": "A52298BB1619CB5EC464BEFB8A3ACB94",
     "id": "cmm04obm46zz0qv4ycjp8x6r2",
+    "internalMessageId": "cmm04obm46zz0qv4ycjp8x6r2",
     "type": "text",
     "fromMe": true,
     "content": "sent text",
@@ -260,6 +297,10 @@ Num número web nativo (não oficial), um `@lid` em `from` significa que o Whats
   `message.read` só dispara quando o destinatário tem os **recibos de leitura do WhatsApp** ativados.
 </Note>
 
+<Note>
+  **Lida implica entregue.** Se o provedor informar que a mensagem foi lida sem antes informar que foi entregue (comum em mensagens enviadas para grupos), enviamos primeiro `message.delivered` (com `deliveredAt`) e depois `message.read`, para que um webhook inscrito só em `message.delivered` também receba a entrega. Entregue e depois lida envia apenas `message.read`; uma leitura repetida não envia nada.
+</Note>
+
 ```json
 {
   "event": "message.read",
@@ -269,6 +310,7 @@ Num número web nativo (não oficial), um `@lid` em `from` significa que o Whats
     "numberId": "cmm0abc123",
     "messageId": "A52298BB1619CB5EC464BEFB8A3ACB94",
     "id": "cmm04obm46zz0qv4ycjp8x6r2",
+    "internalMessageId": "cmm04obm46zz0qv4ycjp8x6r2",
     "type": "text",
     "fromMe": true,
     "content": "sent text",
@@ -421,6 +463,14 @@ O **novo** texto do contato está em `content`; o texto da mensagem original **c
 ```
 
 ### message.group
+
+<Tip>
+  **Ative grupos em um número QR Code.** As mensagens de grupo chegam a um número QR Code só quando um webhook ativo que cobre o número assina `message.group`, ou `"*"`, que inclui todos os eventos. Até lá, as mensagens de grupo não são recebidas nem armazenadas, e o `GET /v1/messages/group` devolve uma lista vazia. Para ativar grupos, inclua `message.group` nos eventos de um [webhook](/pt-BR/api/webhooks/events) que cubra o número. Se você definiu `settings.ignoreGroups` no [número](/pt-BR/api/numbers/settings), essa configuração prevalece sobre a assinatura do webhook.
+</Tip>
+
+<Note>
+  **Respostas dentro de um grupo.** Uma mensagem que um participante envia num grupo chega como `message.group`, inclusive quando cita outra mensagem. Hoje o payload do `message.group` traz os campos mostrados abaixo e nenhum campo de citação (`quotedMessageId`, `contentReplied`); o `message.reply` é para conversas diretas. Novos campos podem ser adicionados ao `message.group` com o tempo, então leia os campos opcionais quando estiverem presentes e ignore os que você não conhece.
+</Note>
 
 ```json
 {
@@ -746,6 +796,16 @@ Para você mesmo reagir a uma mensagem do contato, veja [Reações](/pt-BR/api/m
 <Warning>
   **Número oficial: `message.edited` e `message.deleted` só para números em coexistência.** A Cloud API só manda os webhooks [`edit`](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/edit) e [`revoke`](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/revoke) para números conectados também ao app WhatsApp Business ("Coexistence"). Um número oficial fora da coexistência nunca recebe esses dois eventos. O `message.reaction` dispara em todo número oficial ([referência da Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/reaction)).
 </Warning>
+
+Quando cada evento dispara:
+
+| Evento | Dispara quando | Números QR Code | Números Meta Cloud API |
+| --- | --- | --- | --- |
+| `message.reaction` | um contato adiciona ou remove uma reação | sim | sim |
+| `message.edited` | um contato edita uma mensagem que enviou | sim | só em coexistência |
+| `message.deleted` | um contato apaga uma mensagem para todos | sim | só em coexistência |
+
+Eles disparam em conversas diretas e em grupos (`data.isGroup`). Num número QR Code, uma mensagem apagada para todos também deixa de aparecer nas listagens de mensagens da API, como [`GET /v1/messages/group`](/pt-BR/api/messages/group-messages).
 
 Uma reação (número QR Code):
 
