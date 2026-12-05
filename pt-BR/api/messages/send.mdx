@@ -51,7 +51,7 @@ Este é o **único** endpoint de envio. Ele suporta três modos de nível superi
 </ParamField>
 
 <ParamField body="replyToMessageId" type="string">
-  Envia a mensagem como **resposta** citando uma mensagem anterior. Aceita o `id` interno, o `correlationId` ou o id de mensagem do provedor (wamid) de uma mensagem deste número; um valor que não casa com nada é repassado ao provedor como veio. Não é permitido com `newsletterId`.
+  Envia a mensagem como **resposta** citando uma mensagem anterior. Aceita o `id` interno, o `correlationId` ou o id de mensagem do provedor (wamid) de uma mensagem deste número; um valor que não casa com nada é repassado ao provedor como veio. Não é permitido com `newsletterId`. **Funciona em grupos**: envie com `groupId` e o id de uma mensagem desse grupo (por exemplo o `id` de um webhook `message.group`); a citação mostra o membro que escreveu a mensagem original.
 </ParamField>
 
 ## Campos de modo
@@ -75,7 +75,7 @@ Este é o **único** endpoint de envio. Ele suporta três modos de nível superi
 </ParamField>
 
 <ParamField body="mediaType" type="string">
-  `image`, `video`, `document`, `audio`, `voice` ou `sticker`. Defina explicitamente quando a extensão da URL não for óbvia (ex.: PDFs cuja URL não termina em `.pdf`). `voice` é entregue como **nota de voz (PTT)** do WhatsApp em qualquer número; `audio` é entregue como **arquivo de áudio** em números oficiais (Meta Cloud API) e como nota de voz em números da API não oficial (conexão por QR code) — para enviar uma nota de voz, use `voice` (veja [Áudio e nota de voz](/pt-BR/guides/media-messages#áudio-e-nota-de-voz)). Antes do envio, o áudio é convertido para AAC em MP4 (`audio/mp4`) em números oficiais e para Ogg/Opus em números não oficiais. Para `audio` e `voice`, um indicador de presença é exibido ao contato logo antes da entrega: números não oficiais (conexão por QR code) mostram "gravando áudio"; números Meta Cloud API mostram "digitando" — a Cloud API não tem variante de gravação, e ele só aparece quando a conversa tem uma mensagem recebida recente para ancorar. O "digitando" é mostrado antes de todo envio conversacional em números Meta e Evolution — nos números Meta, a menos que `markRead` seja `false` (veja [Confirmação de leitura e digitando](#confirmação-de-leitura-e-digitando)); você também pode dispará-lo de forma independente via [Indicador de Digitando](/pt-BR/api/messages/typing). `sticker` envia uma **figurinha** do WhatsApp — só em envio direto de mídia, nunca com `templateId`, nunca com `caption`, e o arquivo precisa ser **`image/webp`** com **exatamente 512×512 pixels** (estática até **100 KB**, animada até **500 KB**).
+  `image`, `video`, `document`, `audio`, `voice` ou `sticker`. Defina explicitamente quando a extensão da URL não for óbvia (ex.: PDFs cuja URL não termina em `.pdf`). `voice` é entregue como **nota de voz (PTT)** do WhatsApp em qualquer número; `audio` é entregue como **arquivo de áudio** em números oficiais (Meta Cloud API) e como nota de voz em números da API não oficial (conexão por QR code) — para enviar uma nota de voz, use `voice` (veja [Áudio e nota de voz](/pt-BR/guides/media-messages#áudio-e-nota-de-voz)). Antes do envio, o áudio é convertido para AAC em MP4 (`audio/mp4`) em números oficiais e para Ogg/Opus em números não oficiais. Para `audio` e `voice`, um indicador de presença é exibido ao contato logo antes da entrega: números não oficiais (conexão por QR code) mostram "gravando áudio"; números Meta Cloud API mostram "digitando" — a Cloud API não tem variante de gravação, e ele só aparece quando a conversa tem uma mensagem recebida recente para ancorar. O "digitando" é mostrado antes de todo envio conversacional em números oficiais e QR — nos números Meta, a menos que `markRead` seja `false` (veja [Confirmação de leitura e digitando](#confirmação-de-leitura-e-digitando)); você também pode dispará-lo de forma independente via [Indicador de Digitando](/pt-BR/api/messages/typing). `sticker` envia uma **figurinha** do WhatsApp — só em envio direto de mídia, nunca com `templateId`, nunca com `caption`, e o arquivo precisa ser **`image/webp`** com **exatamente 512×512 pixels** (estática até **100 KB**, animada até **500 KB**).
 </ParamField>
 
 <ParamField body="mediaFilename" type="string">
@@ -212,8 +212,8 @@ Regras comuns aos dois:
 
 | | Número QR | Número oficial |
 | --- | --- | --- |
-| **Localização** | Sim (Evolution GO `POST /send/location`). `latitude` ou `longitude` exatamente `0` é recusado pelo Evolution GO | Sim ([`type: "location"`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/location-messages.md)) |
-| **Contatos** | Sim. No Evolution GO **cada contato sai como uma mensagem própria do WhatsApp** (a rota do GO aceita um vCard por chamada); mesmo assim é cobrado como 1 mensagem | Sim ([`type: "contacts"`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/contacts-messages.md), estruturado, até 257) |
+| **Localização** | Sim. `latitude` ou `longitude` exatamente `0` é recusado | Sim ([`type: "location"`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/location-messages.md)) |
+| **Contatos** | Sim. **Cada contato sai como uma mensagem própria do WhatsApp**; mesmo assim é cobrado como 1 mensagem | Sim ([`type: "contacts"`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/contacts-messages.md), estruturado, até 257) |
 
 Pelos clientes:
 
@@ -292,6 +292,17 @@ O vocabulário de template é aceito como alias de cada `type` — `QUICK_REPLY`
 ## Exemplos
 
 <CodeGroup>
+
+```bash Responder em um grupo
+curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{
+    "groupId": "120363000000000001@g.us",
+    "text": "Respondendo sua pergunta aqui",
+    "replyToMessageId": "3EB0AAAAAAAAAAAAAAAA"
+  }'
+```
 
 ```bash Envio de template
 curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
