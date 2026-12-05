@@ -132,6 +132,107 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
   `message.reply` fires when a contact quotes one of your messages — use `quotedMessageId` to match it against the `messageId` from your original `message.sent`. `message.read` only fires when the recipient has read receipts enabled.
 </Note>
 
+## Keep your webhook healthy (startup check)
+
+There is no periodic "I'm alive" event. Instead, run a short check every time your service starts (and, if you like, on a timer), the same way you would re-register a Telegram bot webhook on boot.
+
+<Steps>
+  <Step title="List the webhooks of your number">
+    With a number key, `GET /v1/webhooks` lists only the webhooks subscribed to that number. With a workspace key, send `x-whatsapp-number-id` to get the same filtered list.
+
+    ```bash
+    curl "https://pilotstatus.com.br/v1/webhooks" \
+      -H "x-api-key: ps_your_number_key"
+    ```
+
+    ```json Response (200)
+    [
+      {
+        "id": "wh_01HZX...",
+        "name": "my-service",
+        "url": "https://example.com/hooks/whatsapp",
+        "active": true,
+        "events": ["message.received", "number.connected", "number.disconnected"],
+        "hasSecret": true,
+        "lastTriggered": "2026-12-05T09:59:00.000Z",
+        "whatsappNumberIds": ["num_01HZX..."],
+        "circuitOpen": false,
+        "heldCount": 0,
+        "droppedCount": 0
+      }
+    ]
+    ```
+
+    Look for your URL. Check that `active` is `true`, that `circuitOpen` is `false` (if it is `true`, call [`POST /v1/webhooks/{id}/reactivate`](/api/webhooks/configure#automatic-pause-and-reactivate)) and that `events` has what you need.
+  </Step>
+  <Step title="Create it if it is missing">
+    ```bash
+    curl -X POST "https://pilotstatus.com.br/v1/webhooks" \
+      -H "x-api-key: ps_your_number_key" \
+      -H "Content-Type: application/json" \
+      -d '{ "url": "https://example.com/hooks/whatsapp", "name": "my-service", "events": ["message.received", "number.connected", "number.disconnected"] }'
+    ```
+
+    The `201` response carries the signing `secret`. It is shown **this one time only**: store it before you do anything else. Lost it? Use `POST /v1/webhooks/{id}/rotate-secret`.
+  </Step>
+  <Step title="Subscribe to the connection events">
+    `number.connected` and `number.disconnected` tell your service when the number goes offline and comes back, so you learn it from a webhook instead of from silence.
+  </Step>
+  <Step title="Check the number itself">
+    ```bash
+    curl "https://pilotstatus.com.br/v1/numbers/num_01HZX.../status" \
+      -H "x-api-key: ps_your_number_key"
+    ```
+
+    ```json Response (200)
+    { "id": "num_01HZX...", "state": "OPEN", "stale": false, "checkedAt": "2026-12-05T10:00:00.000Z" }
+    ```
+
+    `state: "OPEN"` means the number is connected. See [Number status](/api/numbers/status).
+  </Step>
+  <Step title="Read the delivery history">
+    ```bash
+    curl "https://pilotstatus.com.br/v1/webhooks/wh_01HZX.../logs?limit=20" \
+      -H "x-api-key: ps_your_number_key"
+    ```
+
+    Each row shows the event, the HTTP status your endpoint answered and when. A run of failures here points at your endpoint (URL, TLS, timeout). Details in [Reading delivery logs](/api/webhooks/configure#reading-delivery-logs).
+  </Step>
+</Steps>
+
+## Recover messages received while the webhook was down
+
+Messages that reach the number are stored even when no webhook was there to receive them. Fetch them with the number key, using the time window your service was away:
+
+```bash
+curl "https://pilotstatus.com.br/v1/messages/history?startDate=2026-12-05T08:00:00Z&endDate=2026-12-05T10:00:00Z&pageSize=100&page=1" \
+  -H "x-api-key: ps_your_number_key"
+```
+
+```json Response (200)
+{
+  "messages": [
+    {
+      "id": "cm_01HZX...",
+      "conversationId": "conv_01HZX...",
+      "direction": "INBOUND",
+      "messageType": "text",
+      "text": "Hi, is this still available?",
+      "providerTimestamp": "2026-12-05T08:42:10.000Z"
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "pageSize": 100,
+  "totalPages": 1
+}
+```
+
+- Newest first. `pageSize` goes up to 100; keep increasing `page` until it reaches `totalPages`.
+- Filter on `direction: "INBOUND"` and skip the `id`s you already processed, so a message is handled once.
+- To see which chats had activity, use [`GET /v1/conversations`](/api/conversations).
+- With a workspace key, add `x-whatsapp-number-id`. Full reference: [Message history](/api/messages/history).
+
 ## Related
 
 - [Webhooks concept](/concepts/webhooks)
