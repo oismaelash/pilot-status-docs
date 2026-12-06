@@ -33,6 +33,44 @@ Respuesta:
   Este endpoint refleja el mismo estado de conexión que se muestra en la página **Numbers** del panel (igual que `GET /v1/numbers/{id}/connect`).
 </Note>
 
+## Esperar hasta que el número se conecte: `waitFor=connected`
+
+En lugar de consultar en bucle, pide al servidor que mantenga la solicitud abierta hasta que el número se conecte:
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/wa_abc/status?waitFor=connected&timeoutSeconds=60" \
+  -H "x-api-key: ps_tu_token_aqui"
+```
+
+| Parámetro de query | Valor |
+| --- | --- |
+| `waitFor` | `connected` (único valor aceptado). |
+| `timeoutSeconds` | Cuánto esperar, de `1` a `90`. Predeterminado `60`. Por encima de `90` responde `400`. |
+
+- Si el número ya está conectado, la respuesta llega **al instante**.
+- Si no, la solicitud queda abierta hasta que el número se conecte, termine la ventana de registro de Meta (`EXPIRED`) o pasen `timeoutSeconds`.
+- El cuerpo es el mismo de arriba, con dos campos más:
+
+```json
+{
+  "id": "wa_abc",
+  "state": "OPEN",
+  "stale": false,
+  "checkedAt": "2026-12-05T12:34:56.000Z",
+  "waited": true,
+  "timedOut": false
+}
+```
+
+| Campo | Significado |
+| --- | --- |
+| `waited` | `false` cuando el número ya estaba conectado y el servidor respondió al instante. |
+| `timedOut` | `true` cuando pasó `timeoutSeconds` sin conexión. Vuelve a llamar para seguir esperando. |
+
+Decide por `state`, como siempre: `OPEN` = conectado, `EXPIRED` = crea un nuevo enlace de emparejamiento, cualquier otro con `timedOut: true` = espera de nuevo.
+
+Cada workspace puede tener hasta **5** esperas abiertas al mismo tiempo. Una más responde `429` con `code: "TOO_MANY_WAITS"` y el encabezado `Retry-After`: espera esos segundos y vuelve a intentarlo. Configura el timeout de tu cliente HTTP un poco por encima de `timeoutSeconds`.
+
 ## Cuándo usarlo
 
 - `GET /v1/numbers` no fuerza una actualización masiva del estado de conexión: llama a este endpoint por número cuando necesites una verificación actualizada.

@@ -51,7 +51,7 @@ This is the **only** send endpoint. It supports three **mutually exclusive** top
 </ParamField>
 
 <ParamField body="replyToMessageId" type="string">
-  Sends the message as a **reply** quoting an earlier message. Accepts the internal message `id`, the `correlationId` or the provider message id (wamid) of a message on this number; a value that matches nothing is passed to the provider as-is. Not allowed with `newsletterId`.
+  Sends the message as a **reply** quoting an earlier message. Accepts the internal message `id`, the `correlationId` or the provider message id (wamid) of a message on this number; a value that matches nothing is passed to the provider as-is. Not allowed with `newsletterId`. **Works in groups**: send with `groupId` and the id of a message from that group (for example the `id` of a `message.group` webhook); the quote shows the member who wrote the original message.
 </ParamField>
 
 ## Mode fields
@@ -68,12 +68,14 @@ This is the **only** send endpoint. It supports three **mutually exclusive** top
   Body of a free-form message. Required if `templateId` is not sent (and not doing a direct media send).
 </ParamField>
 
-<ParamField body="media" type="string">
+<ParamField body="media" type="string | object">
   A public http(s) URL **or** a base64 data URI (e.g. `data:audio/ogg;base64,AAAA...`) to an image, video, document, or audio file. Base64 data URIs are accepted on Meta Cloud API and on **unofficial (QR code connection)** numbers. On unofficial numbers, Pilot Status uploads the decoded file to its own storage and sends the provider a URL; if that upload fails, the message fails with `MEDIA_REHOST_FAILED`. For stickers on unofficial numbers, use a public http(s) URL. Overrides any embedded `mediaUrl` in the template. Base64 is capped by decoded size: **50 MiB** (52,428,800 bytes) when `mediaType` is `document`, **16 MiB** (16,777,216 bytes) for every other type and when `mediaType` is omitted. Above the cap the request is refused with `400 Validation error`, and `details.fieldErrors.media` names the limit. Send a larger file as a public http(s) URL — on Meta Cloud API numbers it is then held to Meta's own ceilings (document 100 MB, video and audio 16 MB, image 5 MB), and a file above them fails after the `202` with `META_MEDIA_TOO_LARGE`. A URL — or a redirect it answers with — that points to an internal or private network address is never downloaded: the message fails after the `202` with `MEDIA_DOWNLOAD_FAILED`, on every number type.
+
+  **Uploaded file:** pass `media: { "id": "up_…" }` with the `mediaId` returned by [`POST /v1/media`](/api/media-upload). `mediaType` then defaults to the upload's type (audio included). An expired upload, or one from another number or workspace, returns `404 MEDIA_NOT_FOUND`.
 </ParamField>
 
 <ParamField body="mediaType" type="string">
-  `image`, `video`, `document`, `audio`, `voice`, or `sticker`. Set it explicitly when the URL extension is not obvious (e.g. PDFs whose URL does not end in `.pdf`). `voice` is delivered as a WhatsApp **voice note (PTT)** on every number; `audio` is delivered as an **audio file** on official (Meta Cloud API) numbers and as a voice note on unofficial API (QR code connection) numbers — to send a voice note, use `voice` (see [Audio and voice notes](/guides/media-messages#audio-and-voice-notes)). Before sending, audio is converted to AAC in MP4 (`audio/mp4`) on official numbers and to Ogg/Opus on unofficial numbers. For `audio` and `voice`, a presence indicator is shown to the contact just before delivery: unofficial (QR code connection) numbers show "recording audio" (gravando); Meta Cloud API numbers show "typing" (digitando) — the Cloud API has no recording variant, and it only appears when the conversation has a recent inbound message to attach to. Typing is shown before every conversational send on Meta and Evolution numbers — on Meta numbers unless `markRead` is `false` (see [Read receipt and typing](#read-receipt-and-typing)); you can also trigger it independently via [Typing Indicator](/api/messages/typing). `sticker` sends a WhatsApp **sticker** — direct media send only, never with `templateId`, never with a `caption`, and the file must be **`image/webp`** at **exactly 512×512 pixels** (static up to **100 KB**, animated up to **500 KB**).
+  `image`, `video`, `document`, `audio`, `voice`, or `sticker`. Set it explicitly when the URL extension is not obvious (e.g. PDFs whose URL does not end in `.pdf`). `voice` is delivered as a WhatsApp **voice note (PTT)** on every number; `audio` is delivered as an **audio file** on official (Meta Cloud API) numbers and as a voice note on unofficial API (QR code connection) numbers — to send a voice note, use `voice` (see [Audio and voice notes](/guides/media-messages#audio-and-voice-notes)). Before sending, audio is converted to AAC in MP4 (`audio/mp4`) on official numbers and to Ogg/Opus on unofficial numbers. For `audio` and `voice`, a presence indicator is shown to the contact just before delivery: unofficial (QR code connection) numbers show "recording audio" (gravando); Meta Cloud API numbers show "typing" (digitando) — the Cloud API has no recording variant, and it only appears when the conversation has a recent inbound message to attach to. Typing is shown before every conversational send on official and QR numbers — on Meta numbers unless `markRead` is `false` (see [Read receipt and typing](#read-receipt-and-typing)); you can also trigger it independently via [Typing Indicator](/api/messages/typing). `sticker` sends a WhatsApp **sticker** — direct media send only, never with `templateId`, never with a `caption`, and the file must be **`image/webp`** at **exactly 512×512 pixels** (static up to **100 KB**, animated up to **500 KB**).
 </ParamField>
 
 <ParamField body="mediaFilename" type="string">
@@ -210,8 +212,8 @@ Rules shared by both:
 
 | | QR number | Official number |
 | --- | --- | --- |
-| **Location** | Yes (Evolution GO `POST /send/location`). A `latitude` or `longitude` of exactly `0` is refused by Evolution GO | Yes ([`type: "location"`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/location-messages.md)) |
-| **Contacts** | Yes. On Evolution GO **each contact goes out as its own WhatsApp message** (the GO route takes one vCard per call); still billed as 1 message | Yes ([`type: "contacts"`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/contacts-messages.md), structured, up to 257) |
+| **Location** | Yes. A `latitude` or `longitude` of exactly `0` is refused | Yes ([`type: "location"`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/location-messages.md)) |
+| **Contacts** | Yes. **Each contact goes out as its own WhatsApp message**; still billed as 1 message | Yes ([`type: "contacts"`](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/contacts-messages.md), structured, up to 257) |
 
 From the clients:
 
@@ -290,6 +292,17 @@ The template vocabulary is accepted as an alias of each `type` — `QUICK_REPLY`
 ## Examples
 
 <CodeGroup>
+
+```bash Reply in a group
+curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{
+    "groupId": "120363000000000001@g.us",
+    "text": "Answering your question here",
+    "replyToMessageId": "3EB0AAAAAAAAAAAAAAAA"
+  }'
+```
 
 ```bash Template send
 curl -X POST "https://pilotstatus.com.br/v1/messages/send" \

@@ -1191,6 +1191,90 @@
         }
       }
     },
+    "/v1/numbers/me": {
+      "get": {
+        "summary": "Who am I: the number of this API key",
+        "description": "Returns the WhatsApp number the calling credential is bound to: a number key, or a workspace key with x-whatsapp-number-id. A workspace key without the header gets 400 NUMBER_SCOPE_REQUIRED (use GET /v1/numbers/{id}). `participantId` is the id this number carries in group events (`data.participantId`, `data.mentions[].participantId`); always null on official numbers; on a QR number it is read from the connected session (null only if disconnected and never seen in a group).",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "get_numbers_me",
+        "responses": {
+          "200": {
+            "description": "The number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "example": "cm0numberid000000000000000"
+                    },
+                    "phone": {
+                      "type": "string",
+                      "description": "E.164",
+                      "example": "+5511912345678"
+                    },
+                    "profileName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "example": "Support"
+                    },
+                    "connection": {
+                      "type": "string",
+                      "enum": [
+                        "official",
+                        "qr"
+                      ],
+                      "example": "qr"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "OPEN",
+                        "DISCONNECTED",
+                        "SHADOWBAN"
+                      ],
+                      "example": "OPEN"
+                    },
+                    "participantId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "example": "123456789012345"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "phone",
+                    "profileName",
+                    "connection",
+                    "status",
+                    "participantId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "NUMBER_SCOPE_REQUIRED"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "description": "NUMBER_NOT_FOUND"
+          }
+        }
+      }
+    },
     "/v1/numbers/{id}": {
       "get": {
         "summary": "Get number (Meta details)",
@@ -2571,7 +2655,7 @@
     "/v1/numbers/{id}/status": {
       "get": {
         "summary": "Number connection status",
-        "description": "Syncs and returns the number's current connection state (OPEN/CONNECTING/CLOSE). Meta numbers return OPEN. A Meta number created by POST /v1/numbers/remote-pairing answers PENDING while the end user is still inside the Embedded Signup dialog and EXPIRED once that window closed without completion — both carry `expiresAt`. A 200 does NOT mean connected: poll until `state` is OPEN and stop on EXPIRED. Useful to poll after creating/connecting. On a Meta number `state` is always `OPEN` (no `checkedAt`/`lastKnownAt`) and the response carries `sendable` and `health` (`status`, `code`, `reason`, `qualityRating`, `metaStatus`) — read those to know whether the number can send.",
+        "description": "Syncs and returns the number's current connection state (OPEN/CONNECTING/CLOSE). Meta numbers return OPEN. A Meta number created by POST /v1/numbers/remote-pairing answers PENDING while the end user is still inside the Embedded Signup dialog and EXPIRED once that window closed without completion — both carry `expiresAt`. A 200 does NOT mean connected: poll until `state` is OPEN and stop on EXPIRED. Useful to poll after creating/connecting. On a Meta number `state` is always `OPEN` (no `checkedAt`/`lastKnownAt`) and the response carries `sendable` and `health` (`status`, `code`, `reason`, `qualityRating`, `metaStatus`) — read those to know whether the number can send. With `waitFor=connected` the request waits until the number is connected (or `timeoutSeconds` pass, or the Meta signup window ends) and the body adds `waited` and `timedOut`; it returns at once when the number is already connected. At most 5 concurrent waits per workspace: one more answers 429 TOO_MANY_WAITS with Retry-After.",
         "tags": [
           "Numbers"
         ],
@@ -2586,6 +2670,32 @@
               "type": "string"
             },
             "example": "cm0numberid000000000000000"
+          },
+          {
+            "name": "waitFor",
+            "in": "query",
+            "required": false,
+            "description": "`connected`: hold the request until the number is connected.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "connected"
+              ]
+            },
+            "example": "connected"
+          },
+          {
+            "name": "timeoutSeconds",
+            "in": "query",
+            "required": false,
+            "description": "With waitFor=connected: seconds to wait, 1-90 (default 60). Above 90 answers 400.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 60
+            },
+            "example": 60
           }
         ],
         "responses": {
@@ -2632,6 +2742,16 @@
                       "type": "string",
                       "description": "ISO 8601 end of the pairing window. Only on PENDING/EXPIRED.",
                       "example": "2026-08-04T18:27:31.000Z"
+                    },
+                    "waited": {
+                      "type": "boolean",
+                      "description": "Only with waitFor=connected. false = the number was already connected and the answer came at once.",
+                      "example": true
+                    },
+                    "timedOut": {
+                      "type": "boolean",
+                      "description": "Only with waitFor=connected. true = timeoutSeconds passed without a connection; call again.",
+                      "example": false
                     }
                   }
                 },
@@ -2706,7 +2826,15 @@
             }
           },
           "429": {
-            "description": "Rate limit exceeded",
+            "description": "Too many concurrent waits in the workspace (`TOO_MANY_WAITS`); retry after `Retry-After` seconds.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2721,7 +2849,8 @@
                   }
                 },
                 "example": {
-                  "error": "Too many requests"
+                  "error": "Too many concurrent waits",
+                  "code": "TOO_MANY_WAITS"
                 }
               }
             }
@@ -5696,7 +5825,7 @@
                   },
                   "replyToMessageId": {
                     "type": "string",
-                    "description": "Send as a reply quoting an earlier message: its internal id, correlationId or wamid on this number (a value that matches nothing is passed to the provider as-is). Not with newsletterId.",
+                    "description": "Send as a reply quoting an earlier message: its internal id, correlationId or wamid on this number (a value that matches nothing is passed to the provider as-is). Not with newsletterId. Works in groups: send with `groupId` and the id of a message from that group; the quote shows the member who wrote it.",
                     "example": "wamid.HBgLNTUxMTk4ODg4Nzc3Nw"
                   },
                   "marketingOptions": {
@@ -7421,7 +7550,7 @@
     "/v1/messages/typing": {
       "post": {
         "summary": "Typing indicator",
-        "description": "Shows the contact a typing / recording indicator without sending a message. On Meta numbers it is a read receipt + typing indicator on the last inbound message: it needs an inbound message, `recording` is shown as `typing`, `paused` is a no-op, and the conversation becomes read. Evolution numbers relay composing / recording / paused natively.\n\n**Auth:** a number-scoped key, or an account-wide key with the `x-whatsapp-number-id` header (else 403 `TENANT_SCOPE_NOT_ALLOWED`). OAuth/MCP tokens and account keys also need `messages:send` (AGENT, ADMIN or OWNER).",
+        "description": "Shows the contact a typing / recording indicator without sending a message. On Meta numbers it is a read receipt + typing indicator on the last inbound message: it needs an inbound message, `recording` is shown as `typing`, `paused` is a no-op, and the conversation becomes read. QR numbers relay composing / recording / paused natively.\n\n**Auth:** a number-scoped key, or an account-wide key with the `x-whatsapp-number-id` header (else 403 `TENANT_SCOPE_NOT_ALLOWED`). OAuth/MCP tokens and account keys also need `messages:send` (AGENT, ADMIN or OWNER).\n\n**Groups:** send `groupId` instead of `to` to show the indicator in a group. QR numbers only: an official number answers 400 `GROUP_TYPING_NOT_SUPPORTED`.",
         "tags": [
           "Messages"
         ],
@@ -7435,8 +7564,14 @@
                 "properties": {
                   "to": {
                     "type": "string",
-                    "description": "The contact's phone, E.164 or bare digits.",
+                    "description": "The contact's phone, E.164 or bare digits. Exactly one of `to` or `groupId`.",
                     "example": "5511999999999"
+                  },
+                  "groupId": {
+                    "type": "string",
+                    "pattern": "@g\\.us$",
+                    "description": "Group id ending in `@g.us`. QR numbers only (official numbers: 400 `GROUP_TYPING_NOT_SUPPORTED`). Exactly one of `to` or `groupId`.",
+                    "example": "120363000000000001@g.us"
                   },
                   "state": {
                     "type": "string",
@@ -7448,10 +7583,7 @@
                     "default": "typing",
                     "description": "Indicator to show."
                   }
-                },
-                "required": [
-                  "to"
-                ]
+                }
               }
             }
           }
@@ -7496,7 +7628,7 @@
             }
           },
           "400": {
-            "description": "Body is not valid JSON, fails validation, `to` is not a phone, or the credential names no number",
+            "description": "Body is not valid JSON, fails validation, `to` is not a phone, `groupId` on an official number (`GROUP_TYPING_NOT_SUPPORTED`), or the credential names no number",
             "content": {
               "application/json": {
                 "schema": {
@@ -18446,6 +18578,220 @@
                   "error": "Erro interno do servidor.",
                   "errorEN": "Internal server error.",
                   "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/media": {
+      "post": {
+        "summary": "Upload media",
+        "description": "Uploads a file to send later with `POST /v1/messages/send` as `media: { \"id\": \"up_…\" }`. The file expires in 24 h and is then deleted. Send `multipart/form-data` with a `file` field, or JSON with base64 `data` (up to 16 MB decoded; use multipart above that). Limits depend on the number type (official number: image 5 MB, video 16 MB, audio 16 MB, document 100 MB; QR number: image 10 MB, video 64 MB, audio 16 MB, document 100 MB). HTML and SVG are never accepted; the bytes are checked against the declared type.\n\n**Auth:** a number-scoped key, or a workspace-wide key with the `x-whatsapp-number-id` header (else 403 `TENANT_SCOPE_NOT_ALLOWED`). Needs `messages:send`.",
+        "tags": [
+          "Media"
+        ],
+        "operationId": "post_media",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "The file."
+                  }
+                }
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "data",
+                  "filename",
+                  "mimeType"
+                ],
+                "properties": {
+                  "data": {
+                    "type": "string",
+                    "description": "File content in base64 (up to 16 MB decoded)."
+                  },
+                  "filename": {
+                    "type": "string",
+                    "example": "boleto.pdf"
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "example": "application/pdf"
+                  }
+                }
+              },
+              "example": {
+                "data": "JVBERi0xLjQK…",
+                "filename": "boleto.pdf",
+                "mimeType": "application/pdf"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Uploaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mediaId": {
+                      "type": "string",
+                      "description": "Upload id; send it as `media.id`."
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "image",
+                        "video",
+                        "audio",
+                        "document"
+                      ]
+                    },
+                    "mimeType": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                },
+                "example": {
+                  "mediaId": "up_…",
+                  "type": "document",
+                  "mimeType": "application/pdf",
+                  "size": 182344,
+                  "expiresAt": "2026-12-05T13:00:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR` or `UNKNOWN_FIELDS`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Validation error | Erro de validação",
+                  "code": "VALIDATION_ERROR"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`TENANT_SCOPE_NOT_ALLOWED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This key needs the x-whatsapp-number-id header | Esta chave precisa do header x-whatsapp-number-id",
+                  "code": "TENANT_SCOPE_NOT_ALLOWED"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`MEDIA_TOO_LARGE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "File too large | Arquivo grande demais",
+                  "code": "MEDIA_TOO_LARGE"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`MEDIA_TYPE_NOT_ALLOWED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Media type not allowed | Tipo de mídia não permitido",
+                  "code": "MEDIA_TYPE_NOT_ALLOWED"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`MEDIA_TYPE_MISMATCH`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "File content does not match its type | O conteúdo do arquivo não corresponde ao tipo",
+                  "code": "MEDIA_TYPE_MISMATCH"
                 }
               }
             }
