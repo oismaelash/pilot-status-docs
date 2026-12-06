@@ -184,6 +184,35 @@ res = client.numbers.wait_connected("wa_abc", timeout_seconds=60)
 
 O resultado é o corpo do status mais `waited` e `timedOut`. Um `429` com `code: "TOO_MANY_WAITS"` indica esperas demais abertas no workspace: tente de novo em alguns segundos. No n8n, a mesma chamada é **Number → Wait Until Connected**.
 
+### Inbox e busca de mensagens
+
+[`GET /v1/inbox`](/pt-BR/api/inbox) devolve tudo o que aconteceu em **um número** desde a última chamada; [`GET /v1/messages/search`](/pt-BR/api/messages/search) encontra texto em todas as conversas. Com uma chave de número, o número vem da chave. Com uma chave de workspace ou uma conexão OAuth, vincule o cliente ao número antes:
+
+```typescript
+const inbox = client.withNumber("wa_abc").inbox;
+let { events, cursor } = await inbox.poll();          // primeira chamada: começa de agora
+({ events, cursor } = await inbox.poll({ cursor }));  // só o que é novo
+
+for await (const event of inbox.stream()) {           // guarda o cursor para você
+  console.log(event.type);
+}
+
+const found = await client.messages.search({ q: "pix", numberId: "wa_abc" });
+```
+
+```python
+inbox = client.with_number("wa_abc").inbox
+page = inbox.poll()
+page = inbox.poll(cursor=page["cursor"])
+
+for event in inbox.stream():
+    print(event["type"])
+
+found = client.messages.search("pix", number_id="wa_abc")
+```
+
+Guarde o cursor entre execuções e mantenha um cursor por número. A busca não exige número: sem `numberId` / `number_id`, ela cobre todos os números que a chave enxerga.
+
 ## n8n (integração nativa)
 
 <Tip>
