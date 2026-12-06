@@ -233,7 +233,7 @@ curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wa_abc" \
 ```
 
 ```json
-{ "ok": true, "restorableUntil": "2026-10-23T12:33:06.604Z" }
+{ "ok": true, "restorableUntil": "2026-10-23T12:33:06.604Z", "orphanedWebhooks": [{ "id": "wh_abc", "name": "n8n", "url": "https://hooks.acme.com/whatsapp" }] }
 ```
 
 `{id}` pode ser o id do número ou o id da instância. Id desconhecido: `404` `{ "error": "Number not found" }`.
@@ -243,6 +243,8 @@ curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wa_abc" \
 * O aparelho pareado é **desconectado na hora** — o número para de enviar e receber.
 * O número em si (id, API keys, webhooks, histórico de mensagens) fica guardado até `restorableUntil` e depois é apagado de vez por um job.
 * Enquanto está nessa janela, criar o **mesmo telefone** de novo com `POST /v1/numbers` devolve **`409 NUMBER_SOFT_DELETED`** (o corpo traz o `numberId` antigo). Restaure-o, ou purgue antes.
+* `orphanedWebhooks` vem sempre (um array vazio quando não há nenhum). Ele lista os webhooks que estavam ligados **só** a este número: eles não recebem nada até você [movê-los para outro número](/pt-BR/api/webhooks/configure#mover-um-webhook-para-outro-número) ou restaurar este número dentro dos 30 dias. `GET /v1/webhooks` marca esses webhooks com `"orphaned": true`.
+* Quando os 30 dias acabam e o número é apagado de vez, um webhook que ficou sem número é **desativado** (`active: false`), não excluído: mova-o para um número ativo e envie `active: true` para usá-lo de novo.
 
 <Note>
   **Cobrança:** no Pay As You Go, número excluído não é cobrado na próxima virada — purgado ou não. Nos outros planos, excluir **não** reduz a capacidade paga; para pagar por menos números extras, [agende uma redução](/pt-BR/api/extra-numbers).

@@ -76,6 +76,21 @@ A webhook belongs to a single WhatsApp number.
 - `GET /v1/webhooks` lists only the webhooks visible to the key's scope (a number-scoped key sees only its own number's webhooks). A webhook outside the key's scope returns **404 `WEBHOOK_NOT_FOUND`**.
 - An OAuth/MCP token granted only some numbers must send `x-whatsapp-number-id` on every one of these endpoints — otherwise **400 `NUMBER_REQUIRED`**.
 
+### Move a webhook to another number
+
+`PATCH /v1/webhooks/{id}` with `whatsappNumberId` moves the webhook to another number of the workspace. It keeps the same `id`, signing `secret`, delivery logs and redelivery, so your receiver does not need to change or rotate anything.
+
+```bash
+curl -X PATCH "https://pilotstatus.com.br/v1/webhooks/wh_abc" \
+  -H "x-api-key: ps_your_tenant_scoped_key" \
+  -H "Content-Type: application/json" \
+  -d '{ "whatsappNumberId": "num_new" }'
+```
+
+- The target must be a **live** number of your workspace (not a deleted one).
+- You can only move it to a number your key can reach. A number-scoped key can only target its own number, and a key or token narrowed to a number cannot move a webhook out of it: **403 `NUMBER_MISMATCH`**.
+- If another webhook already sends the same `url` for the target number: **409 `WEBHOOK_DUPLICATE`**.
+
 ## The webhook object
 
 `GET /v1/webhooks` returns an array of these, and `GET /v1/webhooks/{id}` one of them:
@@ -96,6 +111,7 @@ A webhook belongs to a single WhatsApp number.
   "lastTriggered": "2026-06-28T09:59:00.000Z",
   "whatsappInstanceIds": [],
   "whatsappNumberIds": ["num_01HZX..."],
+  "orphaned": false,
   "circuitOpen": false,
   "circuitOpenedAt": null,
   "circuitSuccessPct": null,
@@ -114,6 +130,7 @@ A webhook belongs to a single WhatsApp number.
 | `hasSecret` | Whether deliveries are signed. The secret itself is never returned by a read. |
 | `lastTriggered` | When the last delivery attempt happened, or `null`. |
 | `whatsappNumberIds` | The number the webhook is subscribed to. |
+| `orphaned` | `true` when the webhook is active but every number it is linked to was deleted: it receives nothing. Fix it by moving it to a live number with `PATCH` and `whatsappNumberId` ([details](#move-a-webhook-to-another-number)). |
 | `circuitOpen`, `circuitOpenedAt`, `circuitSuccessPct`, `heldCount`, `droppedCount` | The [automatic pause](#automatic-pause-and-reactivate) status. |
 
 `POST` answers the stored row (`id` to `updatedAt`) plus `hasSecret` and `secret`; `PATCH` answers the stored row only — no `hasSecret`, no pause status, no number ids. Read them back with `GET`.
@@ -217,7 +234,9 @@ when the event had one.
 | --- | --- |
 | Create without a number (tenant-scoped key, no `whatsappNumberId` / header) | **400 `NUMBER_REQUIRED`** |
 | `whatsappNumberId` differs from a number-scoped key's number | **400 `NUMBER_MISMATCH`** |
-| `whatsappNumberId` on `PATCH` (the number cannot be changed after creation — delete and recreate) | **400 `NUMBER_RESCOPE_NOT_SUPPORTED`** |
+| `whatsappNumberId` on `PATCH` pointing at a number the key cannot reach (a number-scoped key targeting another number, or a key narrowed to a number) | **403 `NUMBER_MISMATCH`** |
+| `whatsappNumberId` on `PATCH` pointing at a deleted number or one outside your workspace | **404 `NUMBER_NOT_FOUND`** |
+| `PATCH` that moves the webhook to a number where another webhook already uses the same `url` | **409 `WEBHOOK_DUPLICATE`** |
 | `POST` / `PATCH` body that is not valid JSON, empty included — nothing is created or changed | **400 `INVALID_BODY`** — `"The request body is not valid JSON \| O corpo da requisição não é um JSON válido"` |
 | `POST` / `PATCH` body that is valid JSON but not an object (`null`, a string, a number) | **400 `INVALID_BODY`** — `"The request body must be a JSON object \| O corpo da requisição deve ser um objeto JSON"` |
 | A field of the wrong type, an array as the body, a `url` that is not a URL, a `name` over 100 characters | **400** `{ "error": "Validation error", "details": { … } }` — no `code`; `details.fieldErrors` names the field |

@@ -233,7 +233,7 @@ curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wa_abc" \
 ```
 
 ```json
-{ "ok": true, "restorableUntil": "2026-10-23T12:33:06.604Z" }
+{ "ok": true, "restorableUntil": "2026-10-23T12:33:06.604Z", "orphanedWebhooks": [{ "id": "wh_abc", "name": "n8n", "url": "https://hooks.acme.com/whatsapp" }] }
 ```
 
 `{id}` may be the number id or the instance id. Unknown id: `404` `{ "error": "Number not found" }`.
@@ -243,6 +243,8 @@ This is a **30-day soft delete**, not a wipe:
 * The paired device is **logged out right away** — the number stops sending and receiving.
 * The number itself (id, API keys, webhooks, message history) is kept until `restorableUntil`, then destroyed for good by a background job.
 * While it is in that window, creating the **same phone** again with `POST /v1/numbers` returns **`409 NUMBER_SOFT_DELETED`** (the body carries the old `numberId`). Restore it, or purge it first.
+* `orphanedWebhooks` is always present (an empty array when there are none). It lists the webhooks that were linked **only** to this number: they receive nothing until you [move them to another number](/api/webhooks/configure#move-a-webhook-to-another-number) or restore this number within the 30 days. `GET /v1/webhooks` marks them with `"orphaned": true`.
+* When the 30 days end and the number is destroyed, a webhook left with no number is **deactivated** (`active: false`), not deleted: move it to a live number and set `active: true` to use it again.
 
 <Note>
   **Billing:** on Pay As You Go a deleted number is not charged on the next cycle — purged or not. On the other plans deleting does **not** reduce your paid capacity; to pay for fewer extra numbers, [schedule a reduction](/api/extra-numbers).
