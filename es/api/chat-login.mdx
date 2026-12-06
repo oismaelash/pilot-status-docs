@@ -1,0 +1,131 @@
+---
+title: "Inicio de sesión por chat — clave de API sin navegador"
+sidebarTitle: "Inicio de sesión por chat"
+description: "POST /v1/auth/chat-login/* — Agentes y scripts sin navegador obtienen una clave de API del workspace con un código de 6 dígitos enviado al WhatsApp o al correo del usuario."
+mode: "wide"
+---
+
+# Inicio de sesión por chat (sin navegador)
+
+Los agentes y scripts sin navegador pueden obtener una clave de API del workspace con un código de 6 dígitos enviado al WhatsApp o al correo del usuario. El flujo tiene hasta tres llamadas públicas (`start`, `verify`, `keys`) y una llamada autenticada para renovar la clave (`renew`).
+
+- Las claves duran **30 días** por defecto (máximo **90**).
+- Solo los miembros del workspace con rol `ADMIN` u `OWNER` reciben claves.
+- La clave completa aparece **solo en la respuesta**: guárdala de inmediato.
+- El dueño del workspace siempre recibe un aviso cuando se crea una clave.
+
+## 1. Enviar el código
+
+`POST /v1/auth/chat-login/start` — pública. Envía el código. La respuesta es la misma exista o no una cuenta.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/start" \
+  -H "Content-Type: application/json" \
+  -d '{ "identifier": "+5511912345678", "client": "mi-agente", "lang": "es" }'
+```
+
+| Campo | Tipo | Obligatorio | Descripción |
+| --- | --- | --- | --- |
+| `identifier` | string | sí | Teléfono (E.164) o correo del usuario. |
+| `client` | string | no | Nombre del agente o script que pide la clave. |
+| `lang` | string | no | Idioma del mensaje con el código: `pt`, `en` o `es`. |
+
+Respuesta:
+
+```json
+{ "loginId": "cl_login_000000000000", "channel": "whatsapp", "expiresIn": 600 }
+```
+
+## 2. Verificar el código
+
+`POST /v1/auth/chat-login/verify` — pública.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/verify" \
+  -H "Content-Type: application/json" \
+  -d '{ "loginId": "cl_login_000000000000", "code": "123456", "expiresInDays": 30 }'
+```
+
+| Campo | Tipo | Obligatorio | Descripción |
+| --- | --- | --- | --- |
+| `loginId` | string | sí | El `loginId` devuelto por `start`. |
+| `code` | string | sí | El código de 6 dígitos. |
+| `expiresInDays` | integer | no | Vigencia de la clave en días (30 por defecto, máximo 90). |
+
+Con **un** workspace elegible, la clave llega de inmediato:
+
+```json
+{
+  "keys": [
+    {
+      "workspace": { "id": "cm0workspaceid00000000000", "name": "Acme Soporte" },
+      "apiKey": "ps_tu_nueva_clave",
+      "keyId": "cm0keyid000000000000000000",
+      "expiresAt": "2027-01-05T12:00:00.000Z"
+    }
+  ]
+}
+```
+
+Con **varios**, recibes un `selectionToken` de un solo uso y los workspaces para elegir:
+
+```json
+{
+  "selectionToken": "sel_000000000000",
+  "workspaces": [
+    { "id": "cm0workspaceid00000000000", "name": "Acme Soporte", "role": "OWNER" },
+    { "id": "cm0workspaceid00000000001", "name": "Acme Ventas", "role": "ADMIN" }
+  ]
+}
+```
+
+## 3. Elegir los workspaces
+
+`POST /v1/auth/chat-login/keys` — pública, con el `selectionToken` de un solo uso. Crea una clave por cada workspace elegido. Un id fuera de la lista ofrecida rechaza toda la llamada (`400`).
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/keys" \
+  -H "Content-Type: application/json" \
+  -d '{ "selectionToken": "sel_000000000000", "workspaceIds": ["cm0workspaceid00000000000"], "expiresInDays": 30 }'
+```
+
+La respuesta trae el mismo array `keys` que `verify`.
+
+## 4. Renovar la clave
+
+`POST /v1/auth/chat-login/renew` — autenticada con la propia clave del inicio de sesión por chat. La extiende hasta 30 días, nunca más allá de 90 días desde su creación.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/renew" \
+  -H "x-api-key: ps_tu_nueva_clave"
+```
+
+```json
+{ "keyId": "cm0keyid000000000000000000", "expiresAt": "2027-02-04T12:00:00.000Z" }
+```
+
+## Errores
+
+| Estado | `code` | Cuándo |
+| --- | --- | --- |
+| `503` | `CHAT_LOGIN_DISABLED` | El inicio de sesión por chat no está disponible. |
+| `429` | `CHAT_LOGIN_RATE_LIMITED` | Demasiados intentos; espera `retryAfterSeconds`. |
+| `400` | `CHAT_LOGIN_CODE_INVALID` | Código incorrecto; `attemptsLeft` indica cuántos intentos quedan. |
+| `423` | `CHAT_LOGIN_LOCKED` | Demasiados códigos incorrectos; vuelve a empezar más tarde. |
+| `410` | `CHAT_LOGIN_EXPIRED` | El código o el `selectionToken` caducó. |
+| `403` | `CHAT_LOGIN_NO_WORKSPACE` | El usuario no es `ADMIN` ni `OWNER` de ningún workspace. |
+| `502` | `CHAT_LOGIN_SEND_FAILED` | No se pudo enviar el código. |
+| `503` | `CHAT_LOGIN_SEND_UNAVAILABLE` | El envío de códigos no está disponible temporalmente. |
+| `422` | `WHATSAPP_LOGIN_NOT_ON_WHATSAPP` | El teléfono no está en WhatsApp. |
+| `409` | `WORKSPACE_KEY_LIMIT_REACHED` | El workspace alcanzó su límite de claves. |
+| `409` | `ACCOUNT_MERGED` | La cuenta se unificó con otra. |
+| `401` | `CHAT_LOGIN_KEY_REVOKED` | La clave que se renueva fue revocada. |
+| `403` | `CHAT_LOGIN_KEY_NOT_RENEWABLE` | La clave no se creó con el inicio de sesión por chat, o llegó a 90 días. |
+
+## SDKs y CLI
+
+- **Node:** `client.auth.chatLoginStart`, `chatLoginVerify`, `chatLoginKeys`, `chatLoginRenew` (crea el client sin `apiKey`).
+- **Python:** `client.auth.chat_login_start`, `chat_login_verify`, `chat_login_keys`, `chat_login_renew`.
+- **CLI:** `pilot-status login --code` y `pilot-status login --renew`.
+
+No disponible en MCP (usa OAuth) ni en n8n (usa una clave de API).
