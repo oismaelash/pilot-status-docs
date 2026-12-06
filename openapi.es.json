@@ -8556,6 +8556,21 @@
               "default": 30
             },
             "example": 30
+          },
+          {
+            "name": "includeDeleted",
+            "in": "query",
+            "required": false,
+            "description": "`true` o `false` (predeterminado `false`). Con `true`, también se devuelven los mensajes eliminados, conservando su envoltorio con `deletedAt` definido y `text` y `media` en `null`. Cualquier otro valor devuelve 400 `INVALID_INCLUDE_DELETED`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false"
+            },
+            "example": "false"
           }
         ],
         "responses": {
@@ -8690,6 +8705,25 @@
                             ],
                             "format": "date-time"
                           },
+                          "deletedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time",
+                            "description": "ISO 8601 (UTC): cuándo se eliminó el mensaje; `null` si no se eliminó."
+                          },
+                          "internalMessageId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Solo en mensajes enviados: el id del mensaje que envió Pilot Status, el mismo valor que `data.internalMessageId` en los webhooks de estado. `null` en mensajes recibidos."
+                          },
+                          "forwarded": {
+                            "type": "boolean",
+                            "description": "`true` cuando WhatsApp marcó el mensaje como reenviado."
+                          },
                           "referral": {
                             "type": [
                               "object",
@@ -8748,6 +8782,9 @@
                       "providerTimestamp": "2026-06-27T10:00:00.000Z",
                       "createdAt": "2026-06-27T10:00:00.500Z",
                       "editedAt": null,
+                      "deletedAt": null,
+                      "internalMessageId": null,
+                      "forwarded": false,
                       "referral": null
                     }
                   ],
@@ -8760,7 +8797,7 @@
             }
           },
           "400": {
-            "description": "Parámetros de consulta inválidos, o la credencial no indica ningún número de WhatsApp",
+            "description": "Parámetros de consulta inválidos (`INVALID_DATE_RANGE`, `INVALID_PAGINATION`, `INVALID_INCLUDE_DELETED`), o la credencial no indica ningún número de WhatsApp",
             "content": {
               "application/json": {
                 "schema": {
@@ -8794,6 +8831,13 @@
                     "value": {
                       "error": "This API key is not bound to a WhatsApp number",
                       "code": "NUMBER_NOT_FOUND"
+                    }
+                  },
+                  "invalidIncludeDeleted": {
+                    "summary": "includeDeleted is neither true nor false",
+                    "value": {
+                      "error": "includeDeleted must be true or false | includeDeleted deve ser true ou false",
+                      "code": "INVALID_INCLUDE_DELETED"
                     }
                   }
                 }
@@ -9047,6 +9091,25 @@
                             ],
                             "format": "date-time"
                           },
+                          "deletedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time",
+                            "description": "ISO 8601 (UTC): cuándo se eliminó el mensaje; `null` si no se eliminó."
+                          },
+                          "internalMessageId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Solo en mensajes enviados: el id del mensaje que envió Pilot Status, el mismo valor que `data.internalMessageId` en los webhooks de estado. `null` en mensajes recibidos."
+                          },
+                          "forwarded": {
+                            "type": "boolean",
+                            "description": "`true` cuando WhatsApp marcó el mensaje como reenviado."
+                          },
                           "referral": {
                             "type": [
                               "object",
@@ -9105,6 +9168,9 @@
                       "providerTimestamp": "2026-06-27T10:00:00.000Z",
                       "createdAt": "2026-06-27T10:00:00.500Z",
                       "editedAt": null,
+                      "deletedAt": null,
+                      "internalMessageId": null,
+                      "forwarded": false,
                       "referral": null
                     }
                   ],
@@ -10475,7 +10541,7 @@
     "/v1/groups/{groupId}": {
       "get": {
         "summary": "Obtener grupo",
-        "description": "Devuelve `{ id, subject, participants }` del grupo. Cada participante es `{ wa_id, user_id?, role? }`: `role` es `admin` o `member` cuando el proveedor lo informa. En números de Evolution, la lectura pasa por una caché compartida con backoff: mientras el proveedor está en backoff, el endpoint responde `503 GROUP_INFO_TEMPORARILY_UNAVAILABLE` con `retryAfterSeconds` y un encabezado `Retry-After`. Los fallos del proveedor aparecen como `WHATSAPP_UPSTREAM_ERROR` (o, en números de Meta, el código de Meta correspondiente) con el estado HTTP del proveedor y `details: { status, body }`.\n\n**Auth:** una clave de número (`ps_number_`), o una clave de workspace (`ps_workspace_`) / clave de cuenta (`ps_account_`, más `x-workspace-id`) / token OAuth que indique el número en `x-whatsapp-number-id`. Sin número → `403 TENANT_SCOPE_NOT_ALLOWED`. Con una clave de cuenta o un token OAuth, el rol del usuario en el workspace debe permitir `groups:manage` (AGENT, ADMIN u OWNER) → de lo contrario, `403 PERMISSION_DENIED`.",
+        "description": "Devuelve `{ id, subject, participants }` del grupo. En un número QR Code cada participante es `{ participantId, phone, name, isAdmin, isSuperAdmin }`: `participantId` es el id opaco y estable del contacto (el mismo valor que `participantId` en otros lugares), `phone` son dígitos E.164 o `null` cuando se desconoce, `name` o `null`. En un número oficial cada participante es `{ wa_id, user_id?, role? }`, con `role` `admin` o `member` cuando se informa. Cuando el grupo no se puede consultar en un número QR Code, el endpoint responde `502 GROUP_INFO_UNAVAILABLE`: reintenta más tarde. En números de Evolution, la lectura pasa por una caché compartida con backoff: mientras el proveedor está en backoff, el endpoint responde `503 GROUP_INFO_TEMPORARILY_UNAVAILABLE` con `retryAfterSeconds` y un encabezado `Retry-After`. Los fallos del proveedor aparecen como `WHATSAPP_UPSTREAM_ERROR` (o, en números de Meta, el código de Meta correspondiente) con el estado HTTP del proveedor y `details: { status, body }`.\n\n**Auth:** una clave de número (`ps_number_`), o una clave de workspace (`ps_workspace_`) / clave de cuenta (`ps_account_`, más `x-workspace-id`) / token OAuth que indique el número en `x-whatsapp-number-id`. Sin número → `403 TENANT_SCOPE_NOT_ALLOWED`. Con una clave de cuenta o un token OAuth, el rol del usuario en el workspace debe permitir `groups:manage` (AGENT, ADMIN u OWNER) → de lo contrario, `403 PERMISSION_DENIED`.",
         "tags": [
           "Groups"
         ],
@@ -10506,19 +10572,47 @@
             "description": "Información del grupo",
             "content": {
               "application/json": {
-                "example": {
-                  "id": "120363123456789012@g.us",
-                  "subject": "Sales Team",
-                  "participants": [
-                    {
-                      "wa_id": "5511999999999",
-                      "role": "admin"
-                    },
-                    {
-                      "wa_id": "5511888888888",
-                      "role": "member"
+                "examples": {
+                  "qrCodeNumber": {
+                    "summary": "QR Code number",
+                    "value": {
+                      "id": "120363123456789012@g.us",
+                      "subject": "Sales Team",
+                      "participants": [
+                        {
+                          "participantId": "190000000000001",
+                          "phone": "5511999999999",
+                          "name": "Alice",
+                          "isAdmin": true,
+                          "isSuperAdmin": true
+                        },
+                        {
+                          "participantId": "190000000000002",
+                          "phone": null,
+                          "name": null,
+                          "isAdmin": false,
+                          "isSuperAdmin": false
+                        }
+                      ]
                     }
-                  ]
+                  },
+                  "officialNumber": {
+                    "summary": "Official number",
+                    "value": {
+                      "id": "120363123456789012@g.us",
+                      "subject": "Sales Team",
+                      "participants": [
+                        {
+                          "wa_id": "5511999999999",
+                          "role": "admin"
+                        },
+                        {
+                          "wa_id": "5511888888888",
+                          "role": "member"
+                        }
+                      ]
+                    }
+                  }
                 }
               }
             }
@@ -10651,7 +10745,7 @@
             }
           },
           "502": {
-            "description": "Respuesta inválida del proveedor de WhatsApp",
+            "description": "Respuesta inválida del proveedor de WhatsApp; `GROUP_INFO_UNAVAILABLE`: no se pudo consultar el grupo en WhatsApp (números QR Code); reintenta más tarde",
             "content": {
               "application/json": {
                 "schema": {
@@ -10665,9 +10759,21 @@
                     }
                   }
                 },
-                "example": {
-                  "error": "Invalid response from WhatsApp provider",
-                  "code": "WHATSAPP_INVALID_JSON"
+                "examples": {
+                  "invalidJson": {
+                    "summary": "Invalid response from the WhatsApp provider",
+                    "value": {
+                      "error": "Invalid response from WhatsApp provider",
+                      "code": "WHATSAPP_INVALID_JSON"
+                    }
+                  },
+                  "groupInfoUnavailable": {
+                    "summary": "Group could not be queried on WhatsApp",
+                    "value": {
+                      "error": "The group could not be queried on WhatsApp; try again later | Não foi possível consultar o grupo no WhatsApp; tente novamente mais tarde",
+                      "code": "GROUP_INFO_UNAVAILABLE"
+                    }
+                  }
                 }
               }
             }

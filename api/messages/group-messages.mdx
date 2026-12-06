@@ -42,11 +42,15 @@ Retrieve messages from **GROUP** conversations for the connected number.
   Results per page (1–100).
 </ParamField>
 
+<ParamField query="includeDeleted" default="false" type="string">
+  `true` or `false`. With `true`, deleted messages are returned too: they keep their envelope, with `deletedAt` set and `text` and `media` `null`. Any other value returns `400 INVALID_INCLUDE_DELETED`.
+</ParamField>
+
 Both `startDate` and `endDate` are optional individually. When supplied, each must be a valid ISO 8601 string and `startDate` must not be later than `endDate`; otherwise `400 INVALID_DATE_RANGE` is returned.
 
 Results are ordered by `createdAt` descending (newest first).
 
-Deleted messages are not listed: a message deleted in the dashboard chat, or deleted for everyone on a QR Code number, leaves the list. There is no parameter to include them.
+By default, deleted messages are not listed: a message deleted in the dashboard chat, or deleted for everyone on a QR Code number, leaves the list. Pass `includeDeleted=true` to include them, with `deletedAt` set and `text` and `media` `null`. This parameter exists only on this endpoint, not on [`GET /v1/messages/history`](/api/messages/history).
 
 ## PII mode effect
 
@@ -99,6 +103,9 @@ curl "https://pilotstatus.com.br/v1/messages/group?startDate=2026-06-01T00:00:00
       "providerTimestamp": "2026-06-27T09:30:00.000Z",
       "createdAt": "2026-06-27T09:30:00.400Z",
       "editedAt": null,
+      "deletedAt": null,
+      "internalMessageId": null,
+      "forwarded": false,
       "referral": null
     }
   ],
@@ -133,6 +140,9 @@ curl "https://pilotstatus.com.br/v1/messages/group?startDate=2026-06-01T00:00:00
       "providerTimestamp": "2026-06-27T09:30:00.000Z",
       "createdAt": "2026-06-27T09:30:00.400Z",
       "editedAt": null,
+      "deletedAt": null,
+      "internalMessageId": null,
+      "forwarded": false,
       "referral": null,
       "redacted": true
     }
@@ -238,6 +248,18 @@ Each item has the same shape as the items of [`GET /v1/messages/history`](/api/m
   ISO 8601 (UTC) — when the contact last edited this message; `text` already holds the edited text. `null` if the message was never edited.
 </ResponseField>
 
+<ResponseField name="deletedAt" type="string | null">
+  ISO 8601 (UTC) — when the message was deleted. `null` if it was not deleted. Deleted messages appear only on `GET /v1/messages/group` with `includeDeleted=true`.
+</ResponseField>
+
+<ResponseField name="internalMessageId" type="string | null">
+  Outbound messages only: the id of the message Pilot Status sent — the same value as `data.internalMessageId` on [status webhooks](/api/webhooks/events). `null` on inbound messages.
+</ResponseField>
+
+<ResponseField name="forwarded" type="boolean">
+  `true` when WhatsApp flagged the message as forwarded.
+</ResponseField>
+
 <ResponseField name="referral" type="object | null">
   Click-to-WhatsApp ad origin of the message, when it came from an ad (official numbers) — the same object described in [`GET /v1/referrals`](/api/referrals). `null` otherwise.
 </ResponseField>
@@ -248,6 +270,7 @@ Each item has the same shape as the items of [`GET /v1/messages/history`](/api/m
 
 ## Common errors
 
+- `400 INVALID_INCLUDE_DELETED` — `includeDeleted` is neither `true` nor `false` (`"includeDeleted must be true or false | includeDeleted deve ser true ou false"`).
 - `400 INVALID_DATE_RANGE` — `startDate` or `endDate` is not a valid ISO 8601 string, or `startDate > endDate`.
 - `400 INVALID_PAGINATION` — `page × pageSize` above `10000`; narrow the dates instead of paging further.
 - `400 NUMBER_NOT_FOUND` — the credential names no WhatsApp number.

@@ -59,6 +59,7 @@ Retorna `{ "groups": [ { "id": "…@g.us", "name": "…" } ] }` para o número s
 
 - Os arrays `participants` precisam de **pelo menos um** item.
 - Um objeto de participante é `{ wa_id, user_id?, role? }`: `wa_id` é o telefone em dígitos E.164 (em números não oficiais pode ser o JID do participante), `user_id` é o ID de usuário com escopo de empresa (BSUID) da Meta, quando presente, e `role` é `"admin"` ou `"member"` quando o provedor informa.
+- Num **número QR Code**, `GET /v1/groups/{groupId}` retorna cada participante como `{ participantId, phone, name, isAdmin, isSuperAdmin }`: `participantId` é o id opaco e estável do contato (o mesmo valor de `participantId` em conversas, contatos e webhooks), `phone` é o telefone em dígitos E.164 ou `null` quando desconhecido, `name` é o nome ou `null`, e `isAdmin` / `isSuperAdmin` são booleanos. Num **número oficial**, os participantes mantêm o formato `{ wa_id, user_id, role }`.
 - `affected` lista os participantes que o provedor confirmou. Em números não oficiais, ele repete os participantes enviados.
 
 ## Exemplo (criar um grupo)
@@ -92,6 +93,21 @@ curl "https://pilotstatus.com.br/v1/groups/120363123456789012%40g.us" \
   -H "x-api-key: ps_number_your_key"
 ```
 
+Num número QR Code:
+
+```json
+{
+  "id": "120363123456789012@g.us",
+  "subject": "Sales Team",
+  "participants": [
+    { "participantId": "190000000000001", "phone": "5511999999999", "name": "Alice", "isAdmin": true, "isSuperAdmin": true },
+    { "participantId": "190000000000002", "phone": null, "name": null, "isAdmin": false, "isSuperAdmin": false }
+  ]
+}
+```
+
+Num número oficial:
+
 ```json
 {
   "id": "120363123456789012@g.us",
@@ -100,6 +116,15 @@ curl "https://pilotstatus.com.br/v1/groups/120363123456789012%40g.us" \
     { "wa_id": "5511999999999", "role": "admin" },
     { "wa_id": "5511888888888", "role": "member" }
   ]
+}
+```
+
+Quando o grupo não pode ser consultado no WhatsApp num número QR Code, o endpoint responde **502** `GROUP_INFO_UNAVAILABLE` (até 06/12/2026 respondia `200` com a lista `participants` vazia). Tente de novo mais tarde:
+
+```json
+{
+  "error": "The group could not be queried on WhatsApp; try again later | Não foi possível consultar o grupo no WhatsApp; tente novamente mais tarde",
+  "code": "GROUP_INFO_UNAVAILABLE"
 }
 ```
 
@@ -126,6 +151,7 @@ Erros de validação respondem `400` com `{ "error": "Validation error", "detail
 | `409` | `LINKED_WHATSAPP_INSTANCE_NOT_FOUND` | A instância vinculada à chave não existe mais. |
 | status do provedor | `WHATSAPP_UPSTREAM_ERROR` | O provedor de WhatsApp recusou a chamada; `details: { status, body }` traz a resposta dele. Em números Meta, o código Meta mapeado é usado no lugar. |
 | `502` | `WHATSAPP_INVALID_JSON` | O provedor respondeu com JSON inválido. |
+| `502` | `GROUP_INFO_UNAVAILABLE` | Só em `GET /v1/groups/{groupId}`, números QR Code — não foi possível consultar o grupo no WhatsApp; tente de novo mais tarde. |
 | `503` | `WHATSAPP_SESSION_KEY_MISSING` | A chave de sessão do número não está configurada. |
 | `503` | `GROUP_INFO_TEMPORARILY_UNAVAILABLE` | Só em `GET /v1/groups/{groupId}` — tente de novo após `Retry-After` segundos. |
 | `503` | `WHATSAPP_GROUPS_UPSTREAM_TIMEOUT` | Só em `GET /v1/groups` — timeout do provedor e nenhuma lista das últimas 24 horas. |
