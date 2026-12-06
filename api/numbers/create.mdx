@@ -63,9 +63,22 @@ The response includes `qrcodeBase64` and `pairingCode` (WhatsApp letter pairing 
 {
   "numberId": "cmm0abc123",
   "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
-  "pairingCode": "ABCD-1234"
+  "pairingCode": "ABCD-1234",
+  "pairingCodeExpiresAt": "2026-12-06T15:57:55Z",
+  "qrcodeExpiresAt": "2026-12-06T15:57:00Z",
+  "expiresInSeconds": 115,
+  "refreshAfter": "2026-12-06T15:57:25Z"
 }
 ```
+The response also says how long the codes have. Each field is `null` when there is no code / QR or when the time is unknown:
+
+| Field | Meaning |
+| --- | --- |
+| `pairingCodeExpiresAt` | When the pairing code stops working (ISO 8601). |
+| `qrcodeExpiresAt` | When the current QR image is replaced (ISO 8601). |
+| `expiresInSeconds` | Seconds left until `pairingCodeExpiresAt`, at response time. |
+| `refreshAfter` | From this moment on, ask for a new code instead of giving this one. |
+
 
 <ResponseField name="numberId" type="string">
   The **number id** — the same `id` that [`GET /v1/numbers`](/api/numbers/list) returns, that `DELETE /v1/numbers/{id}` takes, and that every webhook carries in `data.numberId`. Store it now: you no longer need to list the numbers to find the id of the one you just created.
@@ -217,7 +230,8 @@ curl "https://pilotstatus.com.br/v1/numbers/wa_abc/connect" \
   -H "x-api-key: ps_your_token_here"
 ```
 
-- Response includes fresh `qrcodeBase64` and `pairingCode`.
+- Response includes `qrcodeBase64`, `pairingCode` and the same nullable expiry fields as the `201` above: `pairingCodeExpiresAt`, `qrcodeExpiresAt`, `expiresInSeconds` and `refreshAfter`.
+- While a pairing code is still valid, calling again returns **the same code and expiry**: no new code and no new notification on the phone. To issue a new code on purpose, use [`POST /v1/numbers/{id}/pairing-code`](/api/numbers/pairing-code).
 - If the number is already connected (`OPEN`), the endpoint returns **409** — there is nothing to pair.
 - **Free plan:** when the plan's allowance is already full and this number never connected, the endpoint returns `402` with `{ "error": "PLAN_NUMBER_LIMIT_REACHED", "code": "PLAN_NUMBER_LIMIT_REACHED", "message": "…", "plan": "FREE", "maxNumbers": 1, "currentNumberCount": 1 }`, and no QR code is generated. `message` is a bilingual sentence, `English | Português`. Re-pairing a number that had already connected is never refused. See [Free plan](/api/extra-numbers#free-plan).
 - Not applicable to **Meta** numbers (they do not use QR pairing): the endpoint answers `404` `{ "error": "Not found" }`, as it does for an unknown id.

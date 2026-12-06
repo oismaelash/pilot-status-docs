@@ -1,0 +1,85 @@
+---
+title: "POST /v1/numbers/{id}/pairing-code — Novo código de pareamento"
+sidebarTitle: "Código de pareamento"
+description: "POST /v1/numbers/{id}/pairing-code — Gera um novo código de pareamento para um número QR, com o horário exato em que ele expira."
+mode: "wide"
+---
+
+# Gerar um novo código de pareamento
+
+`POST /v1/numbers/{id}/pairing-code` gera um novo código de pareamento para um **número QR** e diz quando ele expira. Use quando a pessoa conecta o número digitando um código em vez de escanear o QR code.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/cmm0abc123/pairing-code" \
+  -H "x-api-key: ps_seu_token_aqui"
+```
+
+Sem corpo. `{id}` é o `id` de [GET /v1/numbers](/pt-BR/api/numbers/list).
+
+```json Resposta (200)
+{
+  "pairingCode": "4D4Z-5EP6",
+  "pairingCodeExpiresAt": "2026-12-06T15:57:55Z",
+  "expiresInSeconds": 115,
+  "refreshAfter": "2026-12-06T15:57:25Z",
+  "previousCodeInvalidated": false
+}
+```
+
+<ResponseField name="pairingCode" type="string">
+  O código que a pessoa digita no WhatsApp, `XXXX-XXXX`. Mostre exatamente como veio.
+</ResponseField>
+
+<ResponseField name="pairingCodeExpiresAt" type="string | null">
+  Quando o código deixa de funcionar (ISO 8601). `null` quando desconhecido.
+</ResponseField>
+
+<ResponseField name="expiresInSeconds" type="integer | null">
+  Segundos que faltam até `pairingCodeExpiresAt`, no momento da resposta. Informe esse número à pessoa junto com o código.
+</ResponseField>
+
+<ResponseField name="refreshAfter" type="string | null">
+  A partir deste momento, peça um código novo em vez de passar este.
+</ResponseField>
+
+<ResponseField name="previousCodeInvalidated" type="boolean">
+  `true` quando um código anterior deste número deixou de funcionar por causa deste pedido.
+</ResponseField>
+
+## Como usar
+
+1. Peça à pessoa para abrir o WhatsApp → **Dispositivos conectados** → **Conectar dispositivo** → **Conectar com número de telefone**, e espere ela dizer que está pronta.
+2. Chame este endpoint e passe o código **na hora**, com os segundos que faltam (`expiresInSeconds`).
+3. Espere a conexão com [`GET /v1/numbers/{id}/status?waitFor=connected`](/pt-BR/api/numbers/status) ou com o webhook `number.connected`.
+
+<Warning>
+  Cada código novo **invalida o anterior** e envia uma notificação ao celular. Nunca peça um código novo enquanto a pessoa digita um. O código dura cerca de **2 minutos**.
+</Warning>
+
+- Chamadas feitas ao mesmo tempo para o mesmo número devolvem o **mesmo** código.
+- [`GET /v1/numbers/{id}/connect`](/pt-BR/api/numbers/create) devolve o código que ainda vale, sem criar um novo. Use este endpoint só quando quiser um código novo de propósito.
+- Só para números QR. Números oficiais (Meta) não usam código de pareamento.
+- Via OAuth ou com chave de conta, precisa de `numbers:connect` (Admin ou Owner).
+
+## Erros
+
+O campo `error` traz uma frase em inglês e outra em português separadas por `|`.
+
+| Status | `code` | `error` | O que fazer |
+| --- | --- | --- | --- |
+| `404` | `NOT_FOUND` | `Number not found \| Número não encontrado` | Confira o `id`. |
+| `409` | `ALREADY_CONNECTED` | `Number already connected \| Número já conectado` (também `"state": "OPEN"`) | Nada a parear: o número está conectado. |
+| `422` | `NUMBER_WITHOUT_PHONE` | `This number has no phone number to pair \| Este número não tem telefone para parear` | Use o QR code. |
+| `502` | `PAIRING_CODE_UNAVAILABLE` | `WhatsApp did not return a pairing code; retry in a few seconds or use the QR code \| O WhatsApp não devolveu um código de pareamento; tente de novo em alguns segundos ou use o QR code` | Tente de novo em alguns segundos, ou use o QR code. |
+| `503` | `PAIRING_CODE_IN_PROGRESS` | `A pairing code is already being issued for this number; retry in a few seconds \| Um código de pareamento já está sendo gerado para este número; tente de novo em alguns segundos` | Tente de novo em alguns segundos. |
+
+No plano Grátis, quando a cota do plano já está cheia e este número nunca conectou, a resposta é `402 PLAN_NUMBER_LIMIT_REACHED`, como em [`GET /v1/numbers/{id}/connect`](/pt-BR/api/numbers/create).
+
+## Nos SDKs, no MCP e no n8n
+
+| Cliente | Chamada |
+| --- | --- |
+| SDK Node | `client.numbers.pairingCode(id)` |
+| SDK Python | `client.numbers.pairing_code(id)` |
+| MCP / CLI | `numbers_pairing_code` |
+| n8n | **Number → Get Pairing Code** |

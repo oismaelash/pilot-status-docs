@@ -394,7 +394,11 @@
                 "example": {
                   "numberId": "cmm0abc123",
                   "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
-                  "pairingCode": "ABCD-1234"
+                  "pairingCode": "ABCD-1234",
+                  "pairingCodeExpiresAt": "2026-12-06T15:57:55Z",
+                  "qrcodeExpiresAt": "2026-12-06T15:57:00Z",
+                  "expiresInSeconds": 115,
+                  "refreshAfter": "2026-12-06T15:57:25Z"
                 },
                 "schema": {
                   "type": "object",
@@ -414,6 +418,37 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "pairingCodeExpiresAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Cuándo vence el código de vinculación (ISO 8601). `null` sin código o cuando se desconoce."
+                    },
+                    "qrcodeExpiresAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Cuándo se cambia la imagen actual del QR (ISO 8601). `null` sin QR o cuando se desconoce."
+                    },
+                    "expiresInSeconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Segundos que faltan hasta `pairingCodeExpiresAt`, en el momento de la respuesta. `null` cuando se desconoce."
+                    },
+                    "refreshAfter": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "A partir de este momento, pide un código nuevo (ISO 8601). `null` cuando se desconoce."
                     }
                   }
                 }
@@ -2921,7 +2956,7 @@
     "/v1/numbers/{id}/connect": {
       "get": {
         "summary": "Reconectar número (QR / emparejamiento)",
-        "description": "Genera un nuevo código QR y, cuando está disponible, un código de vinculación para reconectar un número PILOT_STATUS desconectado. El código de vinculación se solicita para el teléfono guardado al crear el número (`number` en `POST /v1/numbers`); sin teléfono guardado, o cuando el proveedor no lo devuelve, `pairingCode` llega `null` y solo vuelve el código QR. Ninguno de los dos códigos trae vencimiento en esta respuesta: vencen del lado de WhatsApp, así que vuelve a llamar a este endpoint para obtener otro. Devuelve 409 si ya está OPEN. No aplica a números Meta. En el plan Gratis, devuelve 402 PLAN_NUMBER_LIMIT_REACHED cuando la cuota del plan ya está llena y este número nunca se conectó.",
+        "description": "Genera un nuevo código QR y, cuando está disponible, un código de vinculación para reconectar un número PILOT_STATUS desconectado. El código de vinculación se solicita para el teléfono guardado al crear el número (`number` en `POST /v1/numbers`); sin teléfono guardado, o cuando el proveedor no lo devuelve, `pairingCode` llega `null` y solo vuelve el código QR. La respuesta dice cuánto le queda al código: `pairingCodeExpiresAt`, `qrcodeExpiresAt`, `expiresInSeconds` y `refreshAfter` (cada uno `null` cuando se desconoce). Mientras un código siga vigente, volver a llamar devuelve el mismo código y el mismo vencimiento: ningún código nuevo y ninguna notificación nueva en el teléfono. Para generar un código nuevo a propósito, usa `POST /v1/numbers/{id}/pairing-code`. Devuelve 409 si ya está OPEN. No aplica a números Meta. En el plan Gratis, devuelve 402 PLAN_NUMBER_LIMIT_REACHED cuando la cuota del plan ya está llena y este número nunca se conectó.",
         "tags": [
           "Numbers"
         ],
@@ -2945,7 +2980,59 @@
               "application/json": {
                 "example": {
                   "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
-                  "pairingCode": "ABCD-1234"
+                  "pairingCode": "ABCD-1234",
+                  "pairingCodeExpiresAt": "2026-12-06T15:57:55Z",
+                  "qrcodeExpiresAt": "2026-12-06T15:57:00Z",
+                  "expiresInSeconds": 115,
+                  "refreshAfter": "2026-12-06T15:57:25Z"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "qrcodeBase64": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pairingCode": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pairingCodeExpiresAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Cuándo vence el código de vinculación (ISO 8601). `null` sin código o cuando se desconoce."
+                    },
+                    "qrcodeExpiresAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Cuándo se cambia la imagen actual del QR (ISO 8601). `null` sin QR o cuando se desconoce."
+                    },
+                    "expiresInSeconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Segundos que faltan hasta `pairingCodeExpiresAt`, en el momento de la respuesta. `null` cuando se desconoce."
+                    },
+                    "refreshAfter": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "A partir de este momento, pide un código nuevo (ISO 8601). `null` cuando se desconoce."
+                    }
+                  }
                 }
               }
             }
@@ -3185,6 +3272,303 @@
                       "error": "WhatsApp provider not configured"
                     }
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/pairing-code": {
+      "post": {
+        "summary": "Obtener un nuevo código de vinculación (número QR)",
+        "description": "Genera un nuevo código de vinculación para un número QR. Llámalo solo cuando la persona esté en WhatsApp → Dispositivos vinculados → Vincular un dispositivo → Vincular con el número de teléfono, y pásale el código de inmediato junto con `expiresInSeconds`. El código dura unos 2 minutos. Cada código nuevo invalida el anterior y envía una notificación al teléfono, así que nunca pidas un código nuevo mientras la persona escribe uno. Las solicitudes simultáneas para el mismo número devuelven el mismo código. Sin cuerpo.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "post_numbers_id_pairing_code",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "El `id` de GET /v1/numbers, no el nombre ni el teléfono del número. Número PILOT_STATUS; también se acepta el id de la instancia.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cm0numberid000000000000000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nuevo código de vinculación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pairingCode": {
+                      "type": "string"
+                    },
+                    "pairingCodeExpiresAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Cuándo vence el código de vinculación (ISO 8601). `null` sin código o cuando se desconoce."
+                    },
+                    "expiresInSeconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Segundos que faltan hasta `pairingCodeExpiresAt`, en el momento de la respuesta. `null` cuando se desconoce."
+                    },
+                    "refreshAfter": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "A partir de este momento, pide un código nuevo (ISO 8601). `null` cuando se desconoce."
+                    },
+                    "previousCodeInvalidated": {
+                      "type": "boolean",
+                      "description": "`true` cuando un código anterior de este número dejó de funcionar por esta solicitud."
+                    }
+                  }
+                },
+                "example": {
+                  "pairingCode": "4D4Z-5EP6",
+                  "pairingCodeExpiresAt": "2026-12-06T15:57:55Z",
+                  "expiresInSeconds": 115,
+                  "refreshAfter": "2026-12-06T15:57:25Z",
+                  "previousCodeInvalidated": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "API key de cuenta (`ps_account_`) sin el header `x-workspace-id`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
+                  "code": "WORKSPACE_ID_REQUIRED"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Encabezado `x-api-key` ausente o inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Solo plan Free: la cuota de números del plan ya está llena y este número nunca se conectó, así que se rechaza el emparejamiento y no se genera código QR. El plan Free nunca compra un número extra por sí solo: compra un número extra explícitamente (`POST /v1/subscription/extra-numbers` con `confirm: true`, o el panel) o sube de plan. Volver a emparejar un número que ya se había conectado nunca se rechaza.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "PLAN_NUMBER_LIMIT_REACHED"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "PLAN_NUMBER_LIMIT_REACHED"
+                      ]
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Frase bilingüe, `English | Português`."
+                    },
+                    "plan": {
+                      "type": "string",
+                      "enum": [
+                        "FREE"
+                      ]
+                    },
+                    "maxNumbers": {
+                      "type": "integer"
+                    },
+                    "currentNumberCount": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "PLAN_NUMBER_LIMIT_REACHED",
+                  "code": "PLAN_NUMBER_LIMIT_REACHED",
+                  "message": "This workspace's Free plan has no room for another number. Buy an extra number or upgrade the plan to connect this one. | O plano Grátis deste workspace não comporta mais um número. Compre um número extra ou faça upgrade do plano para conectar este.",
+                  "plan": "FREE",
+                  "maxNumbers": 1,
+                  "currentNumberCount": 1
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Token OAuth/MCP o key de cuenta (`ps_account_`) de un usuario cuyo rol en el workspace no tiene `numbers:connect` (Admin u Owner), o que ya no es miembro activo (`WORKSPACE_MEMBERSHIP_REQUIRED`); o token OAuth con acceso a otros números (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (numbers:connect).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Número desconocido, o no es un número QR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found | Número não encontrado",
+                  "code": "NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "El número ya está conectado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number already connected | Número já conectado",
+                  "code": "ALREADY_CONNECTED",
+                  "state": "OPEN"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "El número no tiene teléfono para vincular",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This number has no phone number to pair | Este número não tem telefone para parear",
+                  "code": "NUMBER_WITHOUT_PHONE"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "WhatsApp no devolvió un código de vinculación: vuelve a intentarlo en unos segundos o usa el código QR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp did not return a pairing code; retry in a few seconds or use the QR code | O WhatsApp não devolveu um código de pareamento; tente de novo em alguns segundos ou use o QR code",
+                  "code": "PAIRING_CODE_UNAVAILABLE"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Otra solicitud ya está generando un código para este número: vuelve a intentarlo en unos segundos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "A pairing code is already being issued for this number; retry in a few seconds | Um código de pareamento já está sendo gerado para este número; tente de novo em alguns segundos",
+                  "code": "PAIRING_CODE_IN_PROGRESS"
                 }
               }
             }
@@ -23233,7 +23617,59 @@
               "application/json": {
                 "example": {
                   "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
-                  "pairingCode": "ABCD-1234"
+                  "pairingCode": "ABCD-1234",
+                  "pairingCodeExpiresAt": "2026-12-06T15:57:55Z",
+                  "qrcodeExpiresAt": "2026-12-06T15:57:00Z",
+                  "expiresInSeconds": 115,
+                  "refreshAfter": "2026-12-06T15:57:25Z"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "qrcodeBase64": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pairingCode": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "pairingCodeExpiresAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Cuándo vence el código de vinculación (ISO 8601). `null` sin código o cuando se desconoce."
+                    },
+                    "qrcodeExpiresAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Cuándo se cambia la imagen actual del QR (ISO 8601). `null` sin QR o cuando se desconoce."
+                    },
+                    "expiresInSeconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Segundos que faltan hasta `pairingCodeExpiresAt`, en el momento de la respuesta. `null` cuando se desconoce."
+                    },
+                    "refreshAfter": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "A partir de este momento, pide un código nuevo (ISO 8601). `null` cuando se desconoce."
+                    }
+                  }
                 }
               }
             }

@@ -119,10 +119,17 @@ Si todavía estás decidiendo si el no oficial es el tipo de conexión correcto,
       -H "x-api-key: ps_your_tenant_key"
     ```
 
-    Devuelve **exactamente dos campos**, cada uno `string | null`, y ningún campo de estado:
+    Devuelve `qrcodeBase64` y `pairingCode` (cada uno `string | null`), más los campos de vencimiento `pairingCodeExpiresAt`, `qrcodeExpiresAt`, `expiresInSeconds` y `refreshAfter`, que pueden llegar `null`. No hay campo de estado. Mientras un código siga vigente, volver a llamar devuelve el mismo código: consulta [Vincular un número QR con código de vinculación](#vincular-un-numero-qr-con-codigo-de-vinculacion).
 
     ```json
-    { "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...", "pairingCode": "ABCD-EFGH" }
+    {
+      "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
+      "pairingCode": "ABCD-EFGH",
+      "pairingCodeExpiresAt": "2026-12-06T15:57:55Z",
+      "qrcodeExpiresAt": "2026-12-06T15:57:00Z",
+      "expiresInSeconds": 115,
+      "refreshAfter": "2026-12-06T15:57:25Z"
+    }
     ```
 
     El código de vinculación siempre tiene 9 caracteres: 8 caracteres base32 en mayúsculas con un guion después del cuarto, `XXXX-XXXX`. El alfabeto es `123456789ABCDEFGHJKLMNPQRSTVWXYZ`: no hay cero ni `I`, `O` o `U`, y nunca está en minúsculas. Pilot Status pasa la cadena del proveedor sin tocarla: no inserta el guion, no rellena ni cambia mayúsculas. Muéstralo tal cual y no lo valides con una regex más estricta que `^[1-9A-HJ-NP-TV-Z]{4}-[1-9A-HJ-NP-TV-Z]{4}$`.
@@ -266,6 +273,16 @@ Si todavía estás decidiendo si el no oficial es el tipo de conexión correcto,
     No configures esto de memoria: [Recibir mensajes](/es/guides/receive-messages) y [Configurar webhooks](/es/api/webhooks/configure) definen la lista de eventos, las formas de los payloads y el comportamiento de entrega y reintento. La pantalla **Webhooks** de la demo muestra lo mismo de punta a punta: un webhook registrado, su log de entregas y los eventos realmente recibidos localmente.
   </Step>
 </Steps>
+
+## Vincular un número QR con código de vinculación
+
+Cuando la persona no puede escanear el código QR (por ejemplo, hablas con ella por chat), puede escribir un código:
+
+1. Pídele que abra WhatsApp → **Dispositivos vinculados** → **Vincular un dispositivo** → **Vincular con el número de teléfono**.
+2. Espera a que diga que está lista.
+3. Llama a [`POST /v1/numbers/{id}/pairing-code`](/es/api/numbers/pairing-code) y pásale el código **de inmediato**, junto con los segundos que faltan (`expiresInSeconds`).
+
+El código dura unos **2 minutos**. Cada solicitud nueva **invalida el código anterior**, así que nunca pidas uno nuevo mientras la persona escribe. Si el código venció, vuelve a empezar desde el paso 2.
 
 ## Cuando el teléfono no está frente a tu interfaz
 
