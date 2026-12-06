@@ -6,6 +6,47 @@ icon: "clock-rotate-left"
 
 Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y correcciones destacadas. Suscríbete con el ícono RSS de arriba.
 
+<Update label="2026-12-05" tags={["SDK","n8n"]}>
+  ## Nuevas versiones de los SDK y de n8n: búsqueda de mensajes, carga de medios y reenvío de webhooks
+
+  **`@pilot-status/sdk` (Node) 0.35.0, `pilot-status` (Python) 3.1.0 y `n8n-nodes-pilot-status` 4.1.0 incorporan las novedades más recientes de la API pública.** Sin ruptura: todo es nuevo. [SDK](/es/integrations/sdks) · [n8n](/es/integrations/n8n)
+
+  - **Búsqueda de mensajes:** `client.messages.search({ q, ... })` (`GET /v1/messages/search`) encuentra texto en todas las conversaciones, de las más recientes a las más antiguas. En n8n: **Message → Search**.
+  - **Carga de medios:** `client.media.upload()` (`POST /v1/media`) devuelve un `mediaId` (`up_…`, válido 24 h) que puedes pasar en `messages.send({ media: { id } })`; el tipo de medio viene de la carga. En n8n: **Media → Upload**, y el campo **Media URL** de Message → Send también acepta el `mediaId`.
+  - **Reenvío de webhooks:** `client.webhooks.redeliver()` (`POST /v1/webhooks/{id}/redeliver`) reenvía un log almacenado, o todos los logs fallidos en un rango de tiempo (hasta 30 días, 1000 por llamada). `webhooks.logs()` acepta los nuevos filtros `status`, `from` y `to`. En n8n: **Webhook → Redeliver** y los nuevos filtros en **Get Logs**.
+  - **Tipos de webhook más completos:** `message.group` incluye `participantId`, `participantPhone`, `quotedMessageId`, `contentReplied` y `mentions`; las reacciones, ediciones y eliminaciones en grupos incluyen el autor; los mensajes con medios incluyen `mimeType`, los reenviados `forwarded: true` y los videos enviados como GIF `isGif`.
+  - **Estado de la importación del historial:** los números exponen `historyImport`, el resultado de la importación del historial de WhatsApp (`none`, `importing`, `done`, `discarded` o `refused`, con conteos y período).
+</Update>
+
+<Update label="2026-12-05" tags={["API","Webhooks"]}>
+  ## Los videos enviados como GIF vienen marcados con `isGif`
+
+  **WhatsApp envía los GIF como videos cortos. Ahora los mensajes de video indican si son un GIF, para que puedas reproducirlos en bucle y sin sonido.** Funciona en números oficiales y números QR. No es un cambio incompatible: solo añade un campo.
+
+  - **API:** en mensajes de video, `media.isGif` (`true`/`false`) en `GET /v1/messages/history`, `GET /v1/messages/group` y `GET /v1/messages/unread`. Ausente en los demás tipos de mensaje. [Detalles](/es/api/messages/history#campos-del-objeto-de-mensaje)
+  - **Webhooks:** en mensajes de video, `isGif` junto a `mediaType`. [Detalles](/es/api/webhooks/events)
+</Update>
+
+<Update label="2026-12-05" tags={["API","Webhooks"]}>
+  ## Mensajes editados: el mensaje original se actualiza, nuevo campo `editedAt`
+
+  **Cuando un contacto edita un mensaje de WhatsApp, el mensaje original ahora se actualiza en su lugar: el texto se reemplaza por el texto editado y se completa el nuevo campo `editedAt` (ISO 8601, UTC).** Funciona en chats directos y grupos, en números oficiales y números QR. El panel muestra el mensaje como **editado**.
+
+  - **API:** los objetos de mensaje de `GET /v1/messages/history`, `GET /v1/messages/group` y `GET /v1/messages/unread` incluyen `editedAt` (`null` si nunca se editó). No es un cambio incompatible: solo agrega un campo.
+  - **Webhooks:** `message.edited` no cambia. Para mantener tu sistema sincronizado, busca el mensaje por `data.originalInternalMessageId` (o `data.originalMessageId`) y reemplaza su texto por `data.text`, o consulta el historial y compara `editedAt`. [Detalles](/es/api/webhooks/events#mensajes-editados-en-la-api)
+</Update>
+
+<Update label="2026-12-04" tags={["SDK","n8n","Breaking"]}>
+  ## Nuevas versiones de los SDK y de n8n: clientes de webhooks de línea eliminados
+
+  **`@pilot-status/sdk` (Node) 0.34.0, `pilot-status` (Python) 3.0.0 y `n8n-nodes-pilot-status` 4.0.0 siguen los cambios de la API pública del 2026-12-04.** Según semver estricto, son versiones con ruptura (minor en el paquete `0.x`). [SDK](/es/integrations/sdks) · [n8n](/es/integrations/n8n)
+
+  - **Eliminado (ruptura):** `client.phoneLines.webhooks` (Node), `client.phone_lines.webhooks` (Python) y el recurso **Phone Line Webhook** de n8n. Usa en su lugar: `client.workspace.webhooks` / **Workspace Webhook**: los mismos webhooks, secretos `plwh_`, firma y entregas.
+  - **Cambiado (ruptura):** `webhooks.delete()` devuelve `{ id }`; el campo `ok` se eliminó.
+  - **`"*"` incluye los eventos de billetera:** tipos, documentación y la opción de n8n (ahora **All Workspace Events**) indican que `"*"` en los webhooks del workspace también entrega `wallet.topup_paid`.
+  - **Documentación:** `templates.create` / `templates.update` documentan `400 TEMPLATE_PERMISSION_DENIED`.
+</Update>
+
 <Update label="2026-12-04" tags={["API","SDK","Breaking"]}>
   ## `/v1/phone-lines/webhooks` eliminado; `DELETE /v1/webhooks/{id}` responde `{ id }`
 
@@ -13,6 +54,16 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
 
   - **`/v1/phone-lines/webhooks` se eliminó**: `GET` y `POST /v1/phone-lines/webhooks`, `GET` / `PATCH` / `DELETE /v1/phone-lines/webhooks/{id}`, `GET …/{id}/deliveries` y `GET …/{id}/deliveries/{deliveryId}` ahora responden `404`. Usa en su lugar: [`/v1/workspace/webhooks`](/es/api/workspace-webhooks), las mismas rutas bajo `/v1/workspace/webhooks`. Sirve los **mismos webhooks** (mismos ids, secretos `plwh_`, firma y registro de entregas) con todos los eventos `phone_line.*` más `wallet.topup_paid`, así que tus receptores siguen funcionando: solo cambian de ruta tus llamadas de gestión. Se eliminaron las herramientas MCP `phone_lines_webhooks_*` (usa `workspace_webhooks_*`), y también `client.phoneLines.webhooks` (Node), `client.phone_lines.webhooks` (Python) y el recurso de n8n **Phone Line Webhook**.
   - **`DELETE /v1/webhooks/{id}` responde `{ "id": "…" }`** en lugar de `{ "ok": true, "id": "…" }`. El status sigue siendo `200`. Usa en su lugar: el status `2xx`, o `id`.
+</Update>
+
+<Update label="2026-12-04" tags={["Webhooks", "API", "MCP"]}>
+  ## Webhooks de workspace: `"*"` ahora incluye los eventos de billetera
+
+  **En los webhooks de workspace, `"*"` ahora significa todos los eventos del workspace: todos los eventos `phone_line.*` más los eventos de billetera (hoy, `wallet.topup_paid`), incluidos los que se agreguen después.** Hasta ahora `wallet.topup_paid` era opcional y solo llegaba a los webhooks que lo nombraban, como en `["*", "wallet.topup_paid"]`. No es un cambio incompatible: solo agrega eventos a `"*"`. [Webhooks de workspace](/es/api/workspace-webhooks)
+
+  - **Las listas explícitas no cambian.** Una lista que nombra solo eventos `phone_line.*` no recibe `wallet.topup_paid`; nombrarlo sigue funcionando, y `["*", "wallet.topup_paid"]` sigue siendo válido (una entrega por evento).
+  - **Los webhooks creados en las antiguas rutas de líneas telefónicas** son las mismas filas: si están suscritos a `"*"`, también reciben `wallet.topup_paid`. Si tu receptor no maneja el evento, ignóralo y responde `2xx`.
+  - **MCP:** las descripciones de `workspace_webhooks_*` siguen el nuevo significado de `"*"`.
 </Update>
 
 <Update label="2026-12-03" tags={["Webhooks"]}>

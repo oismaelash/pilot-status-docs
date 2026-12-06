@@ -6,6 +6,47 @@ icon: "clock-rotate-left"
 
 What's new on the Pilot Status platform — API additions, changes and notable fixes. Subscribe via the RSS icon above.
 
+<Update label="2026-12-05" tags={["SDK","n8n"]}>
+  ## New SDK and n8n versions: message search, media upload and webhook redelivery
+
+  **`@pilot-status/sdk` (Node) 0.35.0, `pilot-status` (Python) 3.1.0 and `n8n-nodes-pilot-status` 4.1.0 cover the latest public API additions.** Not a breaking change: everything is new. [SDKs](/integrations/sdks) · [n8n](/integrations/n8n)
+
+  - **Message search:** `client.messages.search({ q, ... })` (`GET /v1/messages/search`) finds text across conversations, newest first. In n8n: **Message → Search**.
+  - **Media upload:** `client.media.upload()` (`POST /v1/media`) returns a `mediaId` (`up_…`, valid 24 h) that you can pass to `messages.send({ media: { id } })`; the media type comes from the upload. In n8n: **Media → Upload**, and **Media URL** in Message → Send also takes the `mediaId`.
+  - **Webhook redelivery:** `client.webhooks.redeliver()` (`POST /v1/webhooks/{id}/redeliver`) sends one stored log again, or every failed log in a time range (up to 30 days, 1000 per call). `webhooks.logs()` takes the new `status`, `from` and `to` filters. In n8n: **Webhook → Redeliver** and the new filters on **Get Logs**.
+  - **Richer webhook types:** `message.group` carries `participantId`, `participantPhone`, `quotedMessageId`, `contentReplied` and `mentions`; group reactions, edits and deletions carry the author; media messages carry `mimeType`, forwarded messages `forwarded: true`, and videos sent as GIFs `isGif`.
+  - **History import status:** numbers expose `historyImport`, the outcome of the WhatsApp history import (`none`, `importing`, `done`, `discarded` or `refused`, with counts and date range).
+</Update>
+
+<Update label="2026-12-05" tags={["API","Webhooks"]}>
+  ## Videos sent as GIFs are marked with `isGif`
+
+  **WhatsApp sends GIFs as short videos. Video messages now say whether they are a GIF, so you can play them on loop and without sound.** Works on official and QR numbers. Not a breaking change: it only adds a field.
+
+  - **API:** on video messages, `media.isGif` (`true`/`false`) in `GET /v1/messages/history`, `GET /v1/messages/group` and `GET /v1/messages/unread`. Absent on other message types. [Details](/api/messages/history#message-object-fields)
+  - **Webhooks:** on video messages, `isGif` next to `mediaType`. [Details](/api/webhooks/events)
+</Update>
+
+<Update label="2026-12-05" tags={["API","Webhooks"]}>
+  ## Edited messages: the original message is updated, new `editedAt` field
+
+  **When a contact edits a WhatsApp message, the original message is now updated in place: its text is replaced with the edited text and the new field `editedAt` (ISO 8601, UTC) is set.** Works in direct chats and groups, on official and QR numbers. The dashboard shows the message as **edited**.
+
+  - **API:** message objects in `GET /v1/messages/history`, `GET /v1/messages/group` and `GET /v1/messages/unread` include `editedAt` (`null` if never edited). Not a breaking change: it only adds a field.
+  - **Webhooks:** `message.edited` is unchanged. To stay in sync, find the message by `data.originalInternalMessageId` (or `data.originalMessageId`) and replace its text with `data.text`, or poll the history and compare `editedAt`. [Details](/api/webhooks/events#edited-messages-in-the-api)
+</Update>
+
+<Update label="2026-12-04" tags={["SDK","n8n","Breaking"]}>
+  ## New SDK and n8n versions: phone-line webhook clients removed
+
+  **`@pilot-status/sdk` (Node) 0.34.0, `pilot-status` (Python) 3.0.0 and `n8n-nodes-pilot-status` 4.0.0 follow the changes to the public API of 2026-12-04.** Under strict semver these are breaking releases (minor for the `0.x` package). [SDKs](/integrations/sdks) · [n8n](/integrations/n8n)
+
+  - **Removed (breaking):** `client.phoneLines.webhooks` (Node), `client.phone_lines.webhooks` (Python) and the n8n resource **Phone Line Webhook**. Use instead: `client.workspace.webhooks` / **Workspace Webhook** — same webhooks, `plwh_` secrets, signature and deliveries.
+  - **Changed (breaking):** `webhooks.delete()` returns `{ id }`; the `ok` field is gone.
+  - **`"*"` includes the wallet events:** types, docs and the n8n option (now **All Workspace Events**) say that `"*"` on workspace webhooks also delivers `wallet.topup_paid`.
+  - **Docs:** `templates.create` / `templates.update` document `400 TEMPLATE_PERMISSION_DENIED`.
+</Update>
+
 <Update label="2026-12-04" tags={["API","SDK","Breaking"]}>
   ## `/v1/phone-lines/webhooks` removed; `DELETE /v1/webhooks/{id}` answers `{ id }`
 
@@ -13,6 +54,16 @@ What's new on the Pilot Status platform — API additions, changes and notable f
 
   - **`/v1/phone-lines/webhooks` is removed** — `GET` and `POST /v1/phone-lines/webhooks`, `GET` / `PATCH` / `DELETE /v1/phone-lines/webhooks/{id}`, `GET …/{id}/deliveries` and `GET …/{id}/deliveries/{deliveryId}` now answer `404`. Use instead: [`/v1/workspace/webhooks`](/api/workspace-webhooks), the same paths under `/v1/workspace/webhooks`. It serves the **same webhooks** — same ids, `plwh_` secrets, signature and delivery log — with every `phone_line.*` event plus `wallet.topup_paid`, so your receivers keep working: only your management calls change path. The MCP tools `phone_lines_webhooks_*` are removed (use `workspace_webhooks_*`), and so are `client.phoneLines.webhooks` (Node), `client.phone_lines.webhooks` (Python) and the n8n resource **Phone Line Webhook**.
   - **`DELETE /v1/webhooks/{id}` answers `{ "id": "…" }`** instead of `{ "ok": true, "id": "…" }`. The status stays `200`. Use instead: the `2xx` status, or `id`.
+</Update>
+
+<Update label="2026-12-04" tags={["Webhooks", "API", "MCP"]}>
+  ## Workspace webhooks: `"*"` now includes the wallet events
+
+  **On the workspace webhooks, `"*"` now means every workspace event: every `phone_line.*` event plus the wallet events (today `wallet.topup_paid`), including events added later.** Until now `wallet.topup_paid` was opt-in and reached only the webhooks that named it, as in `["*", "wallet.topup_paid"]`. Not a breaking change: it only adds events to `"*"`. [Workspace webhooks](/api/workspace-webhooks)
+
+  - **Explicit lists are unchanged.** A list naming only `phone_line.*` events does not receive `wallet.topup_paid`; naming it still works, and `["*", "wallet.topup_paid"]` stays valid (one delivery per event).
+  - **Webhooks created on the old phone-line routes** are the same rows: if they subscribe to `"*"`, they receive `wallet.topup_paid` too. If your receiver does not handle the event, ignore it and answer `2xx`.
+  - **MCP:** the `workspace_webhooks_*` descriptions follow the new meaning of `"*"`.
 </Update>
 
 <Update label="2026-12-03" tags={["Webhooks"]}>

@@ -1,7 +1,7 @@
 ---
 title: "Webhooks do workspace — Eventos das linhas telefônicas e da carteira"
 sidebarTitle: "Webhooks do workspace"
-description: "Webhooks para eventos do workspace, e não de um número: todos os eventos das linhas telefônicas (compra, ligação e código de ativação, renovação, falha de pagamento, suspensão, devolução, cancelamento, verificação) mais o wallet.topup_paid, a recarga paga da carteira — com payloads, verificação de assinatura e retentativas. Gerencie pelo painel ou por /v1/workspace/webhooks; os eventos da carteira são opt-in, e \"*\" cobre só os eventos das linhas."
+description: "Webhooks para eventos do workspace, e não de um número: todos os eventos das linhas telefônicas (compra, ligação e código de ativação, renovação, falha de pagamento, suspensão, devolução, cancelamento, verificação) mais o wallet.topup_paid, a recarga paga da carteira — com payloads, verificação de assinatura e retentativas. Gerencie pelo painel ou por /v1/workspace/webhooks; \"*\" cobre todos os eventos do workspace, inclusive os da carteira."
 mode: "wide"
 ---
 
@@ -40,7 +40,7 @@ As regras são as mesmas no painel e na API:
 
 - **Nome** — opcional, até 100 caracteres, para distinguir seus webhooks na lista. Se ficar em branco, o webhook recebe o nome do host da URL (`hooks.example.com`), como nos webhooks de número. Esse nome do webhook não é enviado nas entregas (o `name` de uma entrega é o da linha).
 - **URL de destino** — precisa ser `https` e apontar para um endereço público. Uma URL que aponte para um endereço interno ou de rede privada — `localhost`, um IP de loopback ou privado, um host sem ponto, ou um nome que resolva para um desses — é recusada ao salvar (`WEBHOOK_URL_REFUSED`), já que nunca seria chamada.
-- **Eventos** — escolha um ou mais dos eventos abaixo, ou **todos** (`"*"`). `"*"` significa todos os eventos das linhas — os eventos da carteira são opt-in (veja abaixo). É obrigatório escolher pelo menos um.
+- **Eventos** — escolha um ou mais dos eventos abaixo, ou **todos** (`"*"`). `"*"` significa todos os eventos do workspace — os das linhas e os da carteira (veja abaixo). É obrigatório escolher pelo menos um.
 - **Segredo de assinatura** — exibido **uma única vez**, quando o webhook é criado (começa com `plwh_`): no painel, na janela **Segredo de assinatura** que abre logo depois que você clica em **Criar webhook** (com um botão **Copiar**; ela fecha em **Guardei**); na API, na resposta do `POST`. Guarde-o imediatamente: nada o exibe de novo. Perdeu ou vazou? [Rotacione-o](#rotacionar-o-segredo-de-assinatura).
 - **Pausar / retomar, editar (nome, URL e eventos) e excluir.** Editar nunca muda o segredo de assinatura. Uma URL nova é conferida do mesmo jeito que na criação; salvar sem mudar a URL não a confere de novo, então um webhook sempre pode ser pausado.
 - **Log de entregas** — por webhook: evento, status (pendente, entregue, com falha), tentativas, o status HTTP que seu endpoint respondeu e o último erro.
@@ -56,7 +56,7 @@ Um workspace pode ter mais de um webhook; cada um recebe os eventos em que se in
 </ParamField>
 
 <ParamField body="events" type="string[]" required>
-  Um ou mais nomes da [tabela de eventos](#eventos), ou `["*"]` para todos os eventos das linhas. Repetidos são ignorados.
+  Um ou mais nomes da [tabela de eventos](#eventos), ou `["*"]` para todos os eventos do workspace (das linhas e da carteira). Repetidos são ignorados.
 </ParamField>
 
 <ParamField body="name" type="string">
@@ -273,9 +273,13 @@ curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks/cmh2c1d2e0001wh8e
 
 ### `"*"` e os eventos da carteira
 
-**`"*"` significa todos os eventos das linhas, e só eles.** Os eventos da carteira são **opt-in**: um webhook recebe `wallet.topup_paid` só se o nomear em `events`. Assim, um webhook criado para as linhas com `"*"` não passa a receber eventos de dinheiro que nunca pediu.
+**`"*"` significa todos os eventos do workspace:** todos os eventos das linhas **e** os eventos da carteira (hoje, o `wallet.topup_paid`), inclusive os adicionados depois. Um webhook com uma lista explícita recebe só os eventos que nomeia: uma lista de eventos `phone_line.*` não recebe o `wallet.topup_paid` — acrescente-o à lista para recebê-lo.
 
-Para receber tudo, liste os dois: `["*", "wallet.topup_paid"]`.
+`["*", "wallet.topup_paid"]` continua aceito e recebe o mesmo que `["*"]`: uma entrega por evento, não duas.
+
+<Note>
+  Antes desta mudança, `"*"` cobria só os eventos das linhas, e o `wallet.topup_paid` chegava só aos webhooks que o nomeavam. Um webhook com `"*"` — inclusive um criado nas antigas rotas das linhas — agora também recebe o `wallet.topup_paid`. Se o seu receptor não trata esse evento, ignore os eventos que você não conhece e responda `2xx`.
+</Note>
 
 ## Eventos
 
