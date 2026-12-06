@@ -9,7 +9,7 @@ Pilot Status is built to be driven by AI. There are three complementary ways to 
 
 ## MCP server (hosted connector)
 
-Pilot Status ships an official Model Context Protocol server that exposes the public `/v1` API as **180 MCP tools** — send messages, read conversations and unread messages, manage numbers, templates, webhooks, groups, voice calls, and more.
+Pilot Status ships an official Model Context Protocol server that exposes the public `/v1` API as **186 MCP tools** — send messages, read conversations and unread messages, manage numbers, templates, webhooks, groups, voice calls, and more.
 
 The hosted connector runs at:
 
@@ -37,12 +37,41 @@ With an OAuth connection or a workspace key, pass `whatsappNumberId` (from `numb
 
 Two endpoints, same credentials — connect one of them per agent, not both:
 
-- **`/mcp`** — the 180 tools; your client shows each call for you to approve. Best for one or two calls at a time.
+- **`/mcp`** — the 186 tools; your client shows each call for you to approve. Best for one or two calls at a time.
 - **`/code`** — [Code Mode](/integrations/mcp-code-mode): two tools, `describe` and `execute`, and the agent writes a TypeScript script that calls `await ps.<tool>(args)`. Best for loops, reports and tight context.
 
 Destructive tools (`templates_delete`, `workspace_archive`, `workspace_transfer_ownership`, `workspace_members_remove`) first return a preview and a `confirm_token`; the agent must show the preview and wait for your yes before the second call. [Confirmation for destructive tools](/integrations/mcp-server#confirmation-for-destructive-tools)
 
 See the [MCP Server integration page](/integrations/mcp-server) for authentication and self-hosting, and the [MCP tool reference](/integrations/mcp-tools) for every tool with its required arguments.
+
+## AI agent: announce when WhatsApp connects
+
+When your agent helps someone connect a number, it can tell them the moment it connects, without them asking "did it work?":
+
+1. Create or reconnect the number and share the pairing code (`numbers_connect`) or the signup link (`numbers_remote_pairing`).
+2. Right after, call `numbers_wait_connected` with the number's `id`. One call waits up to 55 s and, on clients that support it, sends progress notifications so the call is not cut.
+3. `connected: true` → tell the person "Your WhatsApp is connected!" on your own.
+4. `connected: false` → say you are still waiting and call it again, up to 3 times (about 3 minutes). `status: "EXPIRED"` means the signup link expired: create a new one.
+
+A system-prompt line that works well:
+
+```text
+After you share a pairing code or signup link, call numbers_wait_connected and, as soon as it returns connected=true, tell the user their WhatsApp is connected.
+```
+
+Without MCP, the same wait is [`GET /v1/numbers/{id}/status?waitFor=connected`](/api/numbers/status).
+
+## AI agent: announce replies (poll the inbox)
+
+An agent without a public webhook URL can still tell you when a customer answers: it polls the inbox with `inbox_poll` and keeps the returned `cursor` for the next call. `waitSeconds` (up to 20) holds the call open until something happens.
+
+Choose the number first. With a workspace key or an OAuth connection (the whole-workspace grant is the default for agents), pass `whatsappNumberId`, the id from `numbers_list`, on every `inbox_poll` call; without it the call answers `403 TENANT_SCOPE_NOT_ALLOWED`. With a number key there is nothing to pass. Following several numbers? Keep one cursor per number.
+
+```text
+Every few minutes, call inbox_poll with whatsappNumberId=<id from numbers_list> and the last cursor. For each message.received event, tell me who wrote and what they said. Never reply to the customer unless I ask.
+```
+
+Without MCP, the same feed is [`GET /v1/inbox`](/api/inbox) with the `x-whatsapp-number-id` header; the SDKs use `client.withNumber(id).inbox.poll()` (Node) and `client.with_number(id).inbox.poll()` (Python), and the CLI `pilot-status inbox --number <id>`.
 
 ## Teach any LLM about Pilot Status
 

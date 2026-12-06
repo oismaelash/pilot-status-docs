@@ -33,6 +33,44 @@ Response:
   This endpoint reflects the same connection state shown on the **Numbers** page in the dashboard (as does `GET /v1/numbers/{id}/connect`).
 </Note>
 
+## Wait until the number is connected: `waitFor=connected`
+
+Instead of polling, ask the server to hold the request until the number connects:
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/wa_abc/status?waitFor=connected&timeoutSeconds=60" \
+  -H "x-api-key: ps_your_token_here"
+```
+
+| Query parameter | Value |
+| --- | --- |
+| `waitFor` | `connected` (the only accepted value). |
+| `timeoutSeconds` | How long to wait, `1`–`90`. Default `60`. Above `90` answers `400`. |
+
+- If the number is already connected, the answer comes back **at once**.
+- Otherwise the request stays open until the number connects, the Meta signup window ends (`EXPIRED`), or `timeoutSeconds` pass.
+- The body is the same as above, plus two fields:
+
+```json
+{
+  "id": "wa_abc",
+  "state": "OPEN",
+  "stale": false,
+  "checkedAt": "2026-12-05T12:34:56.000Z",
+  "waited": true,
+  "timedOut": false
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `waited` | `false` when the number was already connected and the server answered at once. |
+| `timedOut` | `true` when `timeoutSeconds` passed without a connection. Call again to keep waiting. |
+
+Branch on `state` as usual: `OPEN` = connected, `EXPIRED` = create a new pairing link, anything else with `timedOut: true` = wait again.
+
+Up to **5** waits can be open at the same time per workspace. One more answers `429` with `code: "TOO_MANY_WAITS"` and a `Retry-After` header: wait that many seconds and try again. Set your HTTP client's timeout a little above `timeoutSeconds`.
+
 ## When to use it
 
 - `GET /v1/numbers` does not force a mass refresh of connection state — call this endpoint per number when you need an up-to-date check.

@@ -5,13 +5,13 @@ description: "Every tool of the Pilot Status MCP server, by theme: what it does,
 mode: "wide"
 ---
 
-The 180 tools of the [hosted MCP server](/integrations/mcp-server), grouped by the same themes that [Code Mode](/integrations/mcp-code-mode)'s `describe` uses. Each row gives the purpose in one line and the arguments the tool **cannot run without**; everything else is optional. Your MCP client shows the full description and schema of each tool, and in Code Mode `describe({ theme })` returns them as TypeScript.
+The 186 tools of the [hosted MCP server](/integrations/mcp-server), grouped by the same themes that [Code Mode](/integrations/mcp-code-mode)'s `describe` uses. Each row gives the purpose in one line and the arguments the tool **cannot run without**; everything else is optional. Your MCP client shows the full description and schema of each tool, and in Code Mode `describe({ theme })` returns them as TypeScript.
 
 ## Read this first
 
 - **`whatsappNumberId`.** Every tool except `docs_search` also accepts `whatsappNumberId`, the id of the number to act on (from `numbers_list`). With an OAuth connection or a workspace-wide key it is **required for number-scoped tools** (messages, conversations, groups, templates, webhooks, calls, Chatwoot…); it is ignored when the API key is already bound to one number. It is not listed in the tables below.
 - **Who may call.** "ADMIN or OWNER", "OWNER only" and "OAuth only" are the workspace roles and credential types the API demands; other callers get `403`. With an OAuth connection the role is read live on every call.
-- **Confirmation token.** `templates_delete`, `workspace_archive`, `workspace_transfer_ownership` and `workspace_members_remove` run in two calls: the first returns a preview and a `confirm_token`, the second (same arguments plus `confirm_token`) runs. [How it works](/integrations/mcp-server#confirmation-for-destructive-tools)
+- **Confirmation token.** `templates_delete`, `numbers_purge`, `api_keys_regenerate`, `api_keys_regenerate_number`, `number_api_key_create`, `number_api_key_revoke`, `workspace_webhooks_rotate_secret`, `phone_lines_purchase`, `phone_lines_cancel`, `workspace_archive`, `workspace_transfer_ownership` and `workspace_members_remove` run in two calls: the first returns a preview and a `confirm_token`, the second (same arguments plus `confirm_token`) runs. [How it works](/integrations/mcp-server#confirmation-for-destructive-tools)
 - **`confirm: true`.** `flows_publish`, `flows_endpoint_key_rotate` (when a key is already registered) and `subscription_extra_numbers_add` (on a FREE plan) refuse to run without the boolean `confirm: true`. Only send it after the user said yes.
 - **Annotations.** Every tool declares the MCP hints `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so clients can skip the approval prompt for reads and warn before destructive calls. Every confirmation-token tool is marked destructive.
 - **Per-number grant.** An OAuth connection that granted only some numbers cannot use account-level tools such as `billing_checkout`, `api_keys_*` and `numbers_create`.
@@ -30,15 +30,18 @@ The 180 tools of the [hosted MCP server](/integrations/mcp-server), grouped by t
 | `messages_unread_counts` | Unread inbound count per number, in one call. | — |
 | `messages_mark_read` | Send a read receipt for the contact's last inbound message. | `to` |
 | `messages_typing` | Show a typing or recording indicator to a contact, without sending. | `to` |
+| `messages_react` | React to a message with one emoji. | `id`, `emoji` |
+| `messages_unreact` | Remove this number's reaction from a message. | `id` |
+| `messages_resend` | Send a FAILED or CANCELED message again, as a new message. | `id` |
+| `messages_search` | Search message text across conversations (substring, case-insensitive). | `query` |
+| `inbox_poll` | Everything that happened on the number since `cursor` (messages, statuses, calls, connection changes); store the returned cursor for the next call. | — |
+| `service_window_get` | Check whether the 24-hour customer-service window is open for one contact. | `destinationNumber` |
 
 ### Conversations (`conversations`)
 
 | Tool | What it does | Required arguments |
 | --- | --- | --- |
 | `conversations_list` | List the number's conversations, by last message. | — |
-| `contacts_list` | List the address book of a QR number (live), with `search`. | `id` |
-| `contacts_get` | One contact of a QR number, and whether it is in the address book. | `id`, `phone` |
-| `contacts_picture` | A contact's profile picture (temporary URL). | `id`, `phone` |
 
 ### Ad referrals (Click-to-WhatsApp) (`referrals`)
 
@@ -83,6 +86,7 @@ The 180 tools of the [hosted MCP server](/integrations/mcp-server), grouped by t
 | `group_participants_demote` | Demote group admins to participants. | `groupId`, `participants` |
 | `group_invite` | Get (or reset) the group's invite link. | `groupId` |
 | `group_pin` | Pin or unpin a message in a group. | `groupId`, `messageId`, `action` |
+| `group_leave` | Leave a group (close it, on a Meta number). | `groupId` |
 | `newsletters_list` | List the number's channels (newsletters). Not on Meta numbers. | — |
 
 ### Stories (`stories`)
@@ -98,17 +102,33 @@ The 180 tools of the [hosted MCP server](/integrations/mcp-server), grouped by t
 | Tool | What it does | Required arguments |
 | --- | --- | --- |
 | `numbers_list` | List the workspace's numbers and their connection state. | — |
+| `numbers_me` | The number this API key belongs to. | — |
 | `numbers_get` | Full detail of one number: connection, health and settings. | `id` |
 | `numbers_create` | Create an unofficial (QR) number and get its QR / pairing code. | `name`, `number` |
+| `numbers_meta_create` | Add an official Meta number with credentials you already hold (manual onboarding). ADMIN or OWNER, audited over OAuth. | `name`, `number`, `metaPhoneId`, `metaWabaId`, `metaAccessToken`, `metaAppSecret`, `metaAppId` |
 | `numbers_delete` | Soft-delete a number for 30 days (undo with `numbers_restore`). | `id` |
 | `numbers_restore` | Undo a `numbers_delete` inside the 30-day window. | `id` |
 | `numbers_purge` | Destroy a number permanently (irreversible). OWNER only over OAuth. | `id` |
 | `numbers_pay` | Pay a number's pending extra-number charge and resume sending. Charges money; OWNER over OAuth. | `id` |
 | `numbers_status` | Live connection state of a number. | `id` |
+| `numbers_wait_connected` | Wait until a number is connected (up to 55 s per call) and return `{ connected, status, waitedSeconds }`. Call it right after sharing the pairing code or signup link, then tell the person their WhatsApp is connected. | `id` |
 | `numbers_connect` | Get the QR and pairing code to connect an unofficial number. | `id` |
+| `numbers_logout` | Log the number's paired device out without deleting the number. ADMIN or OWNER. | `id` |
 | `numbers_remote_pairing` | Start remote onboarding and get a link the user opens to connect. | — |
 | `numbers_check` | Check whether phone numbers exist on WhatsApp (unofficial numbers only). | `number` or `numbers` |
 | `numbers_settings_update` | Update a number's settings. | `id` |
+
+### Chats (`chats`)
+
+| Tool | What it does | Required arguments |
+| --- | --- | --- |
+| `contacts_list` | List the address book of a QR number (live), with `search`. | `id` |
+| `contacts_get` | One contact of a QR number, and whether it is in the address book. | `id`, `phone` |
+| `contacts_picture` | A contact's profile picture (temporary URL). | `id`, `phone` |
+| `contacts_block` | Block a contact on the number (official: only someone who messaged in the last 24 h). | `id`, `phone` |
+| `contacts_unblock` | Unblock a contact on the number. | `id`, `phone` |
+| `chats_archive` | Archive a chat (contact or group). QR numbers only. | `id`, `jid` |
+| `chats_unarchive` | Unarchive a chat. QR numbers only. | `id`, `jid` |
 
 ### Templates (`templates`)
 
@@ -131,12 +151,19 @@ The 180 tools of the [hosted MCP server](/integrations/mcp-server), grouped by t
 | `flows_create` | Create a Flow in DRAFT, or clone one. | `name`, `categories` |
 | `flows_update` | Rename or recategorise a DRAFT Flow. | `id` |
 | `flows_json_upload` | Upload the Flow JSON (screens and fields) to a DRAFT Flow. | `id`, `flowJson` |
+| `flows_json_get` | Read back the Flow JSON the Flow currently has on Meta. | `id` |
+| `flows_preview` | Get a preview link of the Flow as WhatsApp renders it; works on a DRAFT. ADMIN or OWNER. | `id` |
 | `flows_publish` | Publish a Flow. Irreversible; needs `confirm: true`. | `id`, `confirm` |
 | `flows_deprecate` | Retire a published Flow (one-way). | `id` |
 | `flows_delete` | Delete a DRAFT Flow, on Meta too (irreversible). | `id` |
 | `flows_responses_list` | List the forms customers submitted to a Flow. | `id` |
+| `flows_traces_list` | What the proxy saw on the Flow's `data_exchange` calls (last ~24 h). | `id` |
+| `flows_endpoint_get` | Read where the Flow's `data_exchange` calls are forwarded. ADMIN or OWNER. | `id` |
+| `flows_endpoint_set` | Store your webhook that receives the Flow's decrypted `data_exchange` calls. ADMIN or OWNER. | `id`, `url` |
+| `flows_endpoint_register` | Register the Pilot Status proxy as the Flow's `endpoint_uri` on Meta (needed to publish a `data_exchange` Flow). ADMIN or OWNER. | `id` |
 | `flows_endpoint_key_get` | Read the state of a number's Flow endpoint key. Returns a credential. | `numberId` |
 | `flows_endpoint_key_rotate` | Generate or replace the Flow endpoint key; replacing needs `confirm: true`. | `numberId` (`confirm: true` when a key is already registered) |
+| `flows_meta_sync` | Mirror the WABA's Flow catalogue from Meta now. ADMIN or OWNER. | — |
 
 ### Branding (`branding`)
 
@@ -144,6 +171,12 @@ The 180 tools of the [hosted MCP server](/integrations/mcp-server), grouped by t
 | --- | --- | --- |
 | `branding_get` | Read the workspace's white-label branding. | — |
 | `branding_upsert` | Create or update the white-label branding. | — |
+
+### Embed (`embed`)
+
+| Tool | What it does | Required arguments |
+| --- | --- | --- |
+| `embed_sessions_create` | Create a short-lived token for the embeddable chat or connect widget in your own app. | `surface`, `allowedOrigins` (`whatsappNumberIds` for `chat` with a workspace credential) |
 
 ### Analytics (`analytics`)
 
@@ -156,7 +189,11 @@ The 180 tools of the [hosted MCP server](/integrations/mcp-server), grouped by t
 | Tool | What it does | Required arguments |
 | --- | --- | --- |
 | `api_keys_list` | List the per-number API keys. Reveals keys: OWNER only over OAuth, audited. | — |
+| `api_keys_regenerate` | Revoke and replace the caller's own key (the workspace primary key with a workspace key or OAuth); the old key stops at once. OWNER only over OAuth, confirmation token. | — |
 | `api_keys_regenerate_number` | Rotate a number's API key (the old one stops working). OWNER only over OAuth, audited. | `whatsappNumberId` |
+| `number_api_keys_list` | List the live API keys of one number. | `numberId` |
+| `number_api_key_create` | Create a named key for one number (rotation without downtime). Confirmation token. | `numberId`, `name` |
+| `number_api_key_revoke` | Revoke one named key of a number; it stops at once. Confirmation token. | `numberId`, `keyId` |
 
 ### Extra numbers (`subscription`)
 
@@ -193,6 +230,7 @@ The 180 tools of the [hosted MCP server](/integrations/mcp-server), grouped by t
 | `webhook_events` | Recent delivery attempts of one webhook. | `id` |
 | `webhooks_rotate_secret` | Mint a new signing secret; the old one stops at once. ADMIN or OWNER, audited over OAuth. | `id` |
 | `webhooks_reactivate` | Resume a webhook paused by the circuit breaker. ADMIN or OWNER. | `id` |
+| `webhooks_redeliver` | Send stored deliveries again (one log, or every failed one in a window). ADMIN or OWNER. | `id`, plus `logId` or `from` + `to` |
 
 ### Voice calls (`calls`)
 
@@ -252,6 +290,15 @@ The 180 tools of the [hosted MCP server](/integrations/mcp-server), grouped by t
 
 | Tool | What it does | Required arguments |
 | --- | --- | --- |
+| `phone_lines_list` | List the workspace's phone lines (landlines that receive WhatsApp verification calls). ADMIN or OWNER. | — |
+| `phone_lines_get` | One phone line: status, period end, price. ADMIN or OWNER. | `id` |
+| `phone_lines_available` | Numbers available to buy now in one area code. OWNER only. | `ddd` |
+| `phone_lines_purchase` | Buy 1 to 10 lines (monthly subscription, charged now). OWNER only, confirmation token. | `numbers` |
+| `phone_lines_cancel` | Cancel a line (a paid line stays usable until the period ends). OWNER only, confirmation token. | `id` |
+| `phone_lines_activations_list` | A line's verification-code requests, newest first, codes included. ADMIN or OWNER. | `id` |
+| `phone_lines_activation_request` | Prepare a line to capture a new WhatsApp verification call. ADMIN or OWNER. | `id` |
+| `phone_lines_activation_get` | Read one code request: its status and, once transcribed, the code. ADMIN or OWNER. | `activationId` |
+| `phone_lines_activation_cancel` | End a code request still waiting for the call, so a new one can start. ADMIN or OWNER. | `id`, `activationId` |
 | `phone_lines_verification_get` | Read the account-holder verification. OWNER only. | — |
 | `phone_lines_verification_start` | Start the account-holder verification. OWNER only. | `documentType`, `documentNumber`, `contactEmail`, `contactWhatsapp`, `document`, `idempotencyKey` |
 | `phone_lines_verification_confirm_contact` | Confirm a contact channel with its code. OWNER only. | `channel`, `code` |
@@ -270,6 +317,7 @@ The 180 tools of the [hosted MCP server](/integrations/mcp-server), grouped by t
 | `workspace_webhooks_delete` | Delete a workspace webhook and its history (irreversible). ADMIN or OWNER. | `webhookId` |
 | `workspace_webhooks_deliveries_list` | List a workspace webhook's deliveries. ADMIN or OWNER. | `webhookId` |
 | `workspace_webhooks_deliveries_get` | Read one delivery with its signed payload. ADMIN or OWNER. | `webhookId`, `deliveryId` |
+| `workspace_webhooks_rotate_secret` | Mint a new signing secret for one workspace webhook. ADMIN or OWNER, confirmation token, audited over OAuth. | `webhookId` |
 
 ### Workspaces (account key) (`workspaces`)
 

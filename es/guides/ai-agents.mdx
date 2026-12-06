@@ -9,7 +9,7 @@ Pilot Status está hecho para ser operado por IA. Hay tres formas complementaria
 
 ## Servidor MCP (conector alojado)
 
-Pilot Status ofrece un servidor oficial de Model Context Protocol que expone la API pública `/v1` como **180 herramientas MCP**: enviar mensajes, leer conversaciones y mensajes no leídos, gestionar números, plantillas, webhooks, grupos, llamadas de voz y más.
+Pilot Status ofrece un servidor oficial de Model Context Protocol que expone la API pública `/v1` como **186 herramientas MCP**: enviar mensajes, leer conversaciones y mensajes no leídos, gestionar números, plantillas, webhooks, grupos, llamadas de voz y más.
 
 El conector alojado funciona en:
 
@@ -37,12 +37,41 @@ Con una conexión OAuth o una clave de workspace, pasa `whatsappNumberId` (de `n
 
 Dos endpoints, las mismas credenciales. Conecta uno de ellos por agente, no ambos:
 
-- **`/mcp`**: las 180 herramientas; tu cliente muestra cada llamada para que la apruebes. Ideal para una o dos llamadas a la vez.
+- **`/mcp`**: las 186 herramientas; tu cliente muestra cada llamada para que la apruebes. Ideal para una o dos llamadas a la vez.
 - **`/code`**: [Code Mode](/es/integrations/mcp-code-mode): dos herramientas, `describe` y `execute`, y el agente escribe un script de TypeScript que llama a `await ps.<tool>(args)`. Ideal para bucles, informes y contexto ajustado.
 
 Las herramientas destructivas (`templates_delete`, `workspace_archive`, `workspace_transfer_ownership`, `workspace_members_remove`) devuelven primero una vista previa y un `confirm_token`; el agente debe mostrar la vista previa y esperar tu sí antes de la segunda llamada. [Confirmación para herramientas destructivas](/es/integrations/mcp-server#confirmación-para-herramientas-destructivas)
 
 Consulta la [página de integración del servidor MCP](/es/integrations/mcp-server) para la autenticación y el autoalojamiento, y la [referencia de herramientas MCP](/es/integrations/mcp-tools) para cada herramienta con sus argumentos obligatorios.
+
+## Agente de IA: avisar cuando WhatsApp se conecte
+
+Cuando tu agente ayuda a alguien a conectar un número, puede avisarle en el momento en que se conecta, sin que la persona pregunte "¿funcionó?":
+
+1. Crea o reconecta el número y comparte el código de vinculación (`numbers_connect`) o el enlace de registro (`numbers_remote_pairing`).
+2. Justo después, llama a `numbers_wait_connected` con el `id` del número. Una llamada espera hasta 55 s y, en los clientes que lo admiten, envía notificaciones de progreso para que la llamada no se corte.
+3. `connected: true` → dile a la persona "¡Tu WhatsApp está conectado!" por iniciativa propia.
+4. `connected: false` → di que sigues esperando y vuelve a llamar, hasta 3 veces (unos 3 minutos). `status: "EXPIRED"` indica que el enlace de registro expiró: crea uno nuevo.
+
+Una línea de prompt de sistema que funciona bien:
+
+```text
+Después de compartir un código de vinculación o enlace de registro, llama a numbers_wait_connected y, en cuanto devuelva connected=true, avisa al usuario que su WhatsApp está conectado.
+```
+
+Sin MCP, la misma espera es [`GET /v1/numbers/{id}/status?waitFor=connected`](/es/api/numbers/status).
+
+## Agente de IA: avisar respuestas (consultar la bandeja de entrada)
+
+Un agente sin URL pública de webhook igual puede avisarte cuando un cliente responde: consulta la bandeja de entrada con `inbox_poll` y guarda el `cursor` devuelto para la próxima llamada. `waitSeconds` (hasta 20) mantiene la llamada abierta hasta que pase algo.
+
+Elige el número primero. Con una clave de workspace o una conexión OAuth (el acceso a todo el workspace es lo predeterminado para agentes), envía `whatsappNumberId`, el id de `numbers_list`, en cada llamada a `inbox_poll`; sin él la llamada responde `403 TENANT_SCOPE_NOT_ALLOWED`. Con una clave de número no hay nada que enviar. ¿Sigues varios números? Guarda un cursor por número.
+
+```text
+Cada pocos minutos, llama a inbox_poll con whatsappNumberId=<id de numbers_list> y el último cursor. Por cada evento message.received, dime quién escribió y qué dijo. Nunca respondas al cliente a menos que yo lo pida.
+```
+
+Sin MCP, el mismo flujo es [`GET /v1/inbox`](/es/api/inbox) con el encabezado `x-whatsapp-number-id`; los SDK usan `client.withNumber(id).inbox.poll()` (Node) y `client.with_number(id).inbox.poll()` (Python), y la CLI `pilot-status inbox --number <id>`.
 
 ## Enseña a cualquier LLM sobre Pilot Status
 

@@ -5,13 +5,13 @@ description: "Todas as ferramentas do servidor MCP da Pilot Status, por tema: o 
 mode: "wide"
 ---
 
-As 180 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), agrupadas pelos mesmos temas que o `describe` do [modo de código](/pt-BR/integrations/mcp-code-mode) usa. Cada linha traz o propósito em uma frase e os argumentos **sem os quais a ferramenta não roda**; todo o resto é opcional. O seu cliente MCP mostra a descrição e o schema completos de cada ferramenta, e no modo de código `describe({ theme })` os devolve em TypeScript.
+As 186 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), agrupadas pelos mesmos temas que o `describe` do [modo de código](/pt-BR/integrations/mcp-code-mode) usa. Cada linha traz o propósito em uma frase e os argumentos **sem os quais a ferramenta não roda**; todo o resto é opcional. O seu cliente MCP mostra a descrição e o schema completos de cada ferramenta, e no modo de código `describe({ theme })` os devolve em TypeScript.
 
 ## Leia antes
 
 - **`whatsappNumberId`.** Toda ferramenta, exceto a `docs_search`, também aceita `whatsappNumberId`, o id do número em que agir (obtido em `numbers_list`). Com uma conexão OAuth ou uma chave do workspace inteiro, ele é **obrigatório nas ferramentas de número** (mensagens, conversas, grupos, templates, webhooks, chamadas, Chatwoot…); é ignorado quando a chave de API já está vinculada a um número. Ele não aparece nas tabelas abaixo.
 - **Quem pode chamar.** "ADMIN ou OWNER", "Só OWNER" e "Só OAuth" são os papéis no workspace e os tipos de credencial que a API exige; os demais recebem `403`. Numa conexão OAuth o papel é lido de novo a cada chamada.
-- **Token de confirmação.** `templates_delete`, `workspace_archive`, `workspace_transfer_ownership` e `workspace_members_remove` rodam em duas chamadas: a primeira devolve uma prévia e um `confirm_token`; a segunda (mesmos argumentos mais o `confirm_token`) executa. [Como funciona](/pt-BR/integrations/mcp-server#confirmação-para-ferramentas-destrutivas)
+- **Token de confirmação.** `templates_delete`, `numbers_purge`, `api_keys_regenerate`, `api_keys_regenerate_number`, `number_api_key_create`, `number_api_key_revoke`, `workspace_webhooks_rotate_secret`, `phone_lines_purchase`, `phone_lines_cancel`, `workspace_archive`, `workspace_transfer_ownership` e `workspace_members_remove` rodam em duas chamadas: a primeira devolve uma prévia e um `confirm_token`; a segunda (mesmos argumentos mais o `confirm_token`) executa. [Como funciona](/pt-BR/integrations/mcp-server#confirmação-para-ferramentas-destrutivas)
 - **`confirm: true`.** `flows_publish`, `flows_endpoint_key_rotate` (quando já há uma chave registrada) e `subscription_extra_numbers_add` (no plano FREE) se recusam a rodar sem o booleano `confirm: true`. Só envie depois que o usuário disser sim.
 - **Anotações.** Toda ferramenta declara as dicas MCP `readOnlyHint`, `destructiveHint`, `idempotentHint` e `openWorldHint`, para o cliente dispensar a aprovação de leituras e avisar antes de chamadas destrutivas. Toda ferramenta com token de confirmação é marcada como destrutiva.
 - **Concessão por número.** Uma conexão OAuth que concedeu só alguns números não usa ferramentas da conta, como `billing_checkout`, `api_keys_*` e `numbers_create`.
@@ -30,15 +30,18 @@ As 180 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), 
 | `messages_unread_counts` | Contagem de não lidas por número, numa única chamada. | — |
 | `messages_mark_read` | Envia a confirmação de leitura da última mensagem recebida do contato. | `to` |
 | `messages_typing` | Mostra o indicador de digitando ou gravando ao contato, sem enviar mensagem. | `to` |
+| `messages_react` | Reage a uma mensagem com um emoji. | `id`, `emoji` |
+| `messages_unreact` | Remove a reação deste número a uma mensagem. | `id` |
+| `messages_resend` | Envia de novo uma mensagem FAILED ou CANCELED, como uma mensagem nova. | `id` |
+| `messages_search` | Busca texto de mensagens em todas as conversas (trecho, sem diferenciar maiúsculas). | `query` |
+| `inbox_poll` | Tudo o que aconteceu no número desde o `cursor` (mensagens, status, chamadas, mudanças de conexão); guarde o cursor devolvido para a próxima chamada. | — |
+| `service_window_get` | Verifica se a janela de atendimento de 24 horas está aberta para um contato. | `destinationNumber` |
 
 ### Conversas (`conversations`)
 
 | Ferramenta | O que faz | Argumentos obrigatórios |
 | --- | --- | --- |
 | `conversations_list` | Lista as conversas do número, pela última mensagem. | — |
-| `contacts_list` | Lista a agenda de um número QR (ao vivo), com `search`. | `id` |
-| `contacts_get` | Um contato de um número QR, e se ele está na agenda. | `id`, `phone` |
-| `contacts_picture` | A foto de perfil de um contato (URL temporária). | `id`, `phone` |
 
 ### Referências de anúncios (Click-to-WhatsApp) (`referrals`)
 
@@ -83,6 +86,7 @@ As 180 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), 
 | `group_participants_demote` | Rebaixa administradores do grupo a participantes. | `groupId`, `participants` |
 | `group_invite` | Obtém (ou redefine) o link de convite do grupo. | `groupId` |
 | `group_pin` | Fixa ou desafixa uma mensagem num grupo. | `groupId`, `messageId`, `action` |
+| `group_leave` | Sai de um grupo (encerra o grupo, em número da Meta). | `groupId` |
 | `newsletters_list` | Lista os canais (newsletters) do número. Não funciona em números Meta. | — |
 
 ### Stories (`stories`)
@@ -98,17 +102,33 @@ As 180 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), 
 | Ferramenta | O que faz | Argumentos obrigatórios |
 | --- | --- | --- |
 | `numbers_list` | Lista os números do workspace e o estado de conexão. | — |
+| `numbers_me` | O número ao qual esta chave de API pertence. | — |
 | `numbers_get` | Detalhe completo de um número: conexão, saúde e configurações. | `id` |
 | `numbers_create` | Cria um número não oficial (QR) e devolve o QR / código de pareamento. | `name`, `number` |
+| `numbers_meta_create` | Adiciona um número oficial da Meta com credenciais que você já tem (onboarding manual). ADMIN ou OWNER, auditado via OAuth. | `name`, `number`, `metaPhoneId`, `metaWabaId`, `metaAccessToken`, `metaAppSecret`, `metaAppId` |
 | `numbers_delete` | Exclui um número de forma reversível por 30 dias (desfaça com `numbers_restore`). | `id` |
 | `numbers_restore` | Desfaz um `numbers_delete` dentro da janela de 30 dias. | `id` |
 | `numbers_purge` | Apaga um número de vez (irreversível). Só OWNER por OAuth. | `id` |
 | `numbers_pay` | Paga a cobrança pendente de número extra e retoma o envio. Cobra na hora; OWNER por OAuth. | `id` |
 | `numbers_status` | Estado de conexão do número em tempo real. | `id` |
+| `numbers_wait_connected` | Espera o número conectar (até 55 s por chamada) e devolve `{ connected, status, waitedSeconds }`. Chame logo depois de passar o código de pareamento ou o link de cadastro e avise a pessoa que o WhatsApp dela conectou. | `id` |
 | `numbers_connect` | Obtém o QR e o código de pareamento para conectar um número não oficial. | `id` |
+| `numbers_logout` | Desconecta o aparelho pareado do número sem apagar o número. ADMIN ou OWNER. | `id` |
 | `numbers_remote_pairing` | Inicia a conexão remota e devolve um link que o usuário abre para conectar. | — |
 | `numbers_check` | Verifica se telefones existem no WhatsApp (só números não oficiais). | `number` ou `numbers` |
 | `numbers_settings_update` | Atualiza as configurações de um número. | `id` |
+
+### Chats e contatos (`chats`)
+
+| Ferramenta | O que faz | Argumentos obrigatórios |
+| --- | --- | --- |
+| `contacts_list` | Lista a agenda de um número QR (ao vivo), com `search`. | `id` |
+| `contacts_get` | Um contato de um número QR, e se ele está na agenda. | `id`, `phone` |
+| `contacts_picture` | A foto de perfil de um contato (URL temporária). | `id`, `phone` |
+| `contacts_block` | Bloqueia um contato no número (oficial: só quem mandou mensagem nas últimas 24 h). | `id`, `phone` |
+| `contacts_unblock` | Desbloqueia um contato no número. | `id`, `phone` |
+| `chats_archive` | Arquiva uma conversa (contato ou grupo). Só números QR. | `id`, `jid` |
+| `chats_unarchive` | Desarquiva uma conversa. Só números QR. | `id`, `jid` |
 
 ### Templates (`templates`)
 
@@ -131,12 +151,19 @@ As 180 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), 
 | `flows_create` | Cria um Flow em DRAFT, ou clona um existente. | `name`, `categories` |
 | `flows_update` | Renomeia ou muda as categorias de um Flow em DRAFT. | `id` |
 | `flows_json_upload` | Envia o JSON do Flow (telas e campos) para um Flow em DRAFT. | `id`, `flowJson` |
+| `flows_json_get` | Lê de volta o Flow JSON que o Flow tem hoje na Meta. | `id` |
+| `flows_preview` | Gera um link de prévia do Flow como o WhatsApp o mostra; funciona em DRAFT. ADMIN ou OWNER. | `id` |
 | `flows_publish` | Publica um Flow. Irreversível; exige `confirm: true`. | `id`, `confirm` |
 | `flows_deprecate` | Aposenta um Flow publicado (sem volta). | `id` |
 | `flows_delete` | Exclui um Flow em DRAFT, inclusive na Meta (irreversível). | `id` |
 | `flows_responses_list` | Lista os formulários que os clientes enviaram a um Flow. | `id` |
+| `flows_traces_list` | O que o proxy viu nas chamadas `data_exchange` do Flow (últimas ~24 h). | `id` |
+| `flows_endpoint_get` | Lê para onde as chamadas `data_exchange` do Flow são encaminhadas. ADMIN ou OWNER. | `id` |
+| `flows_endpoint_set` | Grava o seu webhook que recebe as chamadas `data_exchange` do Flow já decifradas. ADMIN ou OWNER. | `id`, `url` |
+| `flows_endpoint_register` | Registra o proxy da Pilot Status como `endpoint_uri` do Flow na Meta (necessário para publicar um Flow `data_exchange`). ADMIN ou OWNER. | `id` |
 | `flows_endpoint_key_get` | Lê o estado da chave do endpoint de Flows do número. Devolve uma credencial. | `numberId` |
 | `flows_endpoint_key_rotate` | Gera ou substitui a chave do endpoint de Flows; substituir exige `confirm: true`. | `numberId` (`confirm: true` quando já há chave registrada) |
+| `flows_meta_sync` | Espelha agora o catálogo de Flows da WABA a partir da Meta. ADMIN ou OWNER. | — |
 
 ### Marca (`branding`)
 
@@ -144,6 +171,12 @@ As 180 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), 
 | --- | --- | --- |
 | `branding_get` | Lê a marca personalizada (white-label) do workspace. | — |
 | `branding_upsert` | Cria ou atualiza a marca personalizada (white-label). | — |
+
+### Embed (`embed`)
+
+| Ferramenta | O que faz | Argumentos obrigatórios |
+| --- | --- | --- |
+| `embed_sessions_create` | Cria um token de curta duração para o widget embutível de chat ou de conexão no seu app. | `surface`, `allowedOrigins` (`whatsappNumberIds` para `chat` com credencial de workspace) |
 
 ### Métricas (`analytics`)
 
@@ -156,7 +189,11 @@ As 180 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), 
 | Ferramenta | O que faz | Argumentos obrigatórios |
 | --- | --- | --- |
 | `api_keys_list` | Lista as chaves de API por número. Revela chaves: só OWNER por OAuth, auditado. | — |
+| `api_keys_regenerate` | Revoga e substitui a própria chave de quem chama (a chave principal do workspace, com chave de workspace ou OAuth); a antiga para na hora. Só OWNER via OAuth, token de confirmação. | — |
 | `api_keys_regenerate_number` | Rotaciona a chave de API de um número (a antiga para de funcionar). Só OWNER por OAuth, auditado. | `whatsappNumberId` |
+| `number_api_keys_list` | Lista as chaves de API ativas de um número. | `numberId` |
+| `number_api_key_create` | Cria uma chave nomeada para um número (rotação sem indisponibilidade). Token de confirmação. | `numberId`, `name` |
+| `number_api_key_revoke` | Revoga uma chave nomeada de um número; ela para na hora. Token de confirmação. | `numberId`, `keyId` |
 
 ### Números extras (`subscription`)
 
@@ -193,6 +230,7 @@ As 180 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), 
 | `webhook_events` | Tentativas de entrega recentes de um webhook. | `id` |
 | `webhooks_rotate_secret` | Gera um novo segredo de assinatura; o antigo para na hora. ADMIN ou OWNER, auditado por OAuth. | `id` |
 | `webhooks_reactivate` | Retoma um webhook pausado pelo disjuntor. ADMIN ou OWNER. | `id` |
+| `webhooks_redeliver` | Reenvia entregas guardadas (um log, ou todas as que falharam numa janela). ADMIN ou OWNER. | `id`, mais `logId` ou `from` + `to` |
 
 ### Chamadas de voz (`calls`)
 
@@ -252,6 +290,15 @@ As 180 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), 
 
 | Ferramenta | O que faz | Argumentos obrigatórios |
 | --- | --- | --- |
+| `phone_lines_list` | Lista as linhas telefônicas do workspace (fixos que recebem a ligação de verificação do WhatsApp). ADMIN ou OWNER. | — |
+| `phone_lines_get` | Uma linha telefônica: status, fim do período, preço. ADMIN ou OWNER. | `id` |
+| `phone_lines_available` | Números disponíveis para compra agora em um DDD. Só OWNER. | `ddd` |
+| `phone_lines_purchase` | Compra de 1 a 10 linhas (assinatura mensal, cobrada na hora). Só OWNER, token de confirmação. | `numbers` |
+| `phone_lines_cancel` | Cancela uma linha (a linha paga segue usável até o fim do período). Só OWNER, token de confirmação. | `id` |
+| `phone_lines_activations_list` | Os pedidos de código de verificação de uma linha, do mais novo ao mais antigo, com os códigos. ADMIN ou OWNER. | `id` |
+| `phone_lines_activation_request` | Prepara uma linha para capturar uma nova ligação de verificação do WhatsApp. ADMIN ou OWNER. | `id` |
+| `phone_lines_activation_get` | Lê um pedido de código: o status e, depois de transcrito, o código. ADMIN ou OWNER. | `activationId` |
+| `phone_lines_activation_cancel` | Encerra um pedido de código que ainda espera a ligação, para um novo começar. ADMIN ou OWNER. | `id`, `activationId` |
 | `phone_lines_verification_get` | Lê a verificação do titular. Só OWNER. | — |
 | `phone_lines_verification_start` | Inicia a verificação do titular. Só OWNER. | `documentType`, `documentNumber`, `contactEmail`, `contactWhatsapp`, `document`, `idempotencyKey` |
 | `phone_lines_verification_confirm_contact` | Confirma um canal de contato com o código. Só OWNER. | `channel`, `code` |
@@ -270,6 +317,7 @@ As 180 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), 
 | `workspace_webhooks_delete` | Exclui um webhook do workspace e o histórico (irreversível). ADMIN ou OWNER. | `webhookId` |
 | `workspace_webhooks_deliveries_list` | Lista as entregas de um webhook do workspace. ADMIN ou OWNER. | `webhookId` |
 | `workspace_webhooks_deliveries_get` | Lê uma entrega com o payload assinado. ADMIN ou OWNER. | `webhookId`, `deliveryId` |
+| `workspace_webhooks_rotate_secret` | Gera um novo segredo de assinatura para um webhook do workspace. ADMIN ou OWNER, token de confirmação, auditado via OAuth. | `webhookId` |
 
 ### Workspaces (chave de conta) (`workspaces`)
 

@@ -1778,7 +1778,7 @@
       },
       "delete": {
         "summary": "Eliminar número",
-        "description": "Elimina el número con un borrado SUAVE de 30 días. El dispositivo emparejado se desconecta de inmediato; el número en sí se conserva hasta `restorableUntil` (devuelto en la respuesta) y luego un proceso en segundo plano lo purga definitivamente. Dentro de la ventana: `POST /v1/numbers/{id}/restore` lo recupera (requiere reconexión), `DELETE /v1/numbers/{id}/purge` lo destruye de inmediato. Mientras el número está en la ventana, crear el MISMO teléfono de nuevo devuelve `409 NUMBER_SOFT_DELETED`, así que un flujo de eliminar y volver a crear debe purgar primero. Un número eliminado no se cobra en el siguiente ciclo de Pay As You Go; en los demás planes eliminar NO reduce la capacidad pagada (ver `DELETE /v1/subscription/extra-numbers`). `{id}` acepta el id del número o el id de la instancia.",
+        "description": "Elimina el número con un borrado SUAVE de 30 días. El dispositivo emparejado se desconecta de inmediato; el número en sí se conserva hasta `restorableUntil` (devuelto en la respuesta) y luego un proceso en segundo plano lo purga definitivamente. Dentro de la ventana: `POST /v1/numbers/{id}/restore` lo recupera (requiere reconexión), `DELETE /v1/numbers/{id}/purge` lo destruye de inmediato. Mientras el número está en la ventana, crear el MISMO teléfono de nuevo devuelve `409 NUMBER_SOFT_DELETED`, así que un flujo de eliminar y volver a crear debe purgar primero. Un número eliminado no se cobra en el siguiente ciclo de Pay As You Go; en los demás planes eliminar NO reduce la capacidad pagada (ver `DELETE /v1/subscription/extra-numbers`). `{id}` acepta el id del número o el id de la instancia. La respuesta incluye `orphanedWebhooks` (siempre presente, vacío cuando no hay ninguno): webhooks vinculados solo a este número, que no reciben nada hasta que se muevan a otro número con `PATCH /v1/webhooks/{id}` o hasta que se restaure el número. Cuando el número se purga después de los 30 días, los webhooks que quedaron sin número se desactivan (`active: false`), no se eliminan.",
         "tags": [
           "Numbers"
         ],
@@ -1802,7 +1802,44 @@
               "application/json": {
                 "example": {
                   "ok": true,
-                  "restorableUntil": "2026-10-23T12:33:06.604Z"
+                  "restorableUntil": "2026-10-23T12:33:06.604Z",
+                  "orphanedWebhooks": [
+                    {
+                      "id": "wh_01HZX...",
+                      "name": "n8n",
+                      "url": "https://hooks.acme.com/whatsapp"
+                    }
+                  ]
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "restorableUntil": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "orphanedWebhooks": {
+                      "type": "array",
+                      "description": "Webhooks vinculados solo a este número. No reciben nada hasta que se muevan a otro número o hasta que se restaure el número.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -2655,7 +2692,7 @@
     "/v1/numbers/{id}/status": {
       "get": {
         "summary": "Estado de conexión del número",
-        "description": "Sincroniza y devuelve el estado de conexión actual del número (OPEN/CONNECTING/CLOSE). Los números de Meta devuelven OPEN. Un número de Meta creado con POST /v1/numbers/remote-pairing responde PENDING mientras el usuario final sigue dentro del diálogo de Embedded Signup y EXPIRED cuando esa ventana se cerró sin completarse; ambos traen `expiresAt`. Un 200 NO significa conectado: sondea hasta que `state` sea OPEN y detente en EXPIRED. Útil para sondear después de crear/conectar. En un número de Meta `state` siempre es `OPEN` (sin `checkedAt`/`lastKnownAt`) y la respuesta trae `sendable` y `health` (`status`, `code`, `reason`, `qualityRating`, `metaStatus`): léelos para saber si el número puede enviar.",
+        "description": "Sincroniza y devuelve el estado de conexión actual del número (OPEN/CONNECTING/CLOSE). Los números de Meta devuelven OPEN. Un número de Meta creado con POST /v1/numbers/remote-pairing responde PENDING mientras el usuario final sigue dentro del diálogo de Embedded Signup y EXPIRED cuando esa ventana se cerró sin completarse; ambos traen `expiresAt`. Un 200 NO significa conectado: sondea hasta que `state` sea OPEN y detente en EXPIRED. Útil para sondear después de crear/conectar. En un número de Meta `state` siempre es `OPEN` (sin `checkedAt`/`lastKnownAt`) y la respuesta trae `sendable` y `health` (`status`, `code`, `reason`, `qualityRating`, `metaStatus`): léelos para saber si el número puede enviar. Con `waitFor=connected` la solicitud espera hasta que el número se conecte (o pasen `timeoutSeconds`, o termine la ventana de registro de Meta) y el cuerpo agrega `waited` y `timedOut`; responde al instante cuando el número ya está conectado. Como máximo 5 esperas simultáneas por workspace: una más responde 429 TOO_MANY_WAITS con Retry-After.",
         "tags": [
           "Numbers"
         ],
@@ -2670,6 +2707,32 @@
               "type": "string"
             },
             "example": "cm0numberid000000000000000"
+          },
+          {
+            "name": "waitFor",
+            "in": "query",
+            "required": false,
+            "description": "`connected`: mantiene la solicitud abierta hasta que el número se conecte.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "connected"
+              ]
+            },
+            "example": "connected"
+          },
+          {
+            "name": "timeoutSeconds",
+            "in": "query",
+            "required": false,
+            "description": "Con waitFor=connected: segundos de espera, 1-90 (predeterminado 60). Por encima de 90 responde 400.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90,
+              "default": 60
+            },
+            "example": 60
           }
         ],
         "responses": {
@@ -2716,6 +2779,16 @@
                       "type": "string",
                       "description": "ISO 8601 del fin de la ventana de emparejamiento. Solo en PENDING/EXPIRED.",
                       "example": "2026-08-04T18:27:31.000Z"
+                    },
+                    "waited": {
+                      "type": "boolean",
+                      "description": "Solo con waitFor=connected. false = el número ya estaba conectado y la respuesta llegó al instante.",
+                      "example": true
+                    },
+                    "timedOut": {
+                      "type": "boolean",
+                      "description": "Solo con waitFor=connected. true = pasó timeoutSeconds sin conexión; vuelve a llamar.",
+                      "example": false
                     }
                   }
                 },
@@ -2790,7 +2863,15 @@
             }
           },
           "429": {
-            "description": "Límite de solicitudes excedido",
+            "description": "Demasiadas esperas simultáneas en el workspace (`TOO_MANY_WAITS`); reintenta tras `Retry-After` segundos.",
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos a esperar antes de reintentar.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2805,7 +2886,8 @@
                   }
                 },
                 "example": {
-                  "error": "Too many requests"
+                  "error": "Too many concurrent waits",
+                  "code": "TOO_MANY_WAITS"
                 }
               }
             }
@@ -20248,6 +20330,10 @@
                         },
                         "description": "El número al que está suscrito este webhook."
                       },
+                      "orphaned": {
+                        "type": "boolean",
+                        "description": "`true` cuando el webhook está activo, pero todos los números vinculados a él fueron eliminados: no recibe nada. Muévelo con `PATCH /v1/webhooks/{id}` y un `whatsappNumberId` activo."
+                      },
                       "whatsappInstanceIds": {
                         "type": "array",
                         "items": {
@@ -20306,6 +20392,7 @@
                     "whatsappNumberIds": [
                       "num_01HZX..."
                     ],
+                    "orphaned": false,
                     "circuitOpen": false,
                     "circuitOpenedAt": null,
                     "circuitSuccessPct": null,
@@ -21257,7 +21344,7 @@
       },
       "patch": {
         "summary": "Actualizar webhook",
-        "description": "Actualiza un webhook: cualquier subconjunto de `name`, `url`, `active` (`false` detiene las entregas sin eliminar) y `events`. `events` REEMPLAZA la lista completa de suscripciones: lista vacía = no despacha nada; `\"*\"` = todos los eventos, incluido `lead.received`; los eventos que el proveedor del número no puede emitir se descartan. Los campos desconocidos del cuerpo se ignoran. El número del webhook NO se puede cambiar mediante la API pública (`400 NUMBER_RESCOPE_NOT_SUPPORTED`): elimínalo y vuelve a crearlo. Reapuntar a una URL que otro webhook ya usa en el mismo número → `409 WEBHOOK_DUPLICATE`. `404 WEBHOOK_NOT_FOUND` si no es visible para quien llama.\n\nResponde con la fila del webhook actualizada, sin `secret`, y sin `hasSecret` ni el estado de pausa (léelos con `GET`). Editar nunca cambia el secreto.\n\nPermisos: `webhooks:manage` (Owner o Admin con una clave de cuenta o token OAuth/MCP).",
+        "description": "Actualiza un webhook: cualquier subconjunto de `name`, `url`, `active` (`false` detiene las entregas sin eliminar) y `events`. `events` REEMPLAZA la lista completa de suscripciones: lista vacía = no despacha nada; `\"*\"` = todos los eventos, incluido `lead.received`; los eventos que el proveedor del número no puede emitir se descartan. Los campos desconocidos del cuerpo se ignoran. `whatsappNumberId` mueve el webhook a otro número activo del workspace, conservando el mismo id, el secreto de firma, los registros de entrega y el reenvío; solo números que la clave alcanza (una clave por número o una clave restringida a un número no puede salir de él → `403 NUMBER_MISMATCH`), un número eliminado o desconocido → `404 NUMBER_NOT_FOUND`, y la misma URL ya vinculada al número de destino por otro webhook → `409 WEBHOOK_DUPLICATE`. Reapuntar a una URL que otro webhook ya usa en el mismo número → `409 WEBHOOK_DUPLICATE`. `404 WEBHOOK_NOT_FOUND` si no es visible para quien llama.\n\nResponde con la fila del webhook actualizada, sin `secret`, y sin `hasSecret` ni el estado de pausa (léelos con `GET`). Editar nunca cambia el secreto.\n\nPermisos: `webhooks:manage` (Owner o Admin con una clave de cuenta o token OAuth/MCP).",
         "tags": [
           "Webhooks"
         ],
@@ -21335,6 +21422,11 @@
                     "minimum": 1000,
                     "maximum": 15000,
                     "description": "**Solo para el equipo de Pilot Status.** Plazo de entrega por webhook en ms, entero 1000–15000; `null` lo borra (vuelve al predeterminado de 10 s). Enviar la clave en absoluto (`null` incluido) con cualquier otra credencial → `403 DELIVERY_TIMEOUT_STAFF_ONLY`. Las claves `ps_` clásicas nunca son del equipo."
+                  },
+                  "whatsappNumberId": {
+                    "type": "string",
+                    "description": "Mueve el webhook a este número (un número activo del workspace que la clave alcance). Mismo id, secreto de firma y registros de entrega.",
+                    "example": "num_01HZY..."
                   }
                 }
               }
@@ -21467,13 +21559,6 @@
                     "value": {
                       "error": "URL de webhook recusada: host de loopback (localhost)",
                       "code": "INVALID_WEBHOOK_URL"
-                    }
-                  },
-                  "rescope": {
-                    "summary": "`whatsappNumberId` on PATCH",
-                    "value": {
-                      "error": "whatsappNumberId cannot be changed via the public API — delete and recreate the webhook",
-                      "code": "NUMBER_RESCOPE_NOT_SUPPORTED"
                     }
                   },
                   "numberRequired": {
