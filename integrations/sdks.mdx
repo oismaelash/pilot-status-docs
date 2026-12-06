@@ -184,6 +184,35 @@ res = client.numbers.wait_connected("wa_abc", timeout_seconds=60)
 
 The result is the status body plus `waited` and `timedOut`. A `429` with `code: "TOO_MANY_WAITS"` means too many waits are open in the workspace: retry in a few seconds. In n8n, the same call is **Number → Wait Until Connected**.
 
+### Inbox and message search
+
+[`GET /v1/inbox`](/api/inbox) returns everything that happened on **one number** since the last call; [`GET /v1/messages/search`](/api/messages/search) finds text across conversations. With a number key, the number comes from the key. With a workspace key or an OAuth connection, bind the client to the number first:
+
+```typescript
+const inbox = client.withNumber("wa_abc").inbox;
+let { events, cursor } = await inbox.poll();          // first call: starts from now
+({ events, cursor } = await inbox.poll({ cursor }));  // only what is new
+
+for await (const event of inbox.stream()) {           // keeps the cursor for you
+  console.log(event.type);
+}
+
+const found = await client.messages.search({ q: "pix", numberId: "wa_abc" });
+```
+
+```python
+inbox = client.with_number("wa_abc").inbox
+page = inbox.poll()
+page = inbox.poll(cursor=page["cursor"])
+
+for event in inbox.stream():
+    print(event["type"])
+
+found = client.messages.search("pix", number_id="wa_abc")
+```
+
+Store the cursor between runs and keep one cursor per number. Search needs no number: without `numberId` / `number_id`, it covers every number the key can see.
+
 ## n8n (native integration)
 
 <Tip>

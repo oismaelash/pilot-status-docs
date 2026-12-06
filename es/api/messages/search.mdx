@@ -1,0 +1,99 @@
+---
+title: "GET /v1/messages/search — Buscar mensajes"
+description: "Busca en el texto de los mensajes en todas las conversaciones de un número, o de todos los números que tu clave puede ver."
+mode: "wide"
+---
+
+Busca en el **texto de los mensajes a través de las conversaciones** (fragmento, sin distinguir mayúsculas), del más reciente al más antiguo.
+
+## Endpoint
+
+`GET https://pilotstatus.com.br/v1/messages/search`
+
+<Note>
+  **Alcance:** una clave de número (o una clave de cuenta con [`x-whatsapp-number-id`](/es/api/authentication)) busca en su número; una clave limitada a algunos números busca en ellos; una clave de cuenta busca en todos los números del workspace, salvo que `numberId` lo restrinja.
+
+  **Tokens OAuth / MCP y claves de cuenta** también necesitan el permiso `chat:read` (roles `AGENT`, `ADMIN`, `OWNER`); `ANALYST` se rechaza con `403 PERMISSION_DENIED`.
+</Note>
+
+## Parámetros de consulta
+
+<ParamField query="q" type="string" required>
+  Texto a buscar, 2–100 caracteres.
+</ParamField>
+
+<ParamField query="numberId" type="string">
+  Solo este número de WhatsApp. Debe ser uno al que tu credencial tenga acceso.
+</ParamField>
+
+<ParamField query="contact" type="string">
+  Solo conversaciones con este teléfono (se comparan los dígitos).
+</ParamField>
+
+<ParamField query="conversationId" type="string">
+  Solo esta conversación.
+</ParamField>
+
+<ParamField query="from" type="string">
+  Límite inferior ISO-8601. Predeterminado: 90 días antes de `to`.
+</ParamField>
+
+<ParamField query="to" type="string">
+  Límite superior ISO-8601. Predeterminado: ahora. El período no puede superar 365 días.
+</ParamField>
+
+<ParamField query="direction" type="string">
+  `inbound` (recibidos) u `outbound` (enviados).
+</ParamField>
+
+<ParamField query="cursor" type="string">
+  El `cursor` de la respuesta anterior, sin cambios.
+</ParamField>
+
+<ParamField query="limit" type="integer" default="20">
+  Resultados por página, `1`–`50`.
+</ParamField>
+
+## Respuesta
+
+```json Respuesta (200)
+{
+  "messages": [
+    {
+      "id": "cm…",
+      "conversationId": "cv…",
+      "contact": "5511999999999",
+      "direction": "inbound",
+      "type": "text",
+      "text": "Aquí está el pix",
+      "sentAt": "2026-12-01T10:00:00.000Z"
+    }
+  ],
+  "cursor": null
+}
+```
+
+`cursor` es `null` en la última página. Cuando el modo de privacidad de un número no guarda el texto de los mensajes, estos no entran en la búsqueda y la respuesta trae un `notice`.
+
+## Errores comunes
+
+- `400 INVALID_QUERY` — `q` con menos de 2 o más de 100 caracteres.
+- `400 INVALID_PERIOD` — fechas inválidas, `from` no anterior a `to`, o período mayor a 365 días.
+- `400 INVALID_DIRECTION`, `INVALID_PAGINATION`, `INVALID_CURSOR`, `INVALID_CONTACT` — parámetro fuera de rango.
+- `403 PERMISSION_DENIED` — el rol no tiene `chat:read`, o `numberId` está fuera de los números de la credencial.
+- `404 NUMBER_NOT_FOUND` — `numberId` no es un número de esta cuenta.
+- `504 SEARCH_TIMEOUT` — la búsqueda tardó más de 5 segundos; reduce el período o elige un número.
+
+## Desde los SDKs, la CLI y n8n
+
+| Cliente | Llamada |
+| --- | --- |
+| SDK Node | `client.messages.search({ q: "pix", numberId })` |
+| SDK Python | `client.messages.search("pix", number_id=...)` |
+| CLI | `pilot-status messages search "pix" [--number-id <id>]` |
+| n8n | **Message → Search** |
+| MCP | `messages_search` (argumento `query`) |
+
+Con una clave de workspace o una conexión OAuth, `numberId` / `number_id` / `--number-id` limita la búsqueda a un número; sin él, la búsqueda cubre todos los números que ve la credencial.
+
+MCP: [`messages_search`](/es/integrations/mcp-tools).
