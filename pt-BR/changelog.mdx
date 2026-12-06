@@ -6,6 +6,58 @@ icon: "clock-rotate-left"
 
 O que há de novo na plataforma Pilot Status — novidades de API, mudanças e correções notáveis. Assine pelo ícone RSS acima.
 
+<Update label="2026-12-06" tags={["API","MCP","SDK","n8n"]}>
+  ## Inbox: o que aconteceu no seu número desde a última consulta
+
+  **`GET /v1/inbox` devolve tudo o que aconteceu nos seus números desde a sua última chamada, em ordem, com um cursor opaco: sem precisar de URL pública de webhook.** Ideal para scripts, agentes e fluxos que rodam atrás de um firewall ou na sua própria máquina. Sem quebra: tudo é novo. [Detalhes](/pt-BR/api/inbox)
+
+  - **API:** envie o `cursor` da resposta anterior para receber só o que é novo. Os eventos ficam guardados por 7 dias. Com `waitSeconds` (até 20 s) a chamada espera o próximo evento em vez de voltar vazia (long-poll). Tipos de evento: `message.received`, `message.sent`, `message.status`, `call.updated` e `number.connection`.
+  - **MCP:** nova ferramenta `inbox_poll`, disponível também no code mode. [MCP](/pt-BR/integrations/mcp-server)
+  - **SDKs:** `client.inbox.poll()` e `client.inbox.stream()` no `@pilot-status/sdk` (Node) 0.35.0 e no `pilot-status` (Python) 3.1.0; o `stream()` guarda o cursor para você. [SDKs](/pt-BR/integrations/sdks)
+  - **n8n:** o novo nó **Pilot Status Inbox Trigger** do `n8n-nodes-pilot-status` 4.1.0 inicia fluxos a partir dos eventos do inbox, para instâncias do n8n sem URL pública de webhook. [n8n](/pt-BR/integrations/n8n)
+</Update>
+
+<Update label="2026-12-05" tags={["SDK","n8n"]}>
+  ## SDK e n8n: descubra qual número a sua chave usa, responda em grupos e mostre "digitando" em grupos
+
+  **`@pilot-status/sdk` (Node) 0.36.0, `pilot-status` (Python) 3.2.0 e `n8n-nodes-pilot-status` 4.2.0 trazem três recursos prontos para usar.** Sem quebra: tudo é novo. [SDKs](/pt-BR/integrations/sdks) · [n8n](/pt-BR/integrations/n8n)
+
+  - **Qual número é esta chave?** `client.numbers.me()` (`GET /v1/numbers/me`) devolve o número em nome do qual a sua chave de API atua: `id`, `phone`, `profileName`, `connection`, `status` e `participantId`. Útil na inicialização, para confirmar que você está enviando pelo número certo. No n8n: **Number → Get Me**. [Detalhes](/pt-BR/api/numbers/me)
+  - **Responder citando uma mensagem:** passe `replyToMessageId` em `messages.send()` (o id da nossa mensagem, o `correlationId` dela ou o id do WhatsApp). Funciona também em grupos, e a citação mostra o autor original. No n8n: **Reply To Message ID** em Message → Send.
+  - **"Digitando" em grupos:** `messages.typing({ groupId })` (Python: `group_id=`) mostra "digitando…" em um grupo, só em números QR. Passe exatamente um entre `to` e `groupId`. No n8n: **Typing Destination → Group**.
+  - **Quem escreveu:** as mensagens de grupo nas listagens trazem `participantId`, o mesmo id estável do autor que chega nos webhooks, para você cruzar histórico e eventos.
+</Update>
+
+<Update label="2026-12-05" tags={["SDK","n8n"]}>
+  ## Novas versões dos SDKs e do n8n: busca de mensagens, upload de mídia e reenvio de webhooks
+
+  **`@pilot-status/sdk` (Node) 0.35.0, `pilot-status` (Python) 3.1.0 e `n8n-nodes-pilot-status` 4.1.0 trazem as novidades mais recentes da API pública.** Sem quebra: tudo é novo. [SDKs](/pt-BR/integrations/sdks) · [n8n](/pt-BR/integrations/n8n)
+
+  - **Busca de mensagens:** `client.messages.search({ q, ... })` (`GET /v1/messages/search`) encontra texto em todas as conversas, das mais recentes para as mais antigas. No n8n: **Message → Search**.
+  - **Upload de mídia:** `client.media.upload()` (`POST /v1/media`) devolve um `mediaId` (`up_…`, válido por 24 h) que você pode passar em `messages.send({ media: { id } })`; o tipo de mídia vem do upload. No n8n: **Media → Upload**, e o campo **Media URL** de Message → Send também aceita o `mediaId`.
+  - **Reenvio de webhooks:** `client.webhooks.redeliver()` (`POST /v1/webhooks/{id}/redeliver`) reenvia um log armazenado, ou todos os logs com falha em um intervalo de tempo (até 30 dias, 1000 por chamada). `webhooks.logs()` aceita os novos filtros `status`, `from` e `to`. No n8n: **Webhook → Redeliver** e os novos filtros em **Get Logs**.
+  - **Tipos de webhook mais completos:** `message.group` traz `participantId`, `participantPhone`, `quotedMessageId`, `contentReplied` e `mentions`; reações, edições e exclusões em grupos trazem o autor; mensagens com mídia trazem `mimeType`, mensagens encaminhadas `forwarded: true` e vídeos enviados como GIF `isGif`.
+  - **Status da importação de histórico:** os números expõem `historyImport`, o resultado da importação do histórico do WhatsApp (`none`, `importing`, `done`, `discarded` ou `refused`, com contagens e período).
+</Update>
+
+<Update label="2026-12-05" tags={["API","Webhooks"]}>
+  ## Vídeos enviados como GIF vêm marcados com `isGif`
+
+  **O WhatsApp envia GIFs como vídeos curtos. Agora as mensagens de vídeo dizem se são um GIF, para você exibi-las em loop e sem som.** Vale para números oficiais e números QR. Não é uma mudança incompatível: só adiciona um campo.
+
+  - **API:** em mensagens de vídeo, `media.isGif` (`true`/`false`) em `GET /v1/messages/history`, `GET /v1/messages/group` e `GET /v1/messages/unread`. Ausente nos outros tipos de mensagem. [Detalhes](/pt-BR/api/messages/history#campos-do-objeto-de-mensagem)
+  - **Webhooks:** em mensagens de vídeo, `isGif` ao lado de `mediaType`. [Detalhes](/pt-BR/api/webhooks/events)
+</Update>
+
+<Update label="2026-12-05" tags={["API","Webhooks"]}>
+  ## Mensagens editadas: a mensagem original é atualizada, novo campo `editedAt`
+
+  **Quando um contato edita uma mensagem no WhatsApp, a mensagem original agora é atualizada no lugar: o texto é trocado pelo texto editado e o novo campo `editedAt` (ISO 8601, UTC) é preenchido.** Vale para conversas diretas e grupos, em números oficiais e números QR. O painel mostra a mensagem como **editada**.
+
+  - **API:** os objetos de mensagem de `GET /v1/messages/history`, `GET /v1/messages/group` e `GET /v1/messages/unread` trazem `editedAt` (`null` se nunca foi editada). Não é uma mudança incompatível: só adiciona um campo.
+  - **Webhooks:** o `message.edited` não muda. Para manter seu sistema sincronizado, encontre a mensagem por `data.originalInternalMessageId` (ou `data.originalMessageId`) e troque o texto por `data.text`, ou consulte o histórico e compare `editedAt`. [Detalhes](/pt-BR/api/webhooks/events#mensagens-editadas-na-api)
+</Update>
+
 <Update label="2026-12-04" tags={["SDK","n8n","Breaking"]}>
   ## Novas versões dos SDKs e do n8n: clientes de webhooks de linha removidos
 

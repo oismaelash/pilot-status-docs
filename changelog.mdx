@@ -6,6 +6,58 @@ icon: "clock-rotate-left"
 
 What's new on the Pilot Status platform — API additions, changes and notable fixes. Subscribe via the RSS icon above.
 
+<Update label="2026-12-06" tags={["API","MCP","SDK","n8n"]}>
+  ## Inbox: what happened on your number since the last check
+
+  **`GET /v1/inbox` returns everything that happened on your numbers since your last call, in order, with an opaque cursor: no public webhook URL needed.** Ideal for scripts, agents and workflows running behind a firewall or on your own machine. Not a breaking change: everything is new. [Details](/api/inbox)
+
+  - **API:** pass the `cursor` from the previous response to get only what is new. Events are kept for 7 days. With `waitSeconds` (up to 20 s) the call waits for the next event instead of returning empty (long-poll). Event types: `message.received`, `message.sent`, `message.status`, `call.updated` and `number.connection`.
+  - **MCP:** new tool `inbox_poll`, also available in code mode. [MCP](/integrations/mcp-server)
+  - **SDKs:** `client.inbox.poll()` and `client.inbox.stream()` in `@pilot-status/sdk` (Node) 0.35.0 and `pilot-status` (Python) 3.1.0; `stream()` keeps the cursor for you. [SDKs](/integrations/sdks)
+  - **n8n:** new **Pilot Status Inbox Trigger** node in `n8n-nodes-pilot-status` 4.1.0 starts workflows from inbox events, for n8n instances without a public webhook URL. [n8n](/integrations/n8n)
+</Update>
+
+<Update label="2026-12-05" tags={["SDK","n8n"]}>
+  ## SDK and n8n: find out which number your key uses, reply in groups, typing in groups
+
+  **`@pilot-status/sdk` (Node) 0.36.0, `pilot-status` (Python) 3.2.0 and `n8n-nodes-pilot-status` 4.2.0 add three things you can use right away.** Not a breaking change: everything is new. [SDKs](/integrations/sdks) · [n8n](/integrations/n8n)
+
+  - **Which number is this key?** `client.numbers.me()` (`GET /v1/numbers/me`) returns the number your API key acts as: `id`, `phone`, `profileName`, `connection`, `status` and `participantId`. Handy at startup, to confirm you are sending from the right number. In n8n: **Number → Get Me**. [Details](/api/numbers/me)
+  - **Reply quoting a message:** pass `replyToMessageId` to `messages.send()` (our message id, its `correlationId` or the WhatsApp id). Works in groups too, and the quote shows the original author. In n8n: **Reply To Message ID** in Message → Send.
+  - **Typing in groups:** `messages.typing({ groupId })` (Python: `group_id=`) shows "typing…" in a group, QR numbers only. Pass exactly one of `to` or `groupId`. In n8n: **Typing Destination → Group**.
+  - **Who wrote it:** group messages in the listings carry `participantId`, the same stable author id you get in webhooks, so you can match history and events.
+</Update>
+
+<Update label="2026-12-05" tags={["SDK","n8n"]}>
+  ## New SDK and n8n versions: message search, media upload and webhook redelivery
+
+  **`@pilot-status/sdk` (Node) 0.35.0, `pilot-status` (Python) 3.1.0 and `n8n-nodes-pilot-status` 4.1.0 cover the latest public API additions.** Not a breaking change: everything is new. [SDKs](/integrations/sdks) · [n8n](/integrations/n8n)
+
+  - **Message search:** `client.messages.search({ q, ... })` (`GET /v1/messages/search`) finds text across conversations, newest first. In n8n: **Message → Search**.
+  - **Media upload:** `client.media.upload()` (`POST /v1/media`) returns a `mediaId` (`up_…`, valid 24 h) that you can pass to `messages.send({ media: { id } })`; the media type comes from the upload. In n8n: **Media → Upload**, and **Media URL** in Message → Send also takes the `mediaId`.
+  - **Webhook redelivery:** `client.webhooks.redeliver()` (`POST /v1/webhooks/{id}/redeliver`) sends one stored log again, or every failed log in a time range (up to 30 days, 1000 per call). `webhooks.logs()` takes the new `status`, `from` and `to` filters. In n8n: **Webhook → Redeliver** and the new filters on **Get Logs**.
+  - **Richer webhook types:** `message.group` carries `participantId`, `participantPhone`, `quotedMessageId`, `contentReplied` and `mentions`; group reactions, edits and deletions carry the author; media messages carry `mimeType`, forwarded messages `forwarded: true`, and videos sent as GIFs `isGif`.
+  - **History import status:** numbers expose `historyImport`, the outcome of the WhatsApp history import (`none`, `importing`, `done`, `discarded` or `refused`, with counts and date range).
+</Update>
+
+<Update label="2026-12-05" tags={["API","Webhooks"]}>
+  ## Videos sent as GIFs are marked with `isGif`
+
+  **WhatsApp sends GIFs as short videos. Video messages now say whether they are a GIF, so you can play them on loop and without sound.** Works on official and QR numbers. Not a breaking change: it only adds a field.
+
+  - **API:** on video messages, `media.isGif` (`true`/`false`) in `GET /v1/messages/history`, `GET /v1/messages/group` and `GET /v1/messages/unread`. Absent on other message types. [Details](/api/messages/history#message-object-fields)
+  - **Webhooks:** on video messages, `isGif` next to `mediaType`. [Details](/api/webhooks/events)
+</Update>
+
+<Update label="2026-12-05" tags={["API","Webhooks"]}>
+  ## Edited messages: the original message is updated, new `editedAt` field
+
+  **When a contact edits a WhatsApp message, the original message is now updated in place: its text is replaced with the edited text and the new field `editedAt` (ISO 8601, UTC) is set.** Works in direct chats and groups, on official and QR numbers. The dashboard shows the message as **edited**.
+
+  - **API:** message objects in `GET /v1/messages/history`, `GET /v1/messages/group` and `GET /v1/messages/unread` include `editedAt` (`null` if never edited). Not a breaking change: it only adds a field.
+  - **Webhooks:** `message.edited` is unchanged. To stay in sync, find the message by `data.originalInternalMessageId` (or `data.originalMessageId`) and replace its text with `data.text`, or poll the history and compare `editedAt`. [Details](/api/webhooks/events#edited-messages-in-the-api)
+</Update>
+
 <Update label="2026-12-04" tags={["SDK","n8n","Breaking"]}>
   ## New SDK and n8n versions: phone-line webhook clients removed
 

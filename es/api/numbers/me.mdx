@@ -1,0 +1,56 @@
+---
+title: "GET /v1/numbers/me: quién soy"
+sidebarTitle: "Quién soy"
+description: "GET /v1/numbers/me: devuelve el número de WhatsApp al que está vinculada tu API key: id, teléfono, nombre de perfil, tipo de conexión, estado e id de participante en grupos."
+mode: "wide"
+---
+
+# Quién soy
+
+`GET /v1/numbers/me` devuelve el número de WhatsApp en nombre del cual actúa tu API key. Úsalo cuando tu integración funciona con una **clave de número** y necesita conocer su propio `id`, teléfono o identidad en grupos: `GET /v1/numbers` lista todos los números del workspace y responde `403 NUMBER_SCOPE_NOT_ALLOWED` a una clave de número.
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/me" \
+  -H "x-api-key: ps_tu_clave_de_numero"
+```
+
+Respuesta:
+
+```json
+{
+  "id": "cm0numberid000000000000000",
+  "phone": "+5511912345678",
+  "profileName": "Soporte",
+  "connection": "qr",
+  "status": "OPEN",
+  "participantId": "123456789012345"
+}
+```
+
+## Qué credencial
+
+| Credencial | Respuesta |
+| --- | --- |
+| Clave de número | El número al que está vinculada la clave. |
+| Clave de workspace con el header `x-whatsapp-number-id` | El número indicado en el header. |
+| Clave de workspace sin el header | `400 NUMBER_SCOPE_REQUIRED`. Usa [GET /v1/numbers/{id}](/es/api/numbers/list). |
+
+## Campos de la respuesta
+
+| Campo | Tipo | Descripción |
+| --- | --- | --- |
+| `id` | string | El `id` del número, el mismo que usan `GET /v1/numbers/{id}`, el header `x-whatsapp-number-id` y el `data.numberId` de los webhooks. |
+| `phone` | string | El teléfono en E.164. |
+| `profileName` | string \| null | El nombre verificado en un número oficial; en los demás, el nombre del número. |
+| `connection` | string | `official` (API oficial de WhatsApp) o `qr` (conectado por código QR). |
+| `status` | string | `OPEN`, `DISCONNECTED` o `SHADOWBAN`, el mismo valor que `state` en `GET /v1/numbers/{id}`. |
+| `participantId` | string \| null | El id que este número lleva en los eventos de **grupo**. Compáralo con `data.participantId` y `data.mentions[].participantId` para saber si un mensaje o mención en un grupo es sobre este número. Siempre `null` en un número oficial. En un número conectado por código QR se lee de la sesión conectada, así que está disponible antes de que el número entre en cualquier grupo; solo es `null` si el número está desconectado y nunca apareció en un grupo. |
+
+## Errores
+
+| Estado | `code` | Cuándo |
+| --- | --- | --- |
+| `400` | `NUMBER_SCOPE_REQUIRED` | La credencial no está vinculada a un único número. |
+| `401` | — | API key ausente o inválida. |
+| `403` | `PERMISSION_DENIED` | Token OAuth / MCP o clave de cuenta (`ps_account_`) de un usuario cuyo rol no tiene `numbers:read`. |
+| `404` | `NUMBER_NOT_FOUND` | El número de la clave ya no existe. |

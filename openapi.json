@@ -1191,6 +1191,90 @@
         }
       }
     },
+    "/v1/numbers/me": {
+      "get": {
+        "summary": "Who am I: the number of this API key",
+        "description": "Returns the WhatsApp number the calling credential is bound to: a number key, or a workspace key with x-whatsapp-number-id. A workspace key without the header gets 400 NUMBER_SCOPE_REQUIRED (use GET /v1/numbers/{id}). `participantId` is the id this number carries in group events (`data.participantId`, `data.mentions[].participantId`); always null on official numbers; on a QR number it is read from the connected session (null only if disconnected and never seen in a group).",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "get_numbers_me",
+        "responses": {
+          "200": {
+            "description": "The number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "example": "cm0numberid000000000000000"
+                    },
+                    "phone": {
+                      "type": "string",
+                      "description": "E.164",
+                      "example": "+5511912345678"
+                    },
+                    "profileName": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "example": "Support"
+                    },
+                    "connection": {
+                      "type": "string",
+                      "enum": [
+                        "official",
+                        "qr"
+                      ],
+                      "example": "qr"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "OPEN",
+                        "DISCONNECTED",
+                        "SHADOWBAN"
+                      ],
+                      "example": "OPEN"
+                    },
+                    "participantId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "example": "123456789012345"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "phone",
+                    "profileName",
+                    "connection",
+                    "status",
+                    "participantId"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "NUMBER_SCOPE_REQUIRED"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "PERMISSION_DENIED"
+          },
+          "404": {
+            "description": "NUMBER_NOT_FOUND"
+          }
+        }
+      }
+    },
     "/v1/numbers/{id}": {
       "get": {
         "summary": "Get number (Meta details)",
@@ -5696,7 +5780,7 @@
                   },
                   "replyToMessageId": {
                     "type": "string",
-                    "description": "Send as a reply quoting an earlier message: its internal id, correlationId or wamid on this number (a value that matches nothing is passed to the provider as-is). Not with newsletterId.",
+                    "description": "Send as a reply quoting an earlier message: its internal id, correlationId or wamid on this number (a value that matches nothing is passed to the provider as-is). Not with newsletterId. Works in groups: send with `groupId` and the id of a message from that group; the quote shows the member who wrote it.",
                     "example": "wamid.HBgLNTUxMTk4ODg4Nzc3Nw"
                   },
                   "marketingOptions": {
@@ -7421,7 +7505,7 @@
     "/v1/messages/typing": {
       "post": {
         "summary": "Typing indicator",
-        "description": "Shows the contact a typing / recording indicator without sending a message. On Meta numbers it is a read receipt + typing indicator on the last inbound message: it needs an inbound message, `recording` is shown as `typing`, `paused` is a no-op, and the conversation becomes read. Evolution numbers relay composing / recording / paused natively.\n\n**Auth:** a number-scoped key, or an account-wide key with the `x-whatsapp-number-id` header (else 403 `TENANT_SCOPE_NOT_ALLOWED`). OAuth/MCP tokens and account keys also need `messages:send` (AGENT, ADMIN or OWNER).",
+        "description": "Shows the contact a typing / recording indicator without sending a message. On Meta numbers it is a read receipt + typing indicator on the last inbound message: it needs an inbound message, `recording` is shown as `typing`, `paused` is a no-op, and the conversation becomes read. QR numbers relay composing / recording / paused natively.\n\n**Auth:** a number-scoped key, or an account-wide key with the `x-whatsapp-number-id` header (else 403 `TENANT_SCOPE_NOT_ALLOWED`). OAuth/MCP tokens and account keys also need `messages:send` (AGENT, ADMIN or OWNER).\n\n**Groups:** send `groupId` instead of `to` to show the indicator in a group. QR numbers only: an official number answers 400 `GROUP_TYPING_NOT_SUPPORTED`.",
         "tags": [
           "Messages"
         ],
@@ -7435,8 +7519,14 @@
                 "properties": {
                   "to": {
                     "type": "string",
-                    "description": "The contact's phone, E.164 or bare digits.",
+                    "description": "The contact's phone, E.164 or bare digits. Exactly one of `to` or `groupId`.",
                     "example": "5511999999999"
+                  },
+                  "groupId": {
+                    "type": "string",
+                    "pattern": "@g\\.us$",
+                    "description": "Group id ending in `@g.us`. QR numbers only (official numbers: 400 `GROUP_TYPING_NOT_SUPPORTED`). Exactly one of `to` or `groupId`.",
+                    "example": "120363000000000001@g.us"
                   },
                   "state": {
                     "type": "string",
@@ -7448,10 +7538,7 @@
                     "default": "typing",
                     "description": "Indicator to show."
                   }
-                },
-                "required": [
-                  "to"
-                ]
+                }
               }
             }
           }
@@ -7496,7 +7583,7 @@
             }
           },
           "400": {
-            "description": "Body is not valid JSON, fails validation, `to` is not a phone, or the credential names no number",
+            "description": "Body is not valid JSON, fails validation, `to` is not a phone, `groupId` on an official number (`GROUP_TYPING_NOT_SUPPORTED`), or the credential names no number",
             "content": {
               "application/json": {
                 "schema": {
@@ -8099,7 +8186,7 @@
                               "object",
                               "null"
                             ],
-                            "description": "`{ provider: META|WEB, id, url, mimeType, fileName }`; `id` is the Meta media id for GET /v1/media/{mediaId}."
+                            "description": "`{ provider: META|WEB, id, url, mimeType, fileName, isGif? }`; `id` is the Meta media id for GET /v1/media/{mediaId}. `isGif` (boolean) only on video messages: `true` when WhatsApp sent the video as a GIF."
                           },
                           "sentAt": {
                             "type": [
@@ -8128,6 +8215,13 @@
                           },
                           "createdAt": {
                             "type": "string",
+                            "format": "date-time"
+                          },
+                          "editedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
                             "format": "date-time"
                           },
                           "referral": {
@@ -8187,6 +8281,7 @@
                       "readAt": null,
                       "providerTimestamp": "2026-06-27T10:00:00.000Z",
                       "createdAt": "2026-06-27T10:00:00.500Z",
+                      "editedAt": null,
                       "referral": null
                     }
                   ],
@@ -8448,7 +8543,7 @@
                               "object",
                               "null"
                             ],
-                            "description": "`{ provider: META|WEB, id, url, mimeType, fileName }`; `id` is the Meta media id for GET /v1/media/{mediaId}."
+                            "description": "`{ provider: META|WEB, id, url, mimeType, fileName, isGif? }`; `id` is the Meta media id for GET /v1/media/{mediaId}. `isGif` (boolean) only on video messages: `true` when WhatsApp sent the video as a GIF."
                           },
                           "sentAt": {
                             "type": [
@@ -8477,6 +8572,13 @@
                           },
                           "createdAt": {
                             "type": "string",
+                            "format": "date-time"
+                          },
+                          "editedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
                             "format": "date-time"
                           },
                           "referral": {
@@ -8536,6 +8638,7 @@
                       "readAt": null,
                       "providerTimestamp": "2026-06-27T10:00:00.000Z",
                       "createdAt": "2026-06-27T10:00:00.500Z",
+                      "editedAt": null,
                       "referral": null
                     }
                   ],
@@ -8794,7 +8897,7 @@
                               "object",
                               "null"
                             ],
-                            "description": "`{ provider: META|WEB, id, url, mimeType, fileName }`; `id` is the Meta media id for GET /v1/media/{mediaId}."
+                            "description": "`{ provider: META|WEB, id, url, mimeType, fileName, isGif? }`; `id` is the Meta media id for GET /v1/media/{mediaId}. `isGif` (boolean) only on video messages: `true` when WhatsApp sent the video as a GIF."
                           },
                           "sentAt": {
                             "type": [
@@ -8823,6 +8926,13 @@
                           },
                           "createdAt": {
                             "type": "string",
+                            "format": "date-time"
+                          },
+                          "editedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
                             "format": "date-time"
                           },
                           "referral": {
@@ -8918,6 +9028,7 @@
                       "readAt": null,
                       "providerTimestamp": "2026-06-27T10:00:00.000Z",
                       "createdAt": "2026-06-27T10:00:00.500Z",
+                      "editedAt": null,
                       "referral": null,
                       "from": "+5511988887777",
                       "fromName": "Ana",
@@ -18429,6 +18540,220 @@
         }
       }
     },
+    "/v1/media": {
+      "post": {
+        "summary": "Upload media",
+        "description": "Uploads a file to send later with `POST /v1/messages/send` as `media: { \"id\": \"up_…\" }`. The file expires in 24 h and is then deleted. Send `multipart/form-data` with a `file` field, or JSON with base64 `data` (up to 16 MB decoded; use multipart above that). Limits depend on the number type (official number: image 5 MB, video 16 MB, audio 16 MB, document 100 MB; QR number: image 10 MB, video 64 MB, audio 16 MB, document 100 MB). HTML and SVG are never accepted; the bytes are checked against the declared type.\n\n**Auth:** a number-scoped key, or a workspace-wide key with the `x-whatsapp-number-id` header (else 403 `TENANT_SCOPE_NOT_ALLOWED`). Needs `messages:send`.",
+        "tags": [
+          "Media"
+        ],
+        "operationId": "post_media",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "The file."
+                  }
+                }
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "data",
+                  "filename",
+                  "mimeType"
+                ],
+                "properties": {
+                  "data": {
+                    "type": "string",
+                    "description": "File content in base64 (up to 16 MB decoded)."
+                  },
+                  "filename": {
+                    "type": "string",
+                    "example": "boleto.pdf"
+                  },
+                  "mimeType": {
+                    "type": "string",
+                    "example": "application/pdf"
+                  }
+                }
+              },
+              "example": {
+                "data": "JVBERi0xLjQK…",
+                "filename": "boleto.pdf",
+                "mimeType": "application/pdf"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Uploaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mediaId": {
+                      "type": "string",
+                      "description": "Upload id; send it as `media.id`."
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "image",
+                        "video",
+                        "audio",
+                        "document"
+                      ]
+                    },
+                    "mimeType": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                },
+                "example": {
+                  "mediaId": "up_…",
+                  "type": "document",
+                  "mimeType": "application/pdf",
+                  "size": 182344,
+                  "expiresAt": "2026-12-05T13:00:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_ERROR` or `UNKNOWN_FIELDS`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Validation error | Erro de validação",
+                  "code": "VALIDATION_ERROR"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`TENANT_SCOPE_NOT_ALLOWED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This key needs the x-whatsapp-number-id header | Esta chave precisa do header x-whatsapp-number-id",
+                  "code": "TENANT_SCOPE_NOT_ALLOWED"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`MEDIA_TOO_LARGE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "File too large | Arquivo grande demais",
+                  "code": "MEDIA_TOO_LARGE"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`MEDIA_TYPE_NOT_ALLOWED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Media type not allowed | Tipo de mídia não permitido",
+                  "code": "MEDIA_TYPE_NOT_ALLOWED"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`MEDIA_TYPE_MISMATCH`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "File content does not match its type | O conteúdo do arquivo não corresponde ao tipo",
+                  "code": "MEDIA_TYPE_MISMATCH"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/media/{mediaId}": {
       "get": {
         "summary": "Download media (Meta)",
@@ -21544,7 +21869,7 @@
     "/v1/webhooks/{id}/logs": {
       "get": {
         "summary": "Webhook delivery events",
-        "description": "Lists a webhook's recent delivery attempts, newest first (read-only). The body is `{ logs: [...] }`; each item carries `event`, `status` (`SUCCESS`|`FAILED`), `statusCode`, `payload`, `response`, `durationMs`, `messageId` and `createdAt` (UTC). On a delivered attempt `response` holds your endpoint's body (truncated to 1000 characters) and `statusCode` the HTTP status. When the request never completed — DNS, refused connection, timeout, TLS — `statusCode` is `null` and `response` holds the reason chain, innermost cause last, joined by ` <- ` and tagged with the system error code, e.g. `fetch failed <- getaddrinfo EAI_AGAIN hooks.example.com [EAI_AGAIN]`. Treat `response` as a diagnostic string: its wording comes from the runtime and is not a stable contract. Use `limit` (1–50) and `event` to filter. `404 WEBHOOK_NOT_FOUND` if the webhook isn't visible to the caller; honours the same number scope as `GET /v1/webhooks`.\n\nPermissions: `webhooks:read` (Owner or Admin with an account key or OAuth/MCP token).",
+        "description": "Lists a webhook's recent delivery attempts, newest first (read-only). The body is `{ logs: [...] }`; each item carries `event`, `status` (`SUCCESS`|`FAILED`), `statusCode`, `payload`, `response`, `durationMs`, `messageId` and `createdAt` (UTC). On a delivered attempt `response` holds your endpoint's body (truncated to 1000 characters) and `statusCode` the HTTP status. When the request never completed — DNS, refused connection, timeout, TLS — `statusCode` is `null` and `response` holds the reason chain, innermost cause last, joined by ` <- ` and tagged with the system error code, e.g. `fetch failed <- getaddrinfo EAI_AGAIN hooks.example.com [EAI_AGAIN]`. Treat `response` as a diagnostic string: its wording comes from the runtime and is not a stable contract. Each item also carries `responseBody`: the same reply, cut to 2 KB of UTF-8 without splitting a character, plus `responseTruncated: true` only when it was cut (`null` when nothing was stored); prefer it over `response`, which is kept for compatibility. Request headers and the signing secret are never returned. To list only failures, pass `status=failed` (MCP `webhook_events`: `failedOnly: true`). Use `limit` (1–50), `event`, `status` (`success`|`failed`) and the time range `from`/`to` (ISO 8601, `[from, to)`) to filter; an invalid value answers `400 INVALID_QUERY`. Logs are kept for 30 days. To send failed attempts again, use `POST /v1/webhooks/{id}/redeliver`. `404 WEBHOOK_NOT_FOUND` if the webhook isn't visible to the caller; honours the same number scope as `GET /v1/webhooks`.\n\nPermissions: `webhooks:read` (Owner or Admin with an account key or OAuth/MCP token).",
         "tags": [
           "Webhooks"
         ],
@@ -21582,6 +21907,42 @@
             "example": "message.delivered"
           },
           {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only attempts created at or after this instant (ISO 8601).",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "example": "2026-12-03T10:00:00Z"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only attempts created before this instant (ISO 8601).",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "example": "2026-12-03T12:00:00Z"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Only successful (`success`) or failed (`failed`) attempts. Use `failed` to list only the failures.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "success",
+                "failed"
+              ]
+            },
+            "example": "failed"
+          },
+          {
             "name": "x-whatsapp-number-id",
             "in": "header",
             "required": false,
@@ -21616,6 +21977,7 @@
                       "statusCode": 200,
                       "payload": "{\"event\":\"message.delivered\",\"data\":{}}",
                       "response": "ok",
+                      "responseBody": "ok",
                       "durationMs": 142,
                       "messageId": "msg_01HZX...",
                       "createdAt": "2026-06-28T09:59:00.000Z"
@@ -21627,6 +21989,7 @@
                       "statusCode": null,
                       "payload": "{\"event\":\"message.delivered\",\"data\":{}}",
                       "response": "fetch failed <- getaddrinfo EAI_AGAIN hooks.example.com [EAI_AGAIN]",
+                      "responseBody": "fetch failed <- getaddrinfo EAI_AGAIN hooks.example.com [EAI_AGAIN]",
                       "durationMs": 21,
                       "messageId": "msg_01HZY...",
                       "createdAt": "2026-06-28T10:02:00.000Z"
@@ -21667,6 +22030,13 @@
                     "value": {
                       "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
                       "code": "WORKSPACE_ID_REQUIRED"
+                    }
+                  },
+                  "invalidQuery": {
+                    "summary": "Invalid `from`, `to` or `status`",
+                    "value": {
+                      "error": "Invalid query: from/to must be ISO 8601 dates with from < to, status must be success or failed | Consulta inválida: from/to devem ser datas ISO 8601 com from < to, status deve ser success ou failed",
+                      "code": "INVALID_QUERY"
                     }
                   }
                 }
@@ -22266,6 +22636,381 @@
                 "example": {
                   "error": "Webhook not found",
                   "code": "WEBHOOK_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal server error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/webhooks/{id}/redeliver": {
+      "post": {
+        "summary": "Redeliver webhook events",
+        "description": "Sends stored webhook events to your endpoint again. Use it after your endpoint was down or answered errors, to recover the events it missed. The body takes exactly one of two forms:\n\n- `{ \"logId\": \"...\" }` redelivers one delivery attempt from `GET /v1/webhooks/{id}/logs`.\n- `{ \"from\": \"...\", \"to\": \"...\", \"event\": \"...\" }` redelivers every **failed** attempt created in `[from, to)` (ISO 8601; `event` is optional).\n\nAnswers `202` with `{ queued, skipped: { alreadyDelivered, noPayload }, truncated }`. Redelivered events go through the normal delivery queue, oldest first, with the same retry schedule and the same automatic pause as live events.\n\n**Limits**\n\n- Delivery logs are kept for 30 days: older events cannot be redelivered, and the range between `from` and `to` cannot exceed 30 days (`400 RANGE_TOO_LARGE`).\n- At most 1,000 failed attempts per call, oldest first. When more matched, `truncated` is `true`: call again with `from` set after the last period you covered.\n- An event that was delivered successfully later (same event and same message) is not sent again; it is counted in `skipped.alreadyDelivered`. An event that failed several times is redelivered once.\n- Webhooks created with `storePayload: false` keep no event content, so they cannot be redelivered: these attempts are counted in `skipped.noPayload` (and the `logId` form answers `400 NO_PAYLOAD`).\n- Numbers in relay-only mode (`RELAY_ONLY`) erase the stored content once a delivery succeeds, so only **failed** deliveries can be redelivered; the content is erased again after the redelivery succeeds.\n- If delivery to this webhook is paused, the call answers `409 WEBHOOK_PAUSED` and queues nothing. Resume it with `POST /v1/webhooks/{id}/reactivate` first; redelivery never resumes a paused webhook on its own.\n- Up to 10 calls per minute per workspace (`429`).\n\nPermissions: `webhooks:manage` (Owner or Admin with an account key or OAuth/MCP token). Same number scope as `GET /v1/webhooks/{id}`.",
+        "tags": [
+          "Webhooks"
+        ],
+        "operationId": "post_webhooks_id_redeliver",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Webhook id.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "wh_01HZX..."
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Scopes to a single number (required for per-number OAuth grants).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "num_01HZX..."
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only with an account key (`ps_account_`): the workspace to act on, from `GET /v1/workspaces`. Without it an account key gets `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "logId": {
+                    "type": "string",
+                    "description": "Id of one delivery attempt (from `GET /v1/webhooks/{id}/logs`). Do not combine with `from`/`to`."
+                  },
+                  "from": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Start of the range (inclusive), ISO 8601."
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "End of the range (exclusive), ISO 8601. At most 30 days after `from`."
+                  },
+                  "event": {
+                    "type": "string",
+                    "description": "Only redeliver this event (e.g. message.received). Range form only."
+                  }
+                }
+              },
+              "examples": {
+                "range": {
+                  "summary": "Every failed attempt in a time range",
+                  "value": {
+                    "from": "2026-12-03T10:00:00Z",
+                    "to": "2026-12-03T12:00:00Z",
+                    "event": "message.received"
+                  }
+                },
+                "single": {
+                  "summary": "One attempt",
+                  "value": {
+                    "logId": "wl_01HZX..."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Events queued for redelivery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "queued": {
+                      "type": "integer",
+                      "description": "Events queued for delivery."
+                    },
+                    "skipped": {
+                      "type": "object",
+                      "description": "Attempts that were not queued.",
+                      "properties": {
+                        "alreadyDelivered": {
+                          "type": "integer",
+                          "description": "Events that were delivered successfully later."
+                        },
+                        "noPayload": {
+                          "type": "integer",
+                          "description": "Attempts with no stored content (webhook with `storePayload: false`, or content already erased in relay-only mode)."
+                        }
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "`true` when more than 1,000 failed attempts matched; call again for the rest."
+                    }
+                  }
+                },
+                "example": {
+                  "queued": 214,
+                  "skipped": {
+                    "alreadyDelivered": 31,
+                    "noPayload": 5
+                  },
+                  "truncated": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "examples": {
+                  "numberRequired": {
+                    "summary": "Per-number OAuth grant without `x-whatsapp-number-id`",
+                    "value": {
+                      "error": "Provide x-whatsapp-number-id for a per-number connection",
+                      "code": "NUMBER_REQUIRED"
+                    }
+                  },
+                  "workspaceIdRequired": {
+                    "summary": "Account key without `x-workspace-id`",
+                    "value": {
+                      "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
+                      "code": "WORKSPACE_ID_REQUIRED"
+                    }
+                  },
+                  "invalidBody": {
+                    "summary": "Neither or both forms, invalid dates, or `from` not before `to`",
+                    "value": {
+                      "error": "Send either logId or from/to (with optional event) | Envie logId ou from/to (com event opcional)",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "rangeTooLarge": {
+                    "summary": "Range longer than 30 days",
+                    "value": {
+                      "error": "The range between from and to cannot exceed 30 days | O intervalo entre from e to não pode passar de 30 dias",
+                      "code": "RANGE_TOO_LARGE"
+                    }
+                  },
+                  "noPayload": {
+                    "summary": "The attempt has no stored content",
+                    "value": {
+                      "error": "Webhook log has no stored payload to redeliver | O log não tem o conteúdo salvo para reenviar",
+                      "code": "NO_PAYLOAD"
+                    }
+                  },
+                  "unknownFields": {
+                    "summary": "Field not accepted by this route",
+                    "value": {
+                      "error": "Unknown fields: retries | Campos desconhecidos: retries",
+                      "code": "UNKNOWN_FIELDS"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "missing": {
+                    "summary": "No credential",
+                    "value": {
+                      "error": "Missing x-api-key or Authorization Bearer token"
+                    }
+                  },
+                  "invalid": {
+                    "summary": "Invalid API key",
+                    "value": {
+                      "error": "Invalid API key"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "permissionDenied": {
+                    "summary": "Account key / OAuth user who is not Owner or Admin",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (webhooks:manage).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  },
+                  "notMember": {
+                    "summary": "Account key / OAuth user who is not an active member",
+                    "value": {
+                      "error": "The user behind this token is not an active member of this workspace.",
+                      "code": "WORKSPACE_MEMBERSHIP_REQUIRED"
+                    }
+                  },
+                  "tenantRequired": {
+                    "summary": "Credential not bound to a workspace",
+                    "value": {
+                      "error": "This credential is not bound to a workspace.",
+                      "code": "TENANT_REQUIRED"
+                    }
+                  },
+                  "archived": {
+                    "summary": "Workspace archived",
+                    "value": {
+                      "error": "This workspace has been archived and its API is closed. | Este workspace foi arquivado e sua API está encerrada.",
+                      "code": "WORKSPACE_ARCHIVED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Webhook or delivery attempt not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "webhook": {
+                    "summary": "Webhook not found",
+                    "value": {
+                      "error": "Webhook not found",
+                      "code": "WEBHOOK_NOT_FOUND"
+                    }
+                  },
+                  "log": {
+                    "summary": "Delivery attempt not found",
+                    "value": {
+                      "error": "Webhook log not found | Log do webhook não encontrado",
+                      "code": "WEBHOOK_LOG_NOT_FOUND"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Webhook delivery is paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Webhook delivery is paused; reactivate it with POST /v1/webhooks/{id}/reactivate first | A entrega deste webhook está pausada; reative com POST /v1/webhooks/{id}/reactivate antes",
+                  "code": "WEBHOOK_PAUSED"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many requests"
                 }
               }
             }
@@ -30331,7 +31076,7 @@
             "description": "`MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS` (workspace or number `ps_` key), `NUMBER_SCOPE_NOT_ALLOWED` (credential restricted to some numbers), `PERMISSION_DENIED` (user below ADMIN), `WORKSPACE_MEMBERSHIP_REQUIRED`, `ROLE_NOT_ASSIGNABLE` (with `assignableRoles`) or `FEATURE_DISABLED` (invitations turned off for the account)."
           },
           "409": {
-            "description": "`ALREADY_MEMBER`: that address is already an active member."
+            "description": "`ALREADY_MEMBER`: that address (or the account behind it) is already an active member. `ALREADY_INVITED`: the account behind that address already has a pending invitation under another e-mail; resend that one."
           },
           "429": {
             "description": "`RATE_LIMITED` — 30/h per workspace, 3/h per recipient, 60/h per IP. `retryAfterSeconds` in the body and `Retry-After` header."
@@ -39823,7 +40568,7 @@
       },
       "post": {
         "summary": "Create a workspace",
-        "description": "Creates a workspace owned by the account key's user and mints its PRIMARY workspace key, returned **only in this response**. A regular user's workspace is born on Free; a reseller's (marked by the Pilot Status team) on Pay As You Go, billed from the wallet, with the reseller's prices. Each user owns up to 10 workspaces by default (`409 WORKSPACE_LIMIT_REACHED`, with `limit`). `shareCard: true` links the new workspace to your reserve card (the shared card whose source workspace the Pilot Status team configured for you); `false` or ABSENT means NOT shared. **Behavior change (2026-10-29):** before, a reseller's workspace inherited the reserve card automatically. With `shareCard: true` the card is checked first and, on `409 SHARED_CARD_NOT_CONFIGURED`, `SOURCE_ARCHIVED` or `NO_SHARED_OWNER`, no workspace is created. `name` and `shareCard` are the only accepted fields; a body that is not a JSON object (malformed JSON included) is read as empty, so it gets `400 NAME_REQUIRED`. If the key cannot be minted the answer is still `201` with `apiKey: null` — rotate the primary with `POST /v1/api-keys/regenerate` (account key + `x-workspace-id`). Not idempotent: two calls create two workspaces.\n\n**Requires an account key** (`ps_account_`, created in Profile → API). Workspace keys, number keys and OAuth/MCP tokens get `403 ACCOUNT_KEY_REQUIRED`. Sent with `Cache-Control: no-store`.",
+        "description": "Creates a workspace owned by the account key's user and mints its PRIMARY workspace key, returned **only in this response**. A regular user's workspace is born on Free; a reseller's (marked by the Pilot Status team) on Pay As You Go, billed from the wallet, with the reseller's prices. Each user owns up to 10 workspaces by default, and a reseller up to 100 (`409 WORKSPACE_LIMIT_REACHED`, with `limit`); we raise it on request. `shareCard: true` links the new workspace to your reserve card (the shared card whose source workspace the Pilot Status team configured for you); `false` or ABSENT means NOT shared. **Behavior change (2026-10-29):** before, a reseller's workspace inherited the reserve card automatically. With `shareCard: true` the card is checked first and, on `409 SHARED_CARD_NOT_CONFIGURED`, `SOURCE_ARCHIVED` or `NO_SHARED_OWNER`, no workspace is created. `name` and `shareCard` are the only accepted fields; a body that is not a JSON object (malformed JSON included) is read as empty, so it gets `400 NAME_REQUIRED`. If the key cannot be minted the answer is still `201` with `apiKey: null` — rotate the primary with `POST /v1/api-keys/regenerate` (account key + `x-workspace-id`). Not idempotent: two calls create two workspaces.\n\n**Requires an account key** (`ps_account_`, created in Profile → API). Workspace keys, number keys and OAuth/MCP tokens get `403 ACCOUNT_KEY_REQUIRED`. Sent with `Cache-Control: no-store`.",
         "tags": [
           "Workspace"
         ],

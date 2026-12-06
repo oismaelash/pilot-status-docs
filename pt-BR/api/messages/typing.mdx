@@ -14,7 +14,7 @@ POST https://pilotstatus.com.br/v1/messages/typing
 Mostra ao contato um indicador ao vivo de **"digitando"** ou **"gravando"** **sem enviar mensagem**. O indicador some quando uma mensagem é enviada, ou após um timeout do provedor (~25s na Meta).
 
 <Note>
-  O "digitando" **também é mostrado automaticamente** antes de todo envio conversacional (em números Meta e Evolution). Use este endpoint apenas para mostrar o indicador de forma independente de um envio.
+  O "digitando" **também é mostrado automaticamente** antes de todo envio conversacional (em números oficiais e QR). Use este endpoint apenas para mostrar o indicador de forma independente de um envio.
 </Note>
 
 ## Cabeçalhos
@@ -26,8 +26,12 @@ Mostra ao contato um indicador ao vivo de **"digitando"** ou **"gravando"** **se
 
 ## Corpo
 
-<ParamField body="to" type="string" required>
-  Telefone do contato em **E.164** ou só dígitos — a quem mostrar o indicador.
+<ParamField body="to" type="string">
+  Telefone do contato em **E.164** ou só dígitos — a quem mostrar o indicador. Envie **exatamente um** entre `to` e `groupId`.
+</ParamField>
+
+<ParamField body="groupId" type="string">
+  Id do grupo terminando em `@g.us` — mostra o indicador nesse grupo. **Só em números QR**: em número oficial a resposta é `400 GROUP_TYPING_NOT_SUPPORTED`.
 </ParamField>
 
 <ParamField body="state" default="typing" type="string">
@@ -43,6 +47,13 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/typing" \
   -d '{ "to": "5511999999999", "state": "typing" }'
 ```
 
+```bash Em um grupo (só números QR)
+curl -X POST "https://pilotstatus.com.br/v1/messages/typing" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{ "groupId": "120363000000000001@g.us", "state": "typing" }'
+```
+
 ## Resposta (200)
 
 ```json
@@ -54,7 +65,7 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/typing" \
 </ResponseField>
 
 <ResponseField name="provider" type="string">
-  `META` ou `EVOLUTION`.
+  `META` (número oficial) ou `EVOLUTION` (número QR).
 </ResponseField>
 
 <ResponseField name="effectiveState" type="string">
@@ -76,7 +87,9 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/typing" \
   - a conversa fica **lida** (tiques azuis) para o contato. Se ela precisa continuar não lida — um agente automático respondendo para uma pessoa ler depois —, não chame este endpoint e envie com [`markRead: false`](/pt-BR/api/messages/send#confirmação-de-leitura-e-digitando).
 </Warning>
 
-Números da **API não oficial** (conexão por QR code) relaiam `composing` / `recording` / `paused` nativamente.
+Números da **API não oficial** (conexão por QR code) relaiam `composing` / `recording` / `paused` nativamente, para um contato ou para um grupo (`groupId`).
+
+**Grupos** só funcionam em números QR. Números oficiais não têm indicador de digitação em grupo; lá, `groupId` responde `400 GROUP_TYPING_NOT_SUPPORTED`.
 
 ## Erros comuns
 
@@ -84,10 +97,11 @@ Números da **API não oficial** (conexão por QR code) relaiam `composing` / `r
 | --- | --- |
 | `400` | Corpo que não é JSON válido, inclusive vazio (`code: INVALID_BODY` — veja [Corpo JSON malformado](/pt-BR/api/overview#corpo-json-malformado)), `state` inválido, ou a chave não está vinculada a um número (`code: NUMBER_NOT_FOUND`) |
 | `400` | `to` que não se normaliza para um telefone (`code: INVALID_DESTINATION`) |
+| `400` | `groupId` em número oficial (`code: GROUP_TYPING_NOT_SUPPORTED`) — digitação em grupo só funciona em números QR |
 | `401` | Credencial ausente/inválida (`{"error": "Invalid API key"}`) |
 | `403` | `TENANT_SCOPE_NOT_ALLOWED` — chave da conta sem `x-whatsapp-number-id`; `PERMISSION_DENIED` — token OAuth/MCP ou chave de conta cujo papel não tem `messages:send` |
 | `404` | Nenhuma conversa com `to` (`code: CONVERSATION_NOT_FOUND`), ou o número da chave não existe mais (`code: NUMBER_NOT_FOUND`) |
 
-`to` ausente dá `400 {"error": "Validation failed", "details": {…}}`, sem `code`.
+Enviar nenhum ou os dois entre `to` e `groupId`, ou um `groupId` que não termina em `@g.us`, dá `400 {"error": "Validation failed", "details": {…}}`, sem `code`.
 
 Teste no Playground: [Indicador de digitação](/pt-BR/playground/messages/typing-indicator).
