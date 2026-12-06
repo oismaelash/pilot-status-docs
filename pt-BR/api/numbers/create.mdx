@@ -63,9 +63,22 @@ A resposta inclui `qrcodeBase64` e `pairingCode` (código de pareamento por letr
 {
   "numberId": "cmm0abc123",
   "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
-  "pairingCode": "ABCD-1234"
+  "pairingCode": "ABCD-1234",
+  "pairingCodeExpiresAt": "2026-12-06T15:57:55Z",
+  "qrcodeExpiresAt": "2026-12-06T15:57:00Z",
+  "expiresInSeconds": 115,
+  "refreshAfter": "2026-12-06T15:57:25Z"
 }
 ```
+A resposta também diz quanto tempo os códigos ainda têm. Cada campo vem `null` quando não há código / QR ou quando o horário é desconhecido:
+
+| Campo | Significado |
+| --- | --- |
+| `pairingCodeExpiresAt` | Quando o código de pareamento deixa de funcionar (ISO 8601). |
+| `qrcodeExpiresAt` | Quando a imagem atual do QR é trocada (ISO 8601). |
+| `expiresInSeconds` | Segundos que faltam até `pairingCodeExpiresAt`, no momento da resposta. |
+| `refreshAfter` | A partir deste momento, peça um código novo em vez de passar este. |
+
 
 <ResponseField name="numberId" type="string">
   O **id do número** — o mesmo `id` que o [`GET /v1/numbers`](/pt-BR/api/numbers/list) devolve, que o `DELETE /v1/numbers/{id}` recebe e que todo webhook traz em `data.numberId`. Guarde-o agora: você não precisa mais listar os números para descobrir o id do que acabou de criar.
@@ -217,7 +230,8 @@ curl "https://pilotstatus.com.br/v1/numbers/wa_abc/connect" \
   -H "x-api-key: ps_your_token_here"
 ```
 
-- A resposta inclui `qrcodeBase64` e `pairingCode` novos.
+- A resposta inclui `qrcodeBase64`, `pairingCode` e os mesmos campos de validade (que podem vir `null`) do `201` acima: `pairingCodeExpiresAt`, `qrcodeExpiresAt`, `expiresInSeconds` e `refreshAfter`.
+- Enquanto um código de pareamento ainda vale, chamar de novo devolve **o mesmo código e a mesma validade**: nenhum código novo e nenhuma notificação nova no celular. Para gerar um código novo de propósito, use [`POST /v1/numbers/{id}/pairing-code`](/pt-BR/api/numbers/pairing-code).
 - Se o número já estiver conectado (`OPEN`), o endpoint retorna **409** — não há nada para parear.
 - **Plano Free:** quando a cota do plano já está cheia e este número nunca conectou, o endpoint retorna `402` com `{ "error": "PLAN_NUMBER_LIMIT_REACHED", "code": "PLAN_NUMBER_LIMIT_REACHED", "message": "…", "plan": "FREE", "maxNumbers": 1, "currentNumberCount": 1 }`, e nenhum QR code é gerado. O `message` é uma frase bilíngue, `English | Português`. Reparear um número que já tinha conectado nunca é recusado. Veja [Plano Free](/pt-BR/api/extra-numbers#plano-free).
 - Não se aplica a números **Meta** (eles não usam pareamento por QR): o endpoint responde `404` `{ "error": "Not found" }`, como para um id desconhecido.

@@ -119,10 +119,17 @@ If you are still deciding whether unofficial is the right connection type at all
       -H "x-api-key: ps_your_tenant_key"
     ```
 
-    It returns **exactly two fields**, each `string | null`, and no state field:
+    It returns `qrcodeBase64` and `pairingCode` (each `string | null`), plus the nullable expiry fields `pairingCodeExpiresAt`, `qrcodeExpiresAt`, `expiresInSeconds` and `refreshAfter`. There is no state field. While a code is still valid, calling again returns the same code: see [Linking a QR number with a pairing code](#linking-a-qr-number-with-a-pairing-code).
 
     ```json
-    { "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...", "pairingCode": "ABCD-EFGH" }
+    {
+      "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
+      "pairingCode": "ABCD-EFGH",
+      "pairingCodeExpiresAt": "2026-12-06T15:57:55Z",
+      "qrcodeExpiresAt": "2026-12-06T15:57:00Z",
+      "expiresInSeconds": 115,
+      "refreshAfter": "2026-12-06T15:57:25Z"
+    }
     ```
 
     The pairing code is always 9 characters: 8 uppercase base32 characters with a dash after the fourth — `XXXX-XXXX`. The alphabet is `123456789ABCDEFGHJKLMNPQRSTVWXYZ`: there is no zero and no `I`, `O` or `U`, and it is never lowercase. Pilot Status passes the provider's string through untouched — it does not insert the dash, pad, or re-case it. Display it verbatim and do not validate it with a stricter regex than `^[1-9A-HJ-NP-TV-Z]{4}-[1-9A-HJ-NP-TV-Z]{4}$`.
@@ -266,6 +273,16 @@ If you are still deciding whether unofficial is the right connection type at all
     Don't wire this from memory: [Receive messages](/guides/receive-messages) and [Configure webhooks](/api/webhooks/configure) own the event list, the payload shapes, and the delivery/retry behavior. The demo's **Webhooks** screen shows the same thing end to end — a registered webhook, its delivery log, and the events actually received locally.
   </Step>
 </Steps>
+
+## Linking a QR number with a pairing code
+
+When the person cannot scan the QR code (for example, you are talking to them in a chat), they can type a code instead:
+
+1. Ask them to open WhatsApp → **Linked devices** → **Link a device** → **Link with phone number instead**.
+2. Wait until they say they are ready.
+3. Call [`POST /v1/numbers/{id}/pairing-code`](/api/numbers/pairing-code) and give them the code **right away**, together with the seconds left (`expiresInSeconds`).
+
+Codes last about **2 minutes**. Each new request **invalidates the previous code**, so never ask for a new one while the person is typing. If the code expired, start again from step 2.
 
 ## When the phone isn't in front of your UI
 

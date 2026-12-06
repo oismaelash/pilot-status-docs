@@ -133,10 +133,17 @@ Se ainda estiver decidindo entre número oficial e não-oficial, leia [Oficial v
 
     </CodeGroup>
 
-    A resposta tem **exatamente** dois campos, ambos `string | null`:
+    A resposta tem `qrcodeBase64` e `pairingCode` (cada um `string | null`), mais os campos de validade `pairingCodeExpiresAt`, `qrcodeExpiresAt`, `expiresInSeconds` e `refreshAfter`, que podem vir `null`. Enquanto um código ainda vale, chamar de novo devolve o mesmo código: veja [Conectar um número QR com código de pareamento](#conectar-um-numero-qr-com-codigo-de-pareamento).
 
     ```json
-    { "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...", "pairingCode": "ABCD-EFGH" }
+    {
+      "qrcodeBase64": "data:image/png;base64,iVBORw0KGgo...",
+      "pairingCode": "ABCD-EFGH",
+      "pairingCodeExpiresAt": "2026-12-06T15:57:55Z",
+      "qrcodeExpiresAt": "2026-12-06T15:57:00Z",
+      "expiresInSeconds": 115,
+      "refreshAfter": "2026-12-06T15:57:25Z"
+    }
     ```
 
     O código de pareamento tem sempre 9 caracteres: 8 caracteres base32 maiúsculos com um hífen após o quarto — `XXXX-XXXX`. O alfabeto é `123456789ABCDEFGHJKLMNPQRSTVWXYZ`: não existe zero nem `I`, `O` ou `U`, e nunca vem em minúsculas. A Pilot Status repassa a string do provedor sem alterar — não insere o hífen, não completa nem muda a caixa. Exiba o valor como veio e não valide com um regex mais estrito que `^[1-9A-HJ-NP-TV-Z]{4}-[1-9A-HJ-NP-TV-Z]{4}$`.
@@ -299,6 +306,16 @@ Se ainda estiver decidindo entre número oficial e não-oficial, leia [Oficial v
     Assine `number.connected` junto com os eventos de mensagem e você fecha o ciclo do passo 3 no mesmo endpoint — lembrando que ele chega uma única vez, no primeiro pareamento, e sem reentrega.
   </Step>
 </Steps>
+
+## Conectar um número QR com código de pareamento
+
+Quando a pessoa não consegue escanear o QR code (por exemplo, você está falando com ela num chat), ela pode digitar um código:
+
+1. Peça para ela abrir o WhatsApp → **Dispositivos conectados** → **Conectar dispositivo** → **Conectar com número de telefone**.
+2. Espere ela dizer que está pronta.
+3. Chame [`POST /v1/numbers/{id}/pairing-code`](/pt-BR/api/numbers/pairing-code) e passe o código **na hora**, junto com os segundos que faltam (`expiresInSeconds`).
+
+O código dura cerca de **2 minutos**. Cada pedido novo **invalida o código anterior**, então nunca peça um novo enquanto a pessoa digita. Se o código expirou, recomece do passo 2.
 
 ## Quando quem tem o celular não está na sua tela
 
