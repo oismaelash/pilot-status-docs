@@ -1,7 +1,7 @@
 ---
 title: "MCP Server"
 sidebarTitle: "MCP Server"
-description: "Connect Claude, ChatGPT, Cursor, VS Code and other AI agents to WhatsApp via the hosted Pilot Status MCP server: OAuth or x-api-key auth, 188 tools over the public /v1 API, per-number grants."
+description: "Connect Claude, ChatGPT, Cursor, VS Code and other AI agents to WhatsApp via the hosted Pilot Status MCP server: OAuth or x-api-key auth, 189 tools over the public /v1 API, per-number grants."
 mode: "wide"
 ---
 
@@ -32,7 +32,7 @@ Any MCP client that supports custom OAuth connectors can connect the same way. C
 ```
 
 <Tip>
-Start here: `/mcp` is the default, and your client shows each call for you to approve. For agents that build reports, loop over many items or run on a tight context, use **`https://mcp.pilotstatus.com.br/code`** instead of `/mcp` (not alongside it): the agent gets 2 tools (`describe` and `execute`) instead of 188 and writes a TypeScript script that calls `await ps.<tool>(args)`. Same credentials. [MCP Code Mode](/integrations/mcp-code-mode)
+Start here: `/mcp` is the default, and your client shows each call for you to approve. For agents that build reports, loop over many items or run on a tight context, use **`https://mcp.pilotstatus.com.br/code`** instead of `/mcp` (not alongside it): the agent gets 2 tools (`describe` and `execute`) instead of 189 and writes a TypeScript script that calls `await ps.<tool>(args)`. Same credentials. [MCP Code Mode](/integrations/mcp-code-mode)
 </Tip>
 
 ## Connect your client
@@ -68,7 +68,7 @@ For client developers: the MCP server publishes `/.well-known/oauth-protected-re
 | API key | `x-api-key` header with a `ps_*` key |
 | Account key | `x-api-key` header with a `ps_account_*` key, plus `x-workspace-id` naming the workspace to act on |
 
-Every tool except `docs_search` takes an extra argument, **`whatsappNumberId`**: the number to act on, from `numbers_list`. With an OAuth token or a workspace key, number-scoped tools (messages, conversations, groups, templates, webhooks, calls, Chatwoot…) **need it** — the server sends it to the API as the `x-whatsapp-number-id` header. With a number key it is ignored: the key already names its number. Account-level tools (`api_keys_list`, `billing_checkout`, `branding_*`, `workspace_*`, phone lines…) need an OAuth token or a workspace key; a number key gets `403`.
+Every tool except `docs_search` and `dashboard_map` takes an extra argument, **`whatsappNumberId`**: the number to act on, from `numbers_list`. With an OAuth token or a workspace key, number-scoped tools (messages, conversations, groups, templates, webhooks, calls, Chatwoot…) **need it** — the server sends it to the API as the `x-whatsapp-number-id` header. With a number key it is ignored: the key already names its number. Account-level tools (`api_keys_list`, `billing_checkout`, `branding_*`, `workspace_*`, phone lines…) need an OAuth token or a workspace key; a number key gets `403`.
 
 ### With an account key
 
@@ -86,7 +86,7 @@ An [account key](/concepts/key-types#account-keys) (`ps_account_…`, created in
 }
 ```
 
-- **Without `x-workspace-id`**, only the `workspaces_*` tools and `docs_search` work (`docs_search` calls no `/v1` endpoint, so it needs no workspace). Every other tool answers `WORKSPACE_ID_REQUIRED` without calling the API, with a message explaining where to set the id.
+- **Without `x-workspace-id`**, only the `workspaces_*` tools, `docs_search` and `dashboard_map` work (`docs_search` and `dashboard_map` need no workspace). Every other tool answers `WORKSPACE_ID_REQUIRED` without calling the API, with a message explaining where to set the id.
 - **To switch workspaces**, change the header and reconnect, or configure one connection per workspace. A workspace's own `ps_workspace_` key needs no header.
 - With an OAuth token the header is ignored: the token already names its workspace.
 
@@ -108,9 +108,9 @@ Then point your client at the local URL, as in [Connect your client](#connect-yo
 }
 ```
 
-The key can come from the process (`PILOT_STATUS_API_KEY`) or from each request's `x-api-key` header, which wins over the variable. It calls `https://pilotstatus.com.br` (`PILOT_STATUS_API_URL` changes it) and serves the same 188 tools as the hosted connector; Code Mode (`/code`) is not available self-hosted. A self-hosted server also reads `PILOT_STATUS_API_KEY` from its environment and, for an account key, `PILOT_STATUS_WORKSPACE_ID`. That variable applies only to the key set in `PILOT_STATUS_API_KEY`, never to a key a connection sends in its own `x-api-key` header: send `x-workspace-id` with that one instead.
+The key can come from the process (`PILOT_STATUS_API_KEY`) or from each request's `x-api-key` header, which wins over the variable. It calls `https://pilotstatus.com.br` (`PILOT_STATUS_API_URL` changes it) and serves the same 189 tools as the hosted connector; Code Mode (`/code`) is not available self-hosted. A self-hosted server also reads `PILOT_STATUS_API_KEY` from its environment and, for an account key, `PILOT_STATUS_WORKSPACE_ID`. That variable applies only to the key set in `PILOT_STATUS_API_KEY`, never to a key a connection sends in its own `x-api-key` header: send `x-workspace-id` with that one instead.
 
-## Available tools (188)
+## Available tools (189)
 
 One line per tool, with its required arguments and who may call it: [MCP tool reference](/integrations/mcp-tools).
 
@@ -139,6 +139,7 @@ One line per tool, with its required arguments and who may call it: [MCP tool re
 | Workspace webhooks | `workspace_webhooks_list`, `workspace_webhooks_get`, `workspace_webhooks_create`, `workspace_webhooks_update`, `workspace_webhooks_delete`, `workspace_webhooks_deliveries_list`, `workspace_webhooks_deliveries_get`, `workspace_webhooks_rotate_secret` |
 | Workspaces (account key) | `workspaces_list`, `workspaces_create`, `workspaces_api_keys_list`, `workspaces_api_keys_create`, `workspaces_api_keys_revoke`, `workspaces_shared_card_link`, `workspaces_shared_card_unlink` |
 | Documentation | `docs_search` |
+| Dashboard | `dashboard_map` |
 
 Notes:
 
@@ -175,6 +176,7 @@ Notes:
   - The in-app AI agent does not offer archive or transfer.
 - `workspaces_*` take an **account key** only (`ps_account_…`, created in Profile → API, sent as `x-api-key`): an OAuth/connector token, a workspace key or a number key gets `403 ACCOUNT_KEY_REQUIRED`. `workspaces_list` lists the workspaces the key's user is an active member of, with their role; `workspaces_create` creates one owned by that user and returns its primary workspace key **once** (`409 WORKSPACE_LIMIT_REACHED` at the user's ceiling); its optional `shareCard: true` links the new workspace to the user's reserve card, and absent or `false` leaves it not shared. `workspaces_shared_card_link` and `workspaces_shared_card_unlink` (argument `workspaceId`) call `PUT` and `DELETE /v1/workspaces/{workspaceId}/shared-card`: they need the user to be OWNER of that workspace, change who pays its renewals and ask for confirmation. `workspaces_api_keys_list` (masked), `workspaces_api_keys_create` (a named `ps_workspace_` key, returned once; `409 WORKSPACE_KEY_LIMIT_REACHED`) and `workspaces_api_keys_revoke` (`409 PRIMARY_KEY_NOT_REVOCABLE` for the primary key) need the user's live role ADMIN or OWNER in that workspace, otherwise `403 WORKSPACE_MEMBERSHIP_REQUIRED` or `PERMISSION_DENIED`. The in-app AI agent does not offer them. They need no `x-workspace-id`, and neither does `docs_search`; every other tool used with an account key does (see [With an account key](#with-an-account-key)). See [Create workspaces](/api/workspaces).
 - `docs_search` takes a `query` — a question, keywords or an error code, in Portuguese or English — and an optional `limit` (3–5, default 5), and returns `{ query, results, source }`: the 3–5 most relevant pages of this documentation, each with `title`, `url` and `description` (not the page content). It reads the public docs index (`llms.txt` and its pt-BR sub-index; the Playground pages are left out), calls no `/v1` endpoint and needs no permission, key scope or `whatsappNumberId`, so any role can use it and the in-app agent runs it without asking for confirmation. `source` is `live`, or `fallback` when the index could not be fetched and a built-in copy answered; the index is cached for 6 hours. Use it when the user asks how to do something on Pilot Status, or when another tool returns an error code — search the code (e.g. `MEDIA_TRANSCODE_FAILED` leads to [Log Error Codes](/api/messages/log-error-codes)).
+- `dashboard_map` answers *how do I do this in the dashboard?*: it returns the screen, path and menu entry, the button or dialog, the permission the action needs, the error messages that screen shows and, when one exists, the `/v1` endpoint and the MCP tool that do the same thing. `query` searches by intent in Portuguese, English or Spanish (e.g. `regenerate API key`); `screen` (an id such as `Numbers` or a path such as `/numbers`) returns one screen whole or narrows the search; `language` (`pt`, `en`, `es`) returns one language only; without arguments it lists the screens. It reads the dashboard map bundled with the server (the same content as [https://pilotstatus.com.br/.well-known/pilot-status-dashboard-map.json](https://pilotstatus.com.br/.well-known/pilot-status-dashboard-map.json)), calls no `/v1` endpoint and needs no permission, key scope or `whatsappNumberId`.
 - `templates_delete` takes an optional `force_local_delete`: when Meta refuses the deletion (`409 META_TEMPLATE_DELETE_REFUSED`, nothing deleted), it deletes only the Pilot Status copy and leaves the template on Meta. Use it only after the user saw that 409 and asked for a local-only delete.
 - Three tools refuse to run without the boolean **`confirm: true`** (no token, one call): `flows_publish` (publishing a Flow cannot be undone; otherwise `400 FLOW_PUBLISH_REQUIRES_CONFIRMATION`), `flows_endpoint_key_rotate` when the number already has a key registered at Meta (replacing it breaks every `data_exchange` Flow of the number; otherwise `400 FLOW_ENDPOINT_KEY_REQUIRES_CONFIRMATION`) and `subscription_extra_numbers_add` when the purchase converts a FREE plan to On Demand. Send it only after the user said yes.
 - Member management needs an **OAuth token** — there is no user behind a `ps_` key, so a key gets `403 MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS`: `workspace_members_invite` and `workspace_members_resend` (ADMIN or OWNER; an ADMIN can assign only AGENT or ANALYST), `workspace_members_set_numbers` (ADMIN or OWNER), `workspace_members_update` and `workspace_members_remove` (OWNER only). `workspace_members_list` (ADMIN or OWNER) also works with a workspace key. Nobody becomes OWNER through these tools: that is `workspace_transfer_ownership`.
