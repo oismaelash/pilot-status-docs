@@ -47483,6 +47483,342 @@
           }
         }
       }
+    },
+    "/v1/auth/chat-login/start": {
+      "post": {
+        "summary": "Inicio de sesión por chat: enviar un código",
+        "description": "Pública. Envía un código de 6 dígitos al WhatsApp o al correo del usuario. Devuelve la misma respuesta exista o no una cuenta.",
+        "tags": [
+          "Workspace"
+        ],
+        "operationId": "post_chat_login_start",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "identifier"
+                ],
+                "properties": {
+                  "identifier": {
+                    "type": "string",
+                    "description": "Número de teléfono (E.164) o correo del usuario."
+                  },
+                  "client": {
+                    "type": "string",
+                    "description": "Nombre del agente o script que pide la clave."
+                  },
+                  "lang": {
+                    "type": "string",
+                    "description": "Idioma del mensaje con el código (pt, en o es)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Código enviado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "loginId": {
+                      "type": "string"
+                    },
+                    "channel": {
+                      "type": "string",
+                      "enum": [
+                        "whatsapp",
+                        "email"
+                      ]
+                    },
+                    "expiresIn": {
+                      "type": "integer",
+                      "description": "Segundos hasta que el código caduque."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "WHATSAPP_LOGIN_NOT_ON_WHATSAPP"
+          },
+          "429": {
+            "description": "CHAT_LOGIN_RATE_LIMITED"
+          },
+          "502": {
+            "description": "CHAT_LOGIN_SEND_FAILED"
+          },
+          "503": {
+            "description": "CHAT_LOGIN_DISABLED o CHAT_LOGIN_SEND_UNAVAILABLE"
+          }
+        }
+      }
+    },
+    "/v1/auth/chat-login/verify": {
+      "post": {
+        "summary": "Inicio de sesión por chat: verificar el código",
+        "description": "Pública. Con un solo workspace elegible, devuelve su clave. Con varios, devuelve un selectionToken de un solo uso y los workspaces para elegir.",
+        "tags": [
+          "Workspace"
+        ],
+        "operationId": "post_chat_login_verify",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "loginId",
+                  "code"
+                ],
+                "properties": {
+                  "loginId": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string",
+                    "description": "El código de 6 dígitos."
+                  },
+                  "expiresInDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 90,
+                    "description": "Vigencia de la clave en días (30 por defecto, máximo 90)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Clave, o workspaces para elegir",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "workspace": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "apiKey": {
+                            "type": "string"
+                          },
+                          "keyId": {
+                            "type": "string"
+                          },
+                          "expiresAt": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "selectionToken": {
+                      "type": "string"
+                    },
+                    "workspaces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "CHAT_LOGIN_CODE_INVALID"
+          },
+          "403": {
+            "description": "CHAT_LOGIN_NO_WORKSPACE"
+          },
+          "409": {
+            "description": "WORKSPACE_KEY_LIMIT_REACHED o ACCOUNT_MERGED"
+          },
+          "410": {
+            "description": "CHAT_LOGIN_EXPIRED"
+          },
+          "423": {
+            "description": "CHAT_LOGIN_LOCKED"
+          },
+          "429": {
+            "description": "CHAT_LOGIN_RATE_LIMITED"
+          },
+          "503": {
+            "description": "CHAT_LOGIN_DISABLED"
+          }
+        }
+      }
+    },
+    "/v1/auth/chat-login/keys": {
+      "post": {
+        "summary": "Inicio de sesión por chat: crear claves para los workspaces elegidos",
+        "description": "Pública, con el selectionToken de un solo uso. Crea una clave por cada workspace elegido. Un id fuera de la lista ofrecida rechaza toda la llamada.",
+        "tags": [
+          "Workspace"
+        ],
+        "operationId": "post_chat_login_keys",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "selectionToken",
+                  "workspaceIds"
+                ],
+                "properties": {
+                  "selectionToken": {
+                    "type": "string"
+                  },
+                  "workspaceIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "expiresInDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 90,
+                    "description": "Vigencia de la clave en días (30 por defecto, máximo 90)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Claves creadas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "workspace": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "apiKey": {
+                            "type": "string"
+                          },
+                          "keyId": {
+                            "type": "string"
+                          },
+                          "expiresAt": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Solicitud inválida"
+          },
+          "409": {
+            "description": "WORKSPACE_KEY_LIMIT_REACHED o ACCOUNT_MERGED"
+          },
+          "410": {
+            "description": "CHAT_LOGIN_EXPIRED"
+          },
+          "503": {
+            "description": "CHAT_LOGIN_DISABLED"
+          }
+        }
+      }
+    },
+    "/v1/auth/chat-login/renew": {
+      "post": {
+        "summary": "Inicio de sesión por chat: renovar la clave",
+        "description": "Autenticada con la propia clave de inicio por chat. La extiende hasta 30 días, nunca más allá de 90 días desde su creación.",
+        "tags": [
+          "Workspace"
+        ],
+        "operationId": "post_chat_login_renew",
+        "responses": {
+          "200": {
+            "description": "Clave renovada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keyId": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "CHAT_LOGIN_KEY_REVOKED"
+          },
+          "403": {
+            "description": "CHAT_LOGIN_KEY_NOT_RENEWABLE"
+          },
+          "503": {
+            "description": "CHAT_LOGIN_DISABLED"
+          }
+        }
+      }
     }
   }
 }
