@@ -23,7 +23,7 @@ Respuesta:
   "grant": "numbers",
   "role": "ADMIN",
   "numbers": [
-    { "id": "cm0numberid000000000000000", "name": "Support", "number": "+5511912345678" }
+    { "id": "cm0numberid000000000000000", "name": "Support", "number": "+5511912345678", "state": "OPEN" }
   ]
 }
 ```
@@ -36,7 +36,38 @@ Respuesta:
 | `credential` | string | `api_key` (clave `ps_`), `account_key` (clave `ps_account_`) u `oauth` (token OAuth / MCP). |
 | `grant` | string | `tenant` cuando la credencial cubre todo el workspace, `numbers` cuando se limita a algunos números (clave de número, o permiso OAuth para números elegidos). |
 | `role` | string \| null | El rol actual en el workspace detrás de la credencial (por ejemplo `OWNER`, `ADMIN`, `AGENT`, `ANALYST`), o `null` cuando no hay. |
-| `numbers` | array | Los números en los que esta credencial puede actuar: `id`, `name` y `number` (E.164). El mismo conjunto que `GET /v1/numbers` devuelve para esta credencial. |
+| `numbers` | array | Los números en los que esta credencial puede actuar: `id`, `name`, `number` (E.164) y `state`. El mismo conjunto que `GET /v1/numbers` devuelve para esta credencial. |
+| `numbers[].state` | string | `OPEN` (conectado), `PARTIAL` (parte de las conexiones está caída), `DISCONNECTED` o `SHADOWBAN`. Solo `OPEN` significa conectado; el mismo valor de `GET /v1/numbers`. |
+| `plan` | object \| null | El plan del workspace, los límites y el costo del próximo número. Consulta [Plan](#plan). Ausente cuando esta credencial no puede ver la facturación; `null` cuando no se pudo leer ahora. |
+
+## Plan
+
+`plan` solo aparece cuando la credencial cubre todo el workspace **y** puede ver la facturación: una clave de API del workspace, o un token OAuth o clave de cuenta de un `OWNER` o `ADMIN`. Nunca aparece para una clave de número ni para un acceso limitado a números elegidos.
+
+```json
+{
+  "plan": {
+    "name": "ENTERPRISE",
+    "numbers": { "used": 6, "included": 13, "available": 7 },
+    "nextNumber": { "allowed": true, "dueOnConnect": 0, "monthly": 0, "currency": "BRL" },
+    "messages": null,
+    "sendingBlocked": null
+  }
+}
+```
+
+| Campo | Tipo | Descripción |
+| --- | --- | --- |
+| `name` | string | El plan, por ejemplo `FREE` o `ENTERPRISE`. |
+| `numbers` | object | `used` (usados), `included` (incluidos: plan más números extra) y `available` (disponibles). Un número creado que nunca se conectó no ocupa un cupo. |
+| `nextNumber` | object \| null | Cuánto cuesta un número más. `null` cuando no se pudo determinar el costo. |
+| `nextNumber.allowed` | boolean | Si el workspace puede agregar un número ahora. |
+| `nextNumber.reason` | string | Solo cuando `allowed` es `false`: `PLAN_NUMBER_LIMIT_REACHED` o `INSUFFICIENT_FUNDS`. |
+| `nextNumber.dueOnConnect` | number | Lo que se cobra cuando el número se conecta por primera vez; `0` es gratis. Es una **estimación en el momento de la llamada**: el cobro se calcula cuando el número se conecta. Ausente con `PLAN_NUMBER_LIMIT_REACHED`. |
+| `nextNumber.monthly` | number | Lo que el número agrega por mes. Ausente con `PLAN_NUMBER_LIMIT_REACHED`. |
+| `nextNumber.currency` | string | `BRL` o `USD`. Ausente con `PLAN_NUMBER_LIMIT_REACHED`. |
+| `messages` | object \| null | `used` y `limit` de los mensajes del plan, o `null` cuando el plan no tiene límite de mensajes. |
+| `sendingBlocked` | string \| null | Lo que impide que todo el workspace envíe: `BILLING_SUSPENDED`, `NO_ACTIVE_SUBSCRIPTION` o `MESSAGE_LIMIT_REACHED`. `null` cuando nada lo impide. |
 
 La respuesta nunca incluye usuario, id de clave ni secreto.
 
