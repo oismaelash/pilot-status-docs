@@ -42,11 +42,15 @@ Recupere mensagens de conversas de **GRUPO** para o número conectado.
   Resultados por página (1–100).
 </ParamField>
 
+<ParamField query="includeDeleted" default="false" type="string">
+  `true` ou `false`. Com `true`, as mensagens apagadas também voltam: mantêm o envelope, com `deletedAt` preenchido e `text` e `media` `null`. Qualquer outro valor retorna `400 INVALID_INCLUDE_DELETED`.
+</ParamField>
+
 Tanto `startDate` quanto `endDate` são opcionais individualmente. Quando fornecidos, cada um deve ser uma string ISO 8601 válida e `startDate` não pode ser posterior a `endDate`; caso contrário, `400 INVALID_DATE_RANGE` é retornado.
 
 Os resultados são ordenados por `createdAt` de forma decrescente (mais recentes primeiro).
 
-Mensagens apagadas não são listadas: uma mensagem apagada no chat do painel, ou apagada para todos num número QR Code, sai da lista. Não há parâmetro para incluí-las.
+Por padrão, mensagens apagadas não são listadas: uma mensagem apagada no chat do painel, ou apagada para todos num número QR Code, sai da lista. Passe `includeDeleted=true` para incluí-las, com `deletedAt` preenchido e `text` e `media` `null`. Esse parâmetro existe só neste endpoint, não em [`GET /v1/messages/history`](/pt-BR/api/messages/history).
 
 ## Efeito do modo PII
 
@@ -99,6 +103,9 @@ curl "https://pilotstatus.com.br/v1/messages/group?startDate=2026-06-01T00:00:00
       "providerTimestamp": "2026-06-27T09:30:00.000Z",
       "createdAt": "2026-06-27T09:30:00.400Z",
       "editedAt": null,
+      "deletedAt": null,
+      "internalMessageId": null,
+      "forwarded": false,
       "referral": null
     }
   ],
@@ -133,6 +140,9 @@ curl "https://pilotstatus.com.br/v1/messages/group?startDate=2026-06-01T00:00:00
       "providerTimestamp": "2026-06-27T09:30:00.000Z",
       "createdAt": "2026-06-27T09:30:00.400Z",
       "editedAt": null,
+      "deletedAt": null,
+      "internalMessageId": null,
+      "forwarded": false,
       "referral": null,
       "redacted": true
     }
@@ -238,6 +248,18 @@ Cada item tem o mesmo formato dos itens de [`GET /v1/messages/history`](/pt-BR/a
   ISO 8601 (UTC) — quando o contato editou esta mensagem pela última vez; `text` já traz o texto editado. `null` se a mensagem nunca foi editada.
 </ResponseField>
 
+<ResponseField name="deletedAt" type="string | null">
+  ISO 8601 (UTC) — quando a mensagem foi apagada. `null` se não foi apagada. Mensagens apagadas só aparecem em `GET /v1/messages/group` com `includeDeleted=true`.
+</ResponseField>
+
+<ResponseField name="internalMessageId" type="string | null">
+  Só em mensagens enviadas: o id da mensagem que a Pilot Status enviou — o mesmo valor de `data.internalMessageId` nos [webhooks de status](/pt-BR/api/webhooks/events). `null` em mensagens recebidas.
+</ResponseField>
+
+<ResponseField name="forwarded" type="boolean">
+  `true` quando o WhatsApp marcou a mensagem como encaminhada.
+</ResponseField>
+
 <ResponseField name="referral" type="object | null">
   Origem de anúncio Click-to-WhatsApp da mensagem, quando ela veio de um anúncio (números oficiais) — o mesmo objeto descrito em [`GET /v1/referrals`](/pt-BR/api/referrals). `null` caso contrário.
 </ResponseField>
@@ -248,6 +270,7 @@ Cada item tem o mesmo formato dos itens de [`GET /v1/messages/history`](/pt-BR/a
 
 ## Erros comuns
 
+- `400 INVALID_INCLUDE_DELETED` — `includeDeleted` não é `true` nem `false` (`"includeDeleted must be true or false | includeDeleted deve ser true ou false"`).
 - `400 INVALID_DATE_RANGE` — `startDate` ou `endDate` não é uma string ISO 8601 válida, ou `startDate > endDate`.
 - `400 INVALID_PAGINATION` — `page × pageSize` acima de `10000`; restrinja as datas em vez de paginar mais.
 - `400 NUMBER_NOT_FOUND` — a credencial não indica nenhum número de WhatsApp.
