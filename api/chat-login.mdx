@@ -7,10 +7,11 @@ mode: "wide"
 
 # Login by chat (no browser)
 
-Agents and scripts without a browser can get a workspace API key from a 6-digit code sent to the user's WhatsApp or e-mail. The flow has up to three public calls (`start`, `verify`, `keys`) and one authenticated call to renew the key (`renew`).
+Agents and scripts without a browser can get a workspace API key from a 6-digit code sent to the user's WhatsApp or e-mail. The flow has up to five public calls (`start`, `verify`, `keys` and, to confirm a second contact, `signup/contact` and `signup/complete`) and one authenticated call to renew the key (`renew`).
 
 - Keys last **30 days** by default (maximum **90**).
 - Only workspace members with the `ADMIN` or `OWNER` role get keys.
+- **A confirmed WhatsApp is required.** New people, and accounts without one, confirm a second contact in step 4.
 - Being removed from the workspace, or moved to a role that cannot manage API keys, revokes the person's login-by-chat keys there.
 - The raw key appears **only in the response**: store it immediately.
 - The workspace owner is always notified when a key is created.
@@ -28,14 +29,21 @@ curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/start" \
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `identifier` | string | yes | The user's phone number (E.164) or e-mail. |
-| `client` | string | no | Name of the agent or script asking for the key. |
+| `client` | string | no | Name of the agent or script asking for the key, shown to the user (up to 40 characters). Names posing as Pilot Status, a support team, WhatsApp, Meta or Facebook are refused. |
 | `lang` | string | no | Language of the code message: `pt`, `en` or `es`. |
 
 Response:
 
 ```json
-{ "loginId": "Zm9vYmFyLWxvZ2luLWlkLTAwMDAwMDAw", "channel": "whatsapp", "expiresIn": 600 }
+{
+  "loginId": "Zm9vYmFyLWxvZ2luLWlkLTAwMDAwMDAw",
+  "channel": "whatsapp",
+  "expiresIn": 600,
+  "terms": { "notice": "By signing in or signing up, you accept the Pilot Status Terms of Service and Privacy Policy.", "termsUrl": "https://pilotstatus.com.br/terms", "privacyUrl": "https://pilotstatus.com.br/privacy" }
+}
 ```
+
+Show the person `terms.notice` before asking for the code. `verify` returns `terms` too.
 
 ## 2. Verify the code
 
@@ -92,7 +100,41 @@ curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/keys" \
 
 The response has the same `keys` array as `verify`.
 
-## 4. Renew the key
+## 4. Confirm a second contact
+
+`verify` answers `409` when the code is right but one more contact must be confirmed. No key is created yet:
+
+```json
+{
+  "code": "CHAT_LOGIN_SIGNUP_REQUIRED",
+  "signupToken": "c2lnbnVwLXRva2VuLTAwMDAwMDAw",
+  "expiresIn": 1800,
+  "secondContact": "email"
+}
+```
+
+- `CHAT_LOGIN_SIGNUP_REQUIRED`: there is no account yet. It is created only after the WhatsApp number and the e-mail are both confirmed.
+- `CHAT_LOGIN_WHATSAPP_REQUIRED`: the account exists but has no confirmed WhatsApp. `secondContact` is `whatsapp`.
+
+Send a code to the contact named in `secondContact` (`POST /v1/auth/chat-login/signup/contact`, at most 3 sends):
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/signup/contact" \
+  -H "Content-Type: application/json" \
+  -d '{ "signupToken": "c2lnbnVwLXRva2VuLTAwMDAwMDAw", "contact": "ana@example.com" }'
+```
+
+Then confirm it (`POST /v1/auth/chat-login/signup/complete`):
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/signup/complete" \
+  -H "Content-Type: application/json" \
+  -d '{ "signupToken": "c2lnbnVwLXRva2VuLTAwMDAwMDAw", "code": "123456" }'
+```
+
+The response has `keys` or, for an existing account with several workspaces, `selectionToken` and `workspaces` (step 3). Optional fields: `expiresInDays` and, for a new account, `attribution` (`ref`, `utm_source`, `utm_medium`, `utm_campaign`).
+
+## 5. Renew the key
 
 `POST /v1/auth/chat-login/renew` — authenticated with the chat-login key itself. Extends it by up to 30 days, never past 90 days from creation.
 
@@ -104,6 +146,24 @@ curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/renew" \
 ```json
 { "keyId": "cm0keyid000000000000000000", "expiresAt": "2027-02-04T12:00:00.000Z" }
 ```
+
+## 6. How did you hear about us (optional)
+
+`POST /v1/auth/chat-login/heard-from` — authenticated with the chat-login key or an OAuth token. Once per account; skipping it is fine.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/heard-from" \
+  -H "x-api-key: ps_your_new_key" \
+  -H "Content-Type: application/json" \
+  -d '{ "heardFrom": "referral", "heardFromDetail": "Maria" }'
+```
+
+`heardFrom`: `ai_assistant`, `search`, `youtube`, `social`, `blog`, `discord`, `whatsapp_group`, `referral`, `ad` or `other`. `heardFromDetail` (2 to 80 characters) is required for `ai_assistant`, `social`, `referral` and `other`, and refused for the rest.
+
+## Limits
+
+- Per phone number or e-mail: 3 codes per hour and 6 per day.
+- Per IP address: 10 unconfirmed codes per hour and 40 per day (a confirmed code stops counting), and at most 60 codes per hour and 300 per day in all.
 
 ## Errors
 
@@ -120,6 +180,13 @@ curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/renew" \
 | `422` | `WHATSAPP_LOGIN_NOT_ON_WHATSAPP` | The phone number is not on WhatsApp. |
 | `409` | `WORKSPACE_KEY_LIMIT_REACHED` | The workspace reached its key limit. |
 | `409` | `ACCOUNT_MERGED` | The account was merged into another one. |
+| `409` | `CHAT_LOGIN_SIGNUP_REQUIRED` | No account yet: do step 4. |
+| `409` | `CHAT_LOGIN_WHATSAPP_REQUIRED` | The account has no confirmed WhatsApp: do step 4. |
+| `400` | `CHAT_LOGIN_CONTACT_INVALID` | `contact` is not the channel named in `secondContact`. |
+| `400` | `CHAT_LOGIN_CONTACT_REQUIRED` | No code is pending: call `signup/contact`. |
+| `409` | `CHAT_LOGIN_CONTACT_IN_USE` | The contact belongs to another account. Give another one, or log in with it. |
+| `409` | `HEARD_FROM_ALREADY_ANSWERED` | The question was already answered. |
+| `403` | `CHAT_LOGIN_HEARD_FROM_NOT_ALLOWED` | This credential cannot answer the question. |
 | `401` | `CHAT_LOGIN_KEY_REVOKED` | The key being renewed was revoked or has expired (keys never live past 90 days from creation: log in again). |
 | `403` | `CHAT_LOGIN_KEY_NOT_RENEWABLE` | The key was not created by login by chat (an account key or OAuth token cannot be renewed here), or its creator can no longer create keys in the workspace. |
 
@@ -127,6 +194,7 @@ curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/renew" \
 
 - **Node (0.39.0+):** `client.auth.chatLoginStart`, `chatLoginVerify`, `chatLoginKeys`, `chatLoginRenew` (build the client without `apiKey`).
 - **Python (3.5.0+):** `client.auth.chat_login_start`, `chat_login_verify`, `chat_login_keys`, `chat_login_renew`.
+- **Second contact:** Node 0.40.0+ `chatLoginSignupContact`, `chatLoginSignupComplete`, `chatLoginHeardFrom`; Python 3.6.0+ `chat_login_signup_contact`, `chat_login_signup_complete`, `chat_login_heard_from`; CLI 0.6.0+ `login --code --signup-token` and `heard-from`.
 - **CLI:** `pilot-status login --code` and `pilot-status login --renew`.
 
 Not available in MCP (it uses OAuth) or n8n (use an API key).
