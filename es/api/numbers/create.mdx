@@ -166,7 +166,7 @@ Errores:
 - `403 NUMBERS_GRANT_NOT_ALLOWED`: las autorizaciones OAuth por número no pueden aprovisionar números.
 - `403 PERMISSION_DENIED`: token OAuth o clave de cuenta de un usuario por debajo de Admin (`numbers:connect`).
 - `409`: "Number already exists" (el número ya existe).
-- `409 NUMBER_SOFT_DELETED`: solo `POST /v1/numbers`: el teléfono se eliminó en este workspace y está dentro de su ventana de 30 días; el cuerpo trae `numberId` y `restorableUntil`. Una clave de número nunca recibe esta respuesta: se rechaza antes con `403 NUMBER_KEY_CANNOT_CREATE_NUMBER`. Consulta la sección DELETE más abajo.
+- `409 NUMBER_SOFT_DELETED`: solo `POST /v1/numbers`: el teléfono se eliminó en este workspace y está dentro de su ventana de 30 días; el cuerpo trae `numberId` y `restorableUntil`. En ambas respuestas `409`, un celular brasileño con y sin el noveno dígito es el mismo teléfono. Una clave de número nunca recibe esta respuesta: se rechaza antes con `403 NUMBER_KEY_CANNOT_CREATE_NUMBER`. Consulta la sección DELETE más abajo.
 - `502`: solo `POST /v1/numbers`: `{ "error": "Failed to create instance", "details": "Upstream provider returned …" }`. No se conserva nada.
 
 ### Errores de capacidad y cómo resolverlos
@@ -278,7 +278,7 @@ curl -X POST "https://pilotstatus.com.br/v1/numbers/wa_abc/restore" \
 El cuerpo trae el `id` del número restaurado. Recupera el número dentro de su ventana de 30 días, con el mismo id, claves de API, webhooks e historial. Restaura el **registro, no la conexión**: el dispositivo cerró sesión al eliminar, así que vuelve a conectarlo después con `GET /v1/numbers/{id}/connect` (o vuelve a aprovisionar un número de Meta). Una restauración exitosa emite `number.restored` a los webhooks del número.
 
 * **`404`** con `code: RESTORE_WINDOW_EXPIRED` una vez que pasaron los 30 días.
-* **`409 NUMBER_ALREADY_ACTIVE`** cuando el mismo teléfono se volvió a conectar mientras tanto: usa el número activo.
+* **`409 NUMBER_ALREADY_ACTIVE`** cuando el mismo teléfono se volvió a conectar mientras tanto, con o sin el noveno dígito brasileño: usa el número activo.
 * **Restaurar un número que ya se había conectado puede generar un cobro.** Ese número vuelve a contar en tu cantidad de números. Si eso lleva al workspace por encima de la capacidad que pagó, se cobra un número adicional al restaurar, prorrateado por el resto del ciclo. Cuando eso no se puede pagar, recibes **`422 INSUFFICIENT_FUNDS`** (o `PLAN_NUMBER_LIMIT_REACHED`) con `proratedTotal` y `walletBalance`, no se cobra nada y el número sigue eliminado. Reintentar la misma restauración nunca cobra dos veces.
 * **Restaurar un número que nunca se conectó no cuesta nada.** Todavía no cuenta, y se cobra en su [primera conexión](/es/api/extra-numbers#se-cobra-al-conectar-por-primera-vez), como cualquier otro.
 
