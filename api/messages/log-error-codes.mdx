@@ -49,7 +49,7 @@ Two changes work the other way. They change what is **recorded**, so they apply 
 | `EXPIRED_DEFERRED_TOO_LONG` | Every run of the message was only deferred (spacing of MARKETING sends, the number's throughput cap, or the warm-up after a reconnection) until 24 hours past its delivery deadline (`deliverUntil`), so it was failed with no send attempt. Not `EXPIRED_AFTER_ATTEMPTS`: nothing was tried. |
 | `NEVER_ATTEMPTED_MAX_AGE_EXCEEDED` | Message remained QUEUED for 7 days with zero send attempts (instance was offline the entire time); reconciler marked it as a definitive failure. |
 | `MESSAGE_RECOVERY_FAILED` | This message was not sent because of an internal failure on our side while queuing it. Your number has no problem and nothing needs to be reconnected; send the message again. Pilot Status fails the message instead of sending an incomplete copy of it (for example, raw template variables or a message without its template). |
-| `MESSAGE_EXPIRED` | Legacy: deliverUntil expiration or internal message expired pattern not covered by the codes above. |
+| `MESSAGE_EXPIRED` | The `deliverUntil` you set passed before the message was sent, so it was not sent. Also covers other expirations that do not match the codes above. |
 
 ## Template and message composition
 
@@ -256,6 +256,7 @@ Two values sit next to it and are **not** this page's code: the reconciler's top
 | The message could not be put back on the send queue intact (reconciler) | Flat, with `code: "MESSAGE_RECOVERY_FAILED"` | `MESSAGE_RECOVERY_FAILED` |
 | A `SENT` message whose delivery was never confirmed could not be resent intact: a template on an unofficial number (sent-message delivery check, since 2026-10-21) | Flat, with `code: "MESSAGE_RECOVERY_FAILED"` | `MESSAGE_RECOVERY_FAILED` |
 | The same on an official number, or an official number's send job reached the send worker without its Meta identity while the number has live Meta credentials | None — **no webhook at all**: it is an official number, so no `message.failed` is dispatched, and nothing reached Meta, so no `statuses[]` arrives | `MESSAGE_RECOVERY_FAILED` |
+| The `deliverUntil` you set passed before the message was sent | Flat, with `code: "DELIVER_UNTIL_EXPIRED"` or no `code` | `MESSAGE_EXPIRED` |
 | Deadline had passed when the send was retried | Flat, no `code` | `EXPIRED_AFTER_ATTEMPTS`, or `EXPIRED_DEFERRED_TOO_LONG` when every run was only deferred |
 | The destination is not on WhatsApp | Worker (`data.errorCode`) | `WHATSAPP_NOT_EXIST` |
 | WhatsApp refused the connection's sends (shadowban, error 463) | Worker (`data.errorCode`) | `WEB_SHADOWBAN` |

@@ -49,7 +49,7 @@ Dos cambios funcionan al revés. Cambian lo que se **registra**, así que solo s
 | `EXPIRED_DEFERRED_TOO_LONG` | Cada ejecución del mensaje solo se pospuso (espaciado de envíos MARKETING, el tope de throughput del número o el calentamiento después de una reconexión) hasta 24 horas después de su plazo de entrega (`deliverUntil`), así que se marcó como fallido sin intento de envío. No es `EXPIRED_AFTER_ATTEMPTS`: no se intentó nada. |
 | `NEVER_ATTEMPTED_MAX_AGE_EXCEEDED` | El mensaje permaneció QUEUED durante 7 días sin ningún intento de envío (la instancia estuvo desconectada todo el tiempo); el reconciliador lo marcó como falla definitiva. |
 | `MESSAGE_RECOVERY_FAILED` | Este mensaje no se envió por una falla interna de nuestro lado al encolarlo. Tu número no tiene ningún problema y no hace falta reconectar nada; envía el mensaje de nuevo. Pilot Status marca el mensaje como fallido en lugar de enviar una copia incompleta (por ejemplo, variables de plantilla sin reemplazar o un mensaje sin su plantilla). |
-| `MESSAGE_EXPIRED` | Heredado: vencimiento de deliverUntil o patrón interno de mensaje vencido no cubierto por los códigos anteriores. |
+| `MESSAGE_EXPIRED` | El `deliverUntil` que definiste pasó antes del envío, así que el mensaje no se envió. También cubre otros vencimientos que no corresponden a los códigos anteriores. |
 
 ## Plantilla y composición del mensaje
 
@@ -256,6 +256,7 @@ Dos valores están junto a él y **no** son el código de esta página: el `code
 | El mensaje no se pudo devolver íntegro a la cola de envío (reconciliador) | Plana, con `code: "MESSAGE_RECOVERY_FAILED"` | `MESSAGE_RECOVERY_FAILED` |
 | Un mensaje `SENT` cuya entrega nunca se confirmó no se pudo reenviar íntegro: una plantilla en un número no oficial (verificación de entrega de mensajes enviados, desde el 2026-10-21) | Plana, con `code: "MESSAGE_RECOVERY_FAILED"` | `MESSAGE_RECOVERY_FAILED` |
 | Lo mismo en un número oficial, o el job de envío de un número oficial llegó al worker de envío sin su identidad de Meta mientras el número tiene credenciales de Meta vigentes | Ninguna: **ningún webhook**: es un número oficial, así que no se despacha `message.failed`, y nada llegó a Meta, así que no llega ningún `statuses[]` | `MESSAGE_RECOVERY_FAILED` |
+| El `deliverUntil` que definiste pasó antes del envío del mensaje | Plana, con `code: "DELIVER_UNTIL_EXPIRED"` o sin `code` | `MESSAGE_EXPIRED` |
 | El plazo ya había pasado cuando se reintentó el envío | Plana, sin `code` | `EXPIRED_AFTER_ATTEMPTS`, o `EXPIRED_DEFERRED_TOO_LONG` cuando cada ejecución solo se pospuso |
 | El destino no está en WhatsApp | Worker (`data.errorCode`) | `WHATSAPP_NOT_EXIST` |
 | WhatsApp rechazó los envíos de la conexión (shadowban, error 463) | Worker (`data.errorCode`) | `WEB_SHADOWBAN` |
