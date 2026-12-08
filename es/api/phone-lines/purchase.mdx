@@ -105,7 +105,7 @@ Los números son **independientes**. Cada uno se cobra y se adquiere por separad
 
 | `code` del ítem | Qué ocurrió | ¿Se cobró? | Qué hacer |
 | --- | --- | --- | --- |
-| `REQUEST_ALREADY_PROCESSED` | Este `Idempotency-Key` ya se usó para este número en la última hora, sin importar el resultado de ese intento. | No por esta solicitud. | Revisa `GET /v1/phone-lines`. Para volver a intentar un número fallido, usa una clave **nueva**. |
+| `REQUEST_ALREADY_PROCESSED` | Este `Idempotency-Key` ya se usó para este número, sin importar el resultado de ese intento. | No por esta solicitud. | Revisa `GET /v1/phone-lines`. Para volver a intentar un número fallido, usa una clave **nueva**. |
 | `NUMBER_UNAVAILABLE` | El número ya está tomado (por otro workspace, o ya por el tuyo), se está comprando en otra solicitud en este momento (incluida una tuya), o el operador ya no lo tiene. | No, o, si ya se había cobrado, se reembolsó a la billetera. | Busca de nuevo y elige otro. |
 | `PAYMENT_FAILED` | Los créditos más la tarjeta guardada no cubrieron el precio, o el cargo a la tarjeta no se concretó. | No: los créditos descontados se devolvieron. | Recarga o corrige la tarjeta y luego reintenta con una clave **nueva**. |
 | `PAYMENT_PROVIDER_ERROR` | El procesador de tarjetas no respondió, así que la tarjeta **puede** haber sido cobrada. | Billetera: no. Tarjeta: desconocido. | Revisa el estado de cuenta de tu tarjeta **antes** de reintentar: un reintento con una clave nueva es un cargo nuevo. |
@@ -165,18 +165,13 @@ Cualquier respuesta distinta de `200` significa que esta solicitud **no intentó
 
 El header `Idempotency-Key` es obligatorio porque un cliente al que esta solicitud le da timeout no tiene otra forma de saber si se movió dinero. Lo que garantiza, exactamente:
 
-- **La clave se registra por número, durante una hora.** Antes que nada, cada número se registra bajo _(tu workspace, la clave, el número)_. Durante la **hora** siguiente, enviar de nuevo la misma clave con ese número no cobra ni compra nada: el ítem responde `ok: false`, `REQUEST_ALREADY_PROCESSED`.
+- **La clave se registra por número, de forma permanente.** Antes que nada, cada número se registra bajo _(tu workspace, la clave, el número)_. A partir de ahí, enviar de nuevo la misma clave con ese número no cobra ni compra nada: el ítem responde `ok: false`, `REQUEST_ALREADY_PROCESSED`.
 - **Una repetición no devuelve el resultado original.** `REQUEST_ALREADY_PROCESSED` vuelve tanto si el primer intento compró el número como si falló. Para saber cuál fue, llama a [`GET /v1/phone-lines`](/es/api/phone-lines/list): un número comprado aparece en tu lista.
-- **Un número que falló queda bloqueado bajo esa clave durante la hora.** Después de un `PAYMENT_FAILED` recargas y reintentas, con una clave **nueva**, o el reintento responde `REQUEST_ALREADY_PROCESSED`.
-- **Pasada la hora, la clave se olvida.** Un número que compraste responde entonces `NUMBER_UNAVAILABLE` (es tuyo: no hay segundo cobro); un número que había fallado se intenta de nuevo. Para reintentar un número fallido, usa siempre una clave nueva.
+- **Un número que falló queda bloqueado bajo esa clave de forma definitiva.** Después de un `PAYMENT_FAILED` recargas y reintentas, con una clave **nueva**, o el reintento responde `REQUEST_ALREADY_PROCESSED`.
 - **Solo se protegen los números, no la solicitud.** Enviar la misma clave con un número _distinto_ compra ese número.
 - **Una solicitud rechazada por completo no registra nada.** Después de cualquier `400` o `403` de arriba, corrige la solicitud y reenvíala con la misma clave.
 - **Duplicados concurrentes.** Si dos entregas de la misma solicitud están en curso al mismo tiempo, cada número avanza en una de ellas; la otra recibe `REQUEST_ALREADY_PROCESSED` para él.
 - **Limitada a tu workspace.** La misma clave enviada por otro workspace nunca choca con la tuya.
-
-<Note>
-  El registro se guarda en una caché. Si esa caché no está disponible, la protección se omite en lugar de bloquear las compras: dos entregas de la misma solicitud que lleguen durante esa caída podrían cobrar ambas. Envía cada compra una sola vez y reintenta solo ante un timeout, un `5xx` o un error de red.
-</Note>
 
 ### Patrón de reintento recomendado
 
