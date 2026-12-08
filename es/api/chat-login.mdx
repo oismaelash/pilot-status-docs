@@ -7,10 +7,11 @@ mode: "wide"
 
 # Inicio de sesión por chat (sin navegador)
 
-Los agentes y scripts sin navegador pueden obtener una clave de API del workspace con un código de 6 dígitos enviado al WhatsApp o al correo del usuario. El flujo tiene hasta tres llamadas públicas (`start`, `verify`, `keys`) y una llamada autenticada para renovar la clave (`renew`).
+Los agentes y scripts sin navegador pueden obtener una clave de API del workspace con un código de 6 dígitos enviado al WhatsApp o al correo del usuario. El flujo tiene hasta cinco llamadas públicas (`start`, `verify`, `keys` y, para confirmar un segundo contacto, `signup/contact` y `signup/complete`) y una llamada autenticada para renovar la clave (`renew`).
 
 - Las claves duran **30 días** por defecto (máximo **90**).
 - Solo los miembros del workspace con rol `ADMIN` u `OWNER` reciben claves.
+- **Se necesita un WhatsApp confirmado.** Las personas nuevas, y las cuentas sin él, confirman un segundo contacto en el paso 4.
 - Salir del workspace, o pasar a un rol que no gestiona claves de API, revoca las claves de inicio de sesión por chat de la persona en ese workspace.
 - La clave completa aparece **solo en la respuesta**: guárdala de inmediato.
 - El dueño del workspace siempre recibe un aviso cuando se crea una clave.
@@ -28,14 +29,21 @@ curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/start" \
 | Campo | Tipo | Obligatorio | Descripción |
 | --- | --- | --- | --- |
 | `identifier` | string | sí | Teléfono (E.164) o correo del usuario. |
-| `client` | string | no | Nombre del agente o script que pide la clave. |
+| `client` | string | no | Nombre del agente o script que pide la clave, que se muestra al usuario (hasta 40 caracteres). Se rechazan los nombres que se hagan pasar por Pilot Status, un soporte, WhatsApp, Meta o Facebook. |
 | `lang` | string | no | Idioma del mensaje con el código: `pt`, `en` o `es`. |
 
 Respuesta:
 
 ```json
-{ "loginId": "Zm9vYmFyLWxvZ2luLWlkLTAwMDAwMDAw", "channel": "whatsapp", "expiresIn": 600 }
+{
+  "loginId": "Zm9vYmFyLWxvZ2luLWlkLTAwMDAwMDAw",
+  "channel": "whatsapp",
+  "expiresIn": 600,
+  "terms": { "notice": "Al iniciar sesión o registrarte, aceptas los Términos de Servicio y la Política de Privacidad de Pilot Status.", "termsUrl": "https://pilotstatus.com.br/terms", "privacyUrl": "https://pilotstatus.com.br/privacy" }
+}
 ```
+
+Muestra `terms.notice` a la persona antes de pedir el código. `verify` también devuelve `terms`.
 
 ## 2. Verificar el código
 
@@ -92,7 +100,41 @@ curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/keys" \
 
 La respuesta trae el mismo array `keys` que `verify`.
 
-## 4. Renovar la clave
+## 4. Confirmar un segundo contacto
+
+`verify` responde `409` cuando el código es correcto, pero falta confirmar un contacto más. Todavía no se crea ninguna clave:
+
+```json
+{
+  "code": "CHAT_LOGIN_SIGNUP_REQUIRED",
+  "signupToken": "c2lnbnVwLXRva2VuLTAwMDAwMDAw",
+  "expiresIn": 1800,
+  "secondContact": "email"
+}
+```
+
+- `CHAT_LOGIN_SIGNUP_REQUIRED`: todavía no hay cuenta. Se crea solo después de confirmar el WhatsApp y el correo.
+- `CHAT_LOGIN_WHATSAPP_REQUIRED`: la cuenta existe, pero no tiene un WhatsApp confirmado. `secondContact` es `whatsapp`.
+
+Envía un código al contacto indicado en `secondContact` (`POST /v1/auth/chat-login/signup/contact`, 3 envíos como máximo):
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/signup/contact" \
+  -H "Content-Type: application/json" \
+  -d '{ "signupToken": "c2lnbnVwLXRva2VuLTAwMDAwMDAw", "contact": "ana@ejemplo.com" }'
+```
+
+Después, confírmalo (`POST /v1/auth/chat-login/signup/complete`):
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/signup/complete" \
+  -H "Content-Type: application/json" \
+  -d '{ "signupToken": "c2lnbnVwLXRva2VuLTAwMDAwMDAw", "code": "123456" }'
+```
+
+La respuesta trae `keys` o, en una cuenta existente con varios workspaces, `selectionToken` y `workspaces` (paso 3). Campos opcionales: `expiresInDays` y, en una cuenta nueva, `attribution` (`ref`, `utm_source`, `utm_medium`, `utm_campaign`).
+
+## 5. Renovar la clave
 
 `POST /v1/auth/chat-login/renew` — autenticada con la propia clave del inicio de sesión por chat. La extiende hasta 30 días, nunca más allá de 90 días desde su creación.
 
@@ -104,6 +146,24 @@ curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/renew" \
 ```json
 { "keyId": "cm0keyid000000000000000000", "expiresAt": "2027-02-04T12:00:00.000Z" }
 ```
+
+## 6. Cómo conociste Pilot Status (opcional)
+
+`POST /v1/auth/chat-login/heard-from` — autenticada con la clave del inicio de sesión por chat o un token OAuth. Una vez por cuenta; se puede omitir.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/heard-from" \
+  -H "x-api-key: ps_tu_nueva_clave" \
+  -H "Content-Type: application/json" \
+  -d '{ "heardFrom": "referral", "heardFromDetail": "Maria" }'
+```
+
+`heardFrom`: `ai_assistant`, `search`, `youtube`, `social`, `blog`, `discord`, `whatsapp_group`, `referral`, `ad` u `other`. `heardFromDetail` (de 2 a 80 caracteres) es obligatorio en `ai_assistant`, `social`, `referral` y `other`, y se rechaza en los demás.
+
+## Límites
+
+- Por teléfono o correo: 3 códigos por hora y 6 por día.
+- Por dirección IP: 10 códigos sin confirmar por hora y 40 por día (un código confirmado deja de contar), y como máximo 60 códigos por hora y 300 por día en total.
 
 ## Errores
 
@@ -120,6 +180,13 @@ curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/renew" \
 | `422` | `WHATSAPP_LOGIN_NOT_ON_WHATSAPP` | El teléfono no está en WhatsApp. |
 | `409` | `WORKSPACE_KEY_LIMIT_REACHED` | El workspace alcanzó su límite de claves. |
 | `409` | `ACCOUNT_MERGED` | La cuenta se unificó con otra. |
+| `409` | `CHAT_LOGIN_SIGNUP_REQUIRED` | Todavía no hay cuenta: haz el paso 4. |
+| `409` | `CHAT_LOGIN_WHATSAPP_REQUIRED` | La cuenta no tiene un WhatsApp confirmado: haz el paso 4. |
+| `400` | `CHAT_LOGIN_CONTACT_INVALID` | `contact` no es del canal indicado en `secondContact`. |
+| `400` | `CHAT_LOGIN_CONTACT_REQUIRED` | No hay ningún código pendiente: llama a `signup/contact`. |
+| `409` | `CHAT_LOGIN_CONTACT_IN_USE` | El contacto pertenece a otra cuenta. Indica otro o inicia sesión con él. |
+| `409` | `HEARD_FROM_ALREADY_ANSWERED` | La pregunta ya fue respondida. |
+| `403` | `CHAT_LOGIN_HEARD_FROM_NOT_ALLOWED` | Esta credencial no puede responder la pregunta. |
 | `401` | `CHAT_LOGIN_KEY_REVOKED` | La clave que se renueva fue revocada o venció (ninguna clave pasa de 90 días desde su creación: inicia sesión de nuevo). |
 | `403` | `CHAT_LOGIN_KEY_NOT_RENEWABLE` | La clave no se creó con el inicio de sesión por chat (una clave de cuenta o un token OAuth no se renueva aquí), o quien la creó ya no puede crear claves en el workspace. |
 
@@ -127,6 +194,7 @@ curl -X POST "https://pilotstatus.com.br/v1/auth/chat-login/renew" \
 
 - **Node (0.39.0+):** `client.auth.chatLoginStart`, `chatLoginVerify`, `chatLoginKeys`, `chatLoginRenew` (crea el cliente sin `apiKey`).
 - **Python (3.5.0+):** `client.auth.chat_login_start`, `chat_login_verify`, `chat_login_keys`, `chat_login_renew`.
+- **Segundo contacto:** Node 0.40.0+ `chatLoginSignupContact`, `chatLoginSignupComplete`, `chatLoginHeardFrom`; Python 3.6.0+ `chat_login_signup_contact`, `chat_login_signup_complete`, `chat_login_heard_from`; CLI 0.6.0+ `login --code --signup-token` y `heard-from`.
 - **CLI:** `pilot-status login --code` y `pilot-status login --renew`.
 
 No disponible en MCP (usa OAuth) ni en n8n (usa una clave de API).
