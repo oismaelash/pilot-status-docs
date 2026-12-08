@@ -105,7 +105,7 @@ Os números são **independentes**. Cada um é cobrado e adquirido separadamente
 
 | `code` do item | O que aconteceu | Cobrado? | O que fazer |
 | --- | --- | --- | --- |
-| `REQUEST_ALREADY_PROCESSED` | Esta `Idempotency-Key` já foi usada para este número na última hora — qualquer que tenha sido o resultado daquela tentativa. | Não por esta requisição. | Confira `GET /v1/phone-lines`. Para tentar de novo um número que falhou, use uma chave **nova**. |
+| `REQUEST_ALREADY_PROCESSED` | Esta `Idempotency-Key` já foi usada para este número — qualquer que tenha sido o resultado daquela tentativa. | Não por esta requisição. | Confira `GET /v1/phone-lines`. Para tentar de novo um número que falhou, use uma chave **nova**. |
 | `NUMBER_UNAVAILABLE` | O número já pertence a uma linha (de outro workspace, ou já do seu), está sendo comprado em outra requisição neste momento (inclusive sua), ou a operadora não o tem mais. | Não — ou, se já tinha sido cobrado, estornado para a carteira. | Busque de novo e escolha outro. |
 | `PAYMENT_FAILED` | Créditos mais cartão salvo não cobriram o preço, ou a cobrança no cartão não foi concluída. | Não — os créditos descontados foram devolvidos. | Recarregue ou corrija o cartão e tente de novo com uma chave **nova**. |
 | `PAYMENT_PROVIDER_ERROR` | O processador do cartão não respondeu, então o cartão **pode** ter sido cobrado. | Carteira: não. Cartão: incerto. | Confira a fatura do cartão **antes** de tentar de novo — uma nova tentativa com chave nova é uma nova cobrança. |
@@ -165,18 +165,13 @@ Qualquer resposta diferente de `200` significa que **nenhum número foi tentado*
 
 O cabeçalho `Idempotency-Key` é obrigatório porque um cliente que recebe timeout nesta requisição não tem outra forma de saber se houve movimentação de dinheiro. O que ele garante, exatamente:
 
-- **A chave é rastreada por número, durante uma hora.** Antes de qualquer coisa, cada número é registrado sob _(seu workspace, a chave, o número)_. Durante a **hora** seguinte, enviar de novo a mesma chave com esse número não cobra nada e não compra nada: o item responde `ok: false`, `REQUEST_ALREADY_PROCESSED`.
+- **A chave é registrada por número, de forma permanente.** Antes de qualquer coisa, cada número é registrado sob _(seu workspace, a chave, o número)_. A partir daí, enviar de novo a mesma chave com esse número não cobra nada e não compra nada: o item responde `ok: false`, `REQUEST_ALREADY_PROCESSED`.
 - **Uma repetição não devolve o resultado original.** `REQUEST_ALREADY_PROCESSED` volta tanto se a primeira tentativa comprou o número quanto se ela falhou. Para saber qual foi o caso, chame [`GET /v1/phone-lines`](/pt-BR/api/phone-lines/list): um número comprado está na sua lista.
-- **Um número que falhou fica travado sob essa chave durante a hora.** Depois de um `PAYMENT_FAILED`, você recarrega e tenta de novo — com uma chave **nova**, senão a nova tentativa responde `REQUEST_ALREADY_PROCESSED`.
-- **Depois da hora, a chave é esquecida.** Um número que você comprou passa a responder `NUMBER_UNAVAILABLE` (ele é seu — não há segunda cobrança); um número que tinha falhado é tentado de novo. Para repetir um número que falhou, use sempre uma chave nova.
+- **Um número que falhou fica travado sob essa chave em definitivo.** Depois de um `PAYMENT_FAILED`, você recarrega e tenta de novo — com uma chave **nova**, senão a nova tentativa responde `REQUEST_ALREADY_PROCESSED`.
 - **Só os números são protegidos, não a requisição.** Enviar a mesma chave com um número _diferente_ compra esse número.
 - **Uma requisição recusada por inteiro não registra nada.** Depois de qualquer `400` ou `403` acima, corrija a requisição e reenvie-a com a mesma chave.
 - **Duplicatas simultâneas.** Se dois envios da mesma requisição estiverem em andamento ao mesmo tempo, cada número segue em um deles; o outro recebe `REQUEST_ALREADY_PROCESSED` para esse número.
 - **Restrita ao seu workspace.** A mesma chave enviada por outro workspace nunca colide com a sua.
-
-<Note>
-  O registro fica em um cache. Se esse cache estiver indisponível, a proteção deixa de ser aplicada, para não bloquear as compras — dois envios da mesma requisição que cheguem durante uma indisponibilidade dessas podem gerar duas cobranças. Envie cada compra uma única vez e tente de novo só em caso de timeout, `5xx` ou erro de rede.
-</Note>
 
 ### Padrão recomendado de retentativa
 

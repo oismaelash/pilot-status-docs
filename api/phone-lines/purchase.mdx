@@ -105,7 +105,7 @@ The numbers are **independent**. Each one is charged and acquired on its own, in
 
 | Item `code` | What happened | Charged? | What to do |
 | --- | --- | --- | --- |
-| `REQUEST_ALREADY_PROCESSED` | This `Idempotency-Key` was already used for this number within the last hour — whatever that attempt's outcome was. | Not by this request. | Check `GET /v1/phone-lines`. To try a failed number again, use a **new** key. |
+| `REQUEST_ALREADY_PROCESSED` | This `Idempotency-Key` was already used for this number — whatever that attempt's outcome was. | Not by this request. | Check `GET /v1/phone-lines`. To try a failed number again, use a **new** key. |
 | `NUMBER_UNAVAILABLE` | The number is already held (by another workspace, or already by yours), is being bought in another request at this moment (yours included), or the carrier no longer has it. | No — or, if it was already charged, refunded to the wallet. | Search again and pick another. |
 | `PAYMENT_FAILED` | Credits plus saved card did not cover the price, or the card charge did not go through. | No — credits taken were put back. | Top up or fix the card, then retry with a **new** key. |
 | `PAYMENT_PROVIDER_ERROR` | The card processor did not answer, so the card **may** have been charged. | Wallet: no. Card: unknown. | Check your card statement **before** retrying — a retry with a new key is a new charge. |
@@ -165,18 +165,13 @@ Anything other than `200` means **no number was attempted** by this request, wit
 
 The `Idempotency-Key` header is mandatory because a client that times out on this request has no other way to know whether money moved. What it guarantees, exactly:
 
-- **The key is tracked per number, for one hour.** Before anything else, each number is recorded under _(your workspace, the key, the number)_. For the next **hour**, sending the same key again with that number charges nothing and buys nothing: the item answers `ok: false`, `REQUEST_ALREADY_PROCESSED`.
+- **The key is tracked per number, permanently.** Before anything else, each number is recorded under _(your workspace, the key, the number)_. From then on, sending the same key again with that number charges nothing and buys nothing: the item answers `ok: false`, `REQUEST_ALREADY_PROCESSED`.
 - **A replay does not return the original result.** `REQUEST_ALREADY_PROCESSED` comes back whether the first attempt bought the number or failed. To know which, call [`GET /v1/phone-lines`](/api/phone-lines/list): a number that was bought is in your list.
-- **A number that failed is locked under that key for the hour.** After a `PAYMENT_FAILED` you top up and retry — with a **new** key, or the retry answers `REQUEST_ALREADY_PROCESSED`.
-- **After the hour the key is forgotten.** A number you bought then answers `NUMBER_UNAVAILABLE` (it is yours — there is no second charge); a number that had failed is attempted again. To retry a failed number, always use a new key.
+- **A number that failed is locked under that key for good.** After a `PAYMENT_FAILED` you top up and retry — with a **new** key, or the retry answers `REQUEST_ALREADY_PROCESSED`.
 - **Only the numbers are protected, not the request.** Sending the same key with a _different_ number buys that number.
 - **A request refused as a whole records nothing.** After any `400` or `403` above, fix the request and resend it with the same key.
 - **Concurrent duplicates.** If two deliveries of the same request are in flight together, each number proceeds in one of them; the other gets `REQUEST_ALREADY_PROCESSED` for it.
 - **Scoped to your workspace.** The same key sent by another workspace never collides with yours.
-
-<Note>
-  The record is kept in a cache. If that cache is unavailable, the protection is skipped rather than blocking purchases — two deliveries of the same request that land during such an outage could both charge. Send each purchase once and retry only on a timeout, a `5xx` or a network error.
-</Note>
 
 ### Recommended retry pattern
 
