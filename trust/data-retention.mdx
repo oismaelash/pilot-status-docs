@@ -27,16 +27,18 @@ Each WhatsApp number is configured independently with one of three modes (set on
 | --- | --- |
 | `STORE_INDEFINITE` | **(Default)** All inbound and outbound chat messages and conversations are stored indefinitely. |
 | `STORE_X_DAYS` | Messages and conversations are stored only for the last N days (`piiRetentionDays`, required integer \> 0). A daily job hard-deletes chat records older than the cutoff and redacts PII from older send-log entries. |
-| `RELAY_ONLY` | **Conversation content is not stored.** Inbound messages are still relayed — webhooks fire and the Chatwoot integration keeps working — but conversations and messages are recorded without content or contact details, and inbound media is not re-hosted. Outbound log rows are kept for billing/status only, with `null` payload and blank `destinationNumber`. |
+| `RELAY_ONLY` | **Conversation content is not stored.** Inbound messages are still relayed — webhooks fire and the Chatwoot integration keeps working — but conversations and messages are recorded without content or contact details. Outbound log rows are kept for billing/status only, with `null` payload and blank `destinationNumber`. |
 
 On `RELAY_ONLY` numbers, if a webhook delivery fails, we keep its content for up to 48 hours so it can be redelivered, then erase it.
+
+Numbers set not to store content keep sent and received files only temporarily: normally about 1 hour, at most 48 hours. Files uploaded with `POST /v1/media` stay available for 24 hours.
 
 ### Effect on the dashboard
 
 | Surface | `STORE_INDEFINITE` | `STORE_X_DAYS` | `RELAY_ONLY` |
 | --- | --- | --- | --- |
-| `/chat` | Full history | Last N days | Empty \+ "Messages are not stored for this number" banner |
-| `/logs` | Full history | Last N days | Empty \+ banner |
+| `/chat` | Full history | Last N days | Entries without content or contact details |
+| `/logs` | Full history | Last N days | Entries without content or contact details |
 
 ### Effect on v1 read endpoints
 
@@ -46,7 +48,7 @@ On `RELAY_ONLY` numbers, if a webhook delivery fails, we keep its content for up
 | --- | --- |
 | `STORE_INDEFINITE` | Normal results. |
 | `STORE_X_DAYS` | Only records within the window — for date-range queries the effective lower bound is `max(startDate, now − piiRetentionDays)`. |
-| `RELAY_ONLY` | Empty list with `{ "total": 0, "notice": "PII_RELAY_ONLY" }`. |
+| `RELAY_ONLY` | Every row comes back with `redacted: true`, without content or contact details, and the response carries `"notice": "PII_RELAY_ONLY"`. |
 
 ## Flow data
 

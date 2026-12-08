@@ -166,7 +166,7 @@ Errors:
 - `403 NUMBERS_GRANT_NOT_ALLOWED` — per-number OAuth grants cannot provision numbers.
 - `403 PERMISSION_DENIED` — OAuth token or account key of a user below Admin (`numbers:connect`).
 - `409` — "Number already exists".
-- `409 NUMBER_SOFT_DELETED` — `POST /v1/numbers` only: the phone was deleted in this workspace and is inside its 30-day window; the body carries `numberId` and `restorableUntil`. A number key never gets this answer: it is refused first with `403 NUMBER_KEY_CANNOT_CREATE_NUMBER`. See the DELETE section below.
+- `409 NUMBER_SOFT_DELETED` — `POST /v1/numbers` only: the phone was deleted in this workspace and is inside its 30-day window; the body carries `numberId` and `restorableUntil`. For both `409` answers, a Brazilian mobile with and without the 9th digit is the same phone. A number key never gets this answer: it is refused first with `403 NUMBER_KEY_CANNOT_CREATE_NUMBER`. See the DELETE section below.
 - `502` — `POST /v1/numbers` only: `{ "error": "Failed to create instance", "details": "Upstream provider returned …" }`. Nothing is kept.
 
 ### Capacity errors and what fixes them
@@ -278,7 +278,7 @@ curl -X POST "https://pilotstatus.com.br/v1/numbers/wa_abc/restore" \
 The body carries the restored number `id`. Brings the number back within its 30-day window, with the same id, API keys, webhooks and history. It restores the **record, not the connection** — the device was logged out on delete, so reconnect it afterwards with `GET /v1/numbers/{id}/connect` (or re-provision a Meta number). A successful restore emits `number.restored` to the number's webhooks.
 
 * **`404`** with `code: RESTORE_WINDOW_EXPIRED` once the 30 days are over.
-* **`409 NUMBER_ALREADY_ACTIVE`** when the same phone was reconnected in the meantime — use the active number.
+* **`409 NUMBER_ALREADY_ACTIVE`** when the same phone was reconnected in the meantime, with or without the Brazilian 9th digit — use the active number.
 * **Restoring a number that had already connected can charge.** Such a number goes back into your number count. If that takes the workspace past the capacity it has paid for, one extra number is charged at the restore, prorated for the rest of the cycle. When that cannot be paid, you get **`422 INSUFFICIENT_FUNDS`** (or `PLAN_NUMBER_LIMIT_REACHED`) with `proratedTotal` and `walletBalance`, nothing is charged, and the number stays deleted. Retrying the same restore never charges twice.
 * **A number that never connected costs nothing to restore.** It does not count yet, and it is charged at its [first connection](/api/extra-numbers#charged-at-the-first-connection), like any other.
 

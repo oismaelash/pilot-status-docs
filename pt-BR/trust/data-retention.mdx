@@ -27,16 +27,18 @@ Cada número de WhatsApp é configurado de forma independente com um dos três m
 | --- | --- |
 | `STORE_INDEFINITE` | **(Padrão)** Todas as mensagens de chat recebidas e enviadas e as conversas são armazenadas indefinidamente. |
 | `STORE_X_DAYS` | As mensagens e conversas são armazenadas apenas pelos últimos N dias (`piiRetentionDays`, inteiro obrigatório \> 0). Um job diário exclui permanentemente registros de chat mais antigos que o limite e redige a PII de entradas de log de envio mais antigas. |
-| `RELAY_ONLY` | **O conteúdo das conversas não é armazenado.** As mensagens recebidas ainda são retransmitidas — os webhooks disparam e a integração com o Chatwoot continua funcionando — mas as conversas e mensagens são registradas sem conteúdo nem dados do contato, e a mídia recebida não é re-hospedada. As linhas de log de envio são mantidas apenas para faturamento/status, com payload `null` e `destinationNumber` em branco. |
+| `RELAY_ONLY` | **O conteúdo das conversas não é armazenado.** As mensagens recebidas ainda são retransmitidas — os webhooks disparam e a integração com o Chatwoot continua funcionando — mas as conversas e mensagens são registradas sem conteúdo nem dados do contato. As linhas de log de envio são mantidas apenas para faturamento/status, com payload `null` e `destinationNumber` em branco. |
 
 Em números `RELAY_ONLY`, se a entrega de um webhook falhar, guardamos o conteúdo por até 48 horas para permitir o reenvio e depois o apagamos.
+
+Números configurados para não guardar conteúdo mantêm os arquivos enviados e recebidos só temporariamente: normalmente cerca de 1 hora, no máximo 48 horas. Arquivos enviados com `POST /v1/media` ficam disponíveis por 24 horas.
 
 ### Efeito no painel
 
 | Superfície | `STORE_INDEFINITE` | `STORE_X_DAYS` | `RELAY_ONLY` |
 | --- | --- | --- | --- |
-| `/chat` | Histórico completo | Últimos N dias | Vazio \+ banner "As mensagens não são armazenadas para este número" |
-| `/logs` | Histórico completo | Últimos N dias | Vazio \+ banner |
+| `/chat` | Histórico completo | Últimos N dias | Registros sem conteúdo nem dados do contato |
+| `/logs` | Histórico completo | Últimos N dias | Registros sem conteúdo nem dados do contato |
 
 ### Efeito nos endpoints de leitura v1
 
@@ -46,7 +48,7 @@ Em números `RELAY_ONLY`, se a entrega de um webhook falhar, guardamos o conteú
 | --- | --- |
 | `STORE_INDEFINITE` | Resultados normais. |
 | `STORE_X_DAYS` | Apenas registros dentro da janela — para consultas por intervalo de datas, o limite inferior efetivo é `max(startDate, now − piiRetentionDays)`. |
-| `RELAY_ONLY` | Lista vazia com `{ "total": 0, "notice": "PII_RELAY_ONLY" }`. |
+| `RELAY_ONLY` | Todas as linhas vêm com `redacted: true`, sem conteúdo nem dados do contato, e a resposta traz `"notice": "PII_RELAY_ONLY"`. |
 
 ## Dados de Flow
 
