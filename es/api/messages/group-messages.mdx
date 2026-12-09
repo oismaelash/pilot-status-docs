@@ -34,6 +34,10 @@ Obtén mensajes de conversaciones de **GRUPO** del número conectado.
   Fecha y hora ISO 8601. Filtra los mensajes creados **en o antes de** esta fecha.
 </ParamField>
 
+<ParamField query="groupId" type="string">
+  Lee solo este grupo: el id del grupo, el mismo valor que recibe [`POST /v1/messages/send`](/es/api/messages/send) y que [`GET /v1/conversations`](/es/api/conversations) devuelve como `groupId`. Un grupo que no existe en este número responde `200` con una lista vacía.
+</ParamField>
+
 <ParamField query="page" default="1" type="integer">
   Número de página (≥ 1).
 </ParamField>
@@ -95,7 +99,8 @@ curl "https://pilotstatus.com.br/v1/messages/group?startDate=2026-06-01T00:00:00
         "id": null,
         "url": "https://media.pilotstatus.com.br/abc123.jpg",
         "mimeType": "image/jpeg",
-        "fileName": null
+        "fileName": null,
+        "sizeBytes": 48213
       },
       "sentAt": null,
       "deliveredAt": null,
@@ -214,13 +219,14 @@ Cada elemento tiene la misma forma que los elementos de [`GET /v1/messages/histo
 </ResponseField>
 
 <ResponseField name="media" type="object | null">
-  Descriptor de multimedia `{ provider, id, url, mimeType, fileName }` cuando el mensaje lleva multimedia; `null` en caso contrario.
+  Descriptor de multimedia `{ provider, id, url, mimeType, fileName, sizeBytes }` cuando el mensaje lleva multimedia; `null` en caso contrario.
 
   - `media.provider`: `"META"` en números de Meta Cloud API, `"WEB"` en números de la API no oficial (conexión por código QR).
   - `media.id`: ID de multimedia de **Meta**. Se define en multimedia entrante `META`; pásalo a [`GET /v1/media/{mediaId}`](/es/api/media-download) para descargar los bytes; `null` para `WEB`.
-  - `media.url`: URL de descarga directa cuando está disponible. La multimedia entrante **META** se replica en el almacenamiento de Pilot Status (por eso los mensajes META suelen traer tanto `id` **como** `url`); los números web proporcionan su propio enlace. Mejor esfuerzo: puede ser `null`.
+  - `media.url`: enlace de descarga de Pilot Status, o `null`; nunca un enlace de terceros. Se abre **sin clave de API**, así que trátalo como privado: no lo compartas. El enlace puede responder `404` (el archivo ya no existe o todavía no está disponible) o `502` (inténtalo de nuevo).
   - `media.mimeType`: tipo MIME de la multimedia cuando se conoce (puede ser `null`).
   - `media.fileName`: nombre de archivo de la multimedia cuando se conoce (puede ser `null`).
+  - `media.sizeBytes`: tamaño del archivo en bytes; `null` cuando se desconoce (por ejemplo, en mensajes antiguos).
   - `media.isGif`: solo en mensajes de video: `true` cuando WhatsApp envió el video como GIF (se repite en bucle, sin sonido), `false` en caso contrario. Ausente en los demás tipos de mensaje.
 </ResponseField>
 
@@ -272,6 +278,7 @@ Cada elemento tiene la misma forma que los elementos de [`GET /v1/messages/histo
 
 - `400 INVALID_INCLUDE_DELETED` — `includeDeleted` no es `true` ni `false` (`"includeDeleted must be true or false | includeDeleted deve ser true ou false"`).
 - `400 INVALID_DATE_RANGE`: `startDate` o `endDate` no es un string ISO 8601 válido, o `startDate > endDate`.
+- `400 INVALID_FILTER`: `groupId` enviado más de una vez, o vacío.
 - `400 INVALID_PAGINATION`: `page × pageSize` por encima de `10000`; acota las fechas en lugar de seguir paginando.
 - `400 NUMBER_NOT_FOUND`: la credencial no indica ningún número de WhatsApp.
 - `401`: credencial ausente o inválida (`{"error": "Invalid API key"}`).

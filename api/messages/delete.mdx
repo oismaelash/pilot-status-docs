@@ -1,0 +1,111 @@
+---
+title: "POST /v1/messages/{id}/delete — Delete for everyone"
+sidebarTitle: "Delete for everyone"
+description: "Delete a message for everyone on WhatsApp, from a QR number."
+mode: "wide"
+---
+
+# Delete a message for everyone
+
+```text
+POST https://pilotstatus.com.br/v1/messages/{id}/delete
+```
+
+Deletes a message **for everyone** on WhatsApp, like "Delete for everyone" on the phone. The message stays in Pilot Status marked as deleted, and the conversation preview is cleared.
+
+<Warning>
+  It cannot be undone. A `200` means WhatsApp **accepted** the deletion. Each recipient's WhatsApp app applies it, so never promise the contact that the message vanished everywhere.
+</Warning>
+
+## Who can delete what
+
+| | QR number | Official number |
+| --- | --- | --- |
+| Your own message, 1:1 or group | Yes, up to **48 hours** after sending | No: `422 DELETE_NOT_SUPPORTED_OFFICIAL` |
+| A message the contact sent in a 1:1 chat | No: `422 CANNOT_DELETE_CONTACT_MESSAGE` (WhatsApp does not allow it) | No |
+| Another member's message in a group | Yes, when your number is a **group admin** (`403 NOT_GROUP_ADMIN` otherwise) | No |
+
+Reactions, channel posts and stories cannot be deleted here (`422 DELETE_NOT_SUPPORTED_MESSAGE`). To delete a story, use [`DELETE /v1/stories/{id}`](/api/stories).
+
+## Permission: `messages:delete`
+
+This endpoint needs the `messages:delete` permission. It is **off by default** on every API key and every OAuth (MCP) access, including existing ones.
+
+A workspace **owner** or **admin** turns it on per key: in the dashboard, open **API Keys** and switch on **Allow deleting messages for everyone** on the key. A key that blocks destructive operations cannot have it. Without the permission, the call answers `403 MISSING_SCOPE`.
+
+<Note>
+  Acts on **one number**: use a **number-scoped** API key (`ps_*`) in the `x-api-key` header, or a workspace key that names the number in the [`x-whatsapp-number-id`](/api/authentication) header.
+</Note>
+
+## Request
+
+<ParamField path="id" type="string" required>
+  The message to delete: the Pilot Status message id, its `correlationId`, or the WhatsApp message id.
+</ParamField>
+
+<ParamField header="Idempotency-Key" type="string">
+  Optional. Same rules as [send](/api/messages/send#idempotency).
+</ParamField>
+
+The body is empty or `{}`. Any field answers `400 UNKNOWN_FIELDS`.
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://pilotstatus.com.br/v1/messages/MESSAGE_ID/delete" \
+  -H "x-api-key: ps_your_key"
+```
+</CodeGroup>
+
+## Response
+
+```json 200
+{
+  "id": "cm4x0k2a90001",
+  "status": "deleted",
+  "deletedAt": "2026-12-10T14:03:11.000Z"
+}
+```
+
+It is safe to repeat: deleting the same message again answers `200` with the same `deletedAt`, and nothing is sent again.
+
+## From the clients
+
+| Client | Delete for everyone |
+| --- | --- |
+| Node SDK (0.41.0+) | `client.messages.delete(id)` |
+| Python SDK (3.7.0+) | `client.messages.delete(id)` |
+| MCP | `messages_delete` (destructive: the agent confirms with you first) |
+| n8n (4.6.0+) | **Message** → **Delete for Everyone** |
+| Skill / CLI (0.7.0+) | `pilot-status run messages_delete --json '{"id":"MESSAGE_ID"}'` |
+
+## Errors
+
+Every error has the shape `{ "error": "English | Português", "code": "..." }`.
+
+| Status | Code | When | What to do |
+| --- | --- | --- | --- |
+| `400` | `INVALID_BODY` | The body is not empty and not a JSON object | Send no body, or `{}` |
+| `400` | `UNKNOWN_FIELDS` | The body has fields | Send no body, or `{}` |
+| `400` | `NUMBER_NOT_FOUND` | The credential names no number | Send the `x-whatsapp-number-id` header |
+| `401` | — | Missing or invalid credential | Check the key |
+| `403` | `MISSING_SCOPE` | The credential does not have `messages:delete` | An owner or admin turns it on under **API Keys** |
+| `403` | `TENANT_SCOPE_NOT_ALLOWED` / `PERMISSION_DENIED` | Workspace key without a number, or a role without the permission | Use a number-scoped key, or ask an owner/admin |
+| `403` | `NOT_GROUP_ADMIN` | Another member's group message, and your number is not a group admin or is no longer in the group | Ask a group admin to delete it |
+| `404` | `MESSAGE_NOT_FOUND` | No such message on this number | Check the `id` and the number |
+| `409` | `MESSAGE_NOT_SENT` | The message was not sent (pending or failed), so there is nothing to delete | Cancel a scheduled message with [`DELETE /v1/messages/cancel`](/api/messages/cancel) |
+| `409` | `NUMBER_DISCONNECTED` | The number is disconnected from WhatsApp | Reconnect the number and try again |
+| `409` | `IDEMPOTENCY_KEY_IN_USE` / `IDEMPOTENCY_KEY_REUSED` | See [Idempotency](/api/messages/send#idempotency) | |
+| `422` | `CANNOT_DELETE_CONTACT_MESSAGE` | A message the contact sent in a 1:1 chat | Not possible on WhatsApp |
+| `422` | `DELETE_WINDOW_EXPIRED` | More than 48 hours since the message was sent | Not possible anymore |
+| `422` | `DELETE_NOT_SUPPORTED_OFFICIAL` | The number is an official number | Not available on official numbers |
+| `422` | `DELETE_NOT_SUPPORTED_MESSAGE` | A reaction, channel post or story | Remove a reaction with [`DELETE /v1/messages/{id}/reaction`](/api/messages/reaction); a story with [`DELETE /v1/stories/{id}`](/api/stories) |
+| `422` | `DELETE_CHAT_UNKNOWN` | The number does not store conversations and the chat of this message is not known | Not possible for this message |
+| `422` | `PROVIDER_NOT_SUPPORTED` | This deletion is not available on this number | Not possible for this message |
+| `422` | `PROVIDER_REJECTED_DELETE` | WhatsApp refused the deletion; `details.providerCode` may carry WhatsApp's code | Do not retry the same request |
+| `429` | — | More than 60 deletions per minute on this number | Wait and try again |
+| `502` | `DELETE_NOT_CONFIRMED` | WhatsApp did not confirm the deletion | Safe to try again |
+| `503` | `GROUP_INFO_UNAVAILABLE` | We could not check on WhatsApp whether your number is a group admin | Try again in a few moments |
+
+## Delete for me
+
+Deleting a message only inside Pilot Status ("delete for me") is a dashboard action in [Live chat](/dashboard/live-chat). It is not part of the public API.

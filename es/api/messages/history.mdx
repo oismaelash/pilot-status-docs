@@ -65,6 +65,18 @@ En un número de **coexistencia de Meta**, Meta envía el historial del disposit
   Fecha y hora ISO 8601. Filtra los mensajes con `providerTimestamp` **en o antes de** esta fecha.
 </ParamField>
 
+<ParamField query="contact" type="string">
+  Lee solo la conversación con este contacto: teléfono con código de país (se ignoran los caracteres que no son dígitos). Los celulares brasileños coinciden con y sin el noveno dígito.
+</ParamField>
+
+<ParamField query="groupId" type="string">
+  Lee solo este grupo: el id del grupo, el mismo valor que recibe [`POST /v1/messages/send`](/es/api/messages/send) y que [`GET /v1/conversations`](/es/api/conversations) devuelve como `groupId`.
+</ParamField>
+
+<ParamField query="conversationId" type="string">
+  Lee solo esta conversación: un `id` de [`GET /v1/conversations`](/es/api/conversations), o el `conversationId` de cualquier mensaje. Es la única forma de leer un contacto sin teléfono conocido.
+</ParamField>
+
 <ParamField query="page" default="1" type="integer">
   Número de página (≥ 1).
 </ParamField>
@@ -74,6 +86,8 @@ En un número de **coexistencia de Meta**, Meta envía el historial del disposit
 </ParamField>
 
 Tanto `startDate` como `endDate` son opcionales por separado. Cuando se envían, cada uno debe ser una cadena ISO 8601 válida y `startDate` no debe ser posterior a `endDate`; de lo contrario, se devuelve `400 INVALID_DATE_RANGE`.
+
+Usa **como máximo uno** de `contact`, `groupId` y `conversationId`; sin ninguno, recibes todas las conversaciones del número, como antes. Un contacto, grupo o conversación que no existe en este número responde `200` con una lista vacía.
 
 Los resultados se ordenan por `providerTimestamp` de forma descendente (los más recientes primero). El endpoint devuelve hasta aproximadamente **un mes** de historial almacenado, contado desde la fecha de conexión del número.
 
@@ -229,13 +243,14 @@ curl "https://pilotstatus.com.br/v1/messages/history?startDate=2026-06-01T00:00:
 </ResponseField>
 
 <ResponseField name="media" type="object | null">
-  Descriptor de multimedia `{ provider, id, url, mimeType, fileName }` cuando el mensaje lleva multimedia; `null` en caso contrario.
+  Descriptor de multimedia `{ provider, id, url, mimeType, fileName, sizeBytes }` cuando el mensaje lleva multimedia; `null` en caso contrario.
 
   - `media.provider`: `"META"` en números de Meta Cloud API, `"WEB"` en números de la API no oficial (conexión por código QR).
   - `media.id`: ID de multimedia de **Meta**. Se completa en la multimedia entrante de `META`; pásalo a [`GET /v1/media/{mediaId}`](/es/api/media-download) para descargar los bytes; `null` para `WEB`.
-  - `media.url`: URL de descarga directa cuando está disponible. La multimedia entrante de **META** se replica en el almacenamiento de Pilot Status (así que los mensajes de META suelen llevar tanto `id` **como** `url`); los números web proporcionan su propio enlace. Es de mejor esfuerzo, puede ser `null`.
+  - `media.url`: enlace de descarga de Pilot Status, o `null`; nunca un enlace de terceros. Se abre **sin clave de API**, así que trátalo como privado: no lo compartas. El enlace puede responder `404` (el archivo ya no existe o todavía no está disponible) o `502` (inténtalo de nuevo).
   - `media.mimeType`: tipo MIME de la multimedia cuando se conoce (puede ser `null`).
   - `media.fileName`: nombre del archivo de la multimedia cuando se conoce (puede ser `null`).
+  - `media.sizeBytes`: tamaño del archivo en bytes; `null` cuando se desconoce (por ejemplo, en mensajes antiguos).
   - `media.isGif`: solo en mensajes de video: `true` cuando WhatsApp envió el video como GIF (se repite en bucle, sin sonido), `false` en caso contrario. Ausente en los demás tipos de mensaje.
 </ResponseField>
 
@@ -286,6 +301,8 @@ curl "https://pilotstatus.com.br/v1/messages/history?startDate=2026-06-01T00:00:
 ## Errores comunes
 
 - `400 INVALID_DATE_RANGE`: `startDate` o `endDate` no es una cadena ISO 8601 válida, o `startDate > endDate`.
+- `400 INVALID_FILTER`: más de uno de `contact`, `groupId` y `conversationId`, o uno de ellos vacío.
+- `400 INVALID_CONTACT`: `contact` no tiene dígitos.
 - `400 INVALID_PAGINATION`: `page × pageSize` supera `10000`; acota las fechas en lugar de seguir paginando.
 - `400 NUMBER_NOT_FOUND`: la credencial no indica ningún número de WhatsApp.
 - `401`: credencial faltante o inválida (`{"error": "Invalid API key"}`).

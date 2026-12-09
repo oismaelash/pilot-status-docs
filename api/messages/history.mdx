@@ -65,6 +65,18 @@ On a **Meta coexistence** number, Meta ships the phone's on-device history after
   ISO 8601 datetime. Filter messages with `providerTimestamp` **on or before** this date.
 </ParamField>
 
+<ParamField query="contact" type="string">
+  Read only the conversation with this contact: phone with country code (non-digits are ignored). Brazilian mobiles match with and without the 9th digit.
+</ParamField>
+
+<ParamField query="groupId" type="string">
+  Read only this group: the group id, the same value [`POST /v1/messages/send`](/api/messages/send) takes and [`GET /v1/conversations`](/api/conversations) returns as `groupId`.
+</ParamField>
+
+<ParamField query="conversationId" type="string">
+  Read only this conversation: an `id` from [`GET /v1/conversations`](/api/conversations), or the `conversationId` of any message. The only way to read a contact with no known phone.
+</ParamField>
+
 <ParamField query="page" default="1" type="integer">
   Page number (≥ 1).
 </ParamField>
@@ -74,6 +86,8 @@ On a **Meta coexistence** number, Meta ships the phone's on-device history after
 </ParamField>
 
 Both `startDate` and `endDate` are optional individually. When supplied, each must be a valid ISO 8601 string and `startDate` must not be later than `endDate`; otherwise `400 INVALID_DATE_RANGE` is returned.
+
+Use **at most one** of `contact`, `groupId` and `conversationId`; with none, you get every conversation of the number, as before. A contact, group or conversation that does not exist on this number answers `200` with an empty list.
 
 Results are ordered by `providerTimestamp` descending (newest first). The endpoint returns up to roughly **one month** of stored history, counted from the number's connection date.
 
@@ -229,13 +243,14 @@ curl "https://pilotstatus.com.br/v1/messages/history?startDate=2026-06-01T00:00:
 </ResponseField>
 
 <ResponseField name="media" type="object | null">
-  Media descriptor `{ provider, id, url, mimeType, fileName }` when the message carries media; `null` otherwise.
+  Media descriptor `{ provider, id, url, mimeType, fileName, sizeBytes }` when the message carries media; `null` otherwise.
 
   - `media.provider` — `"META"` on Meta Cloud API numbers, `"WEB"` on unofficial API (QR code connection) numbers.
   - `media.id` — **Meta** media id. Set on `META` inbound media — pass it to [`GET /v1/media/{mediaId}`](/api/media-download) to download the bytes; `null` for `WEB`.
-  - `media.url` — Direct download URL when available. **META** inbound media is mirrored to Pilot Status storage (so META messages usually carry both `id` **and** `url`); web numbers provide their own link. Best-effort — may be `null`.
+  - `media.url` — Pilot Status download link, or `null`; never a third-party link. It opens **without an API key**, so treat it as private: do not share it. The link may answer `404` (the file is gone, or not available yet) or `502` (try again).
   - `media.mimeType` — Media MIME type when known (may be `null`).
   - `media.fileName` — Media file name when known (may be `null`).
+  - `media.sizeBytes` — File size in bytes; `null` when unknown (for example, older messages).
   - `media.isGif` — Video messages only: `true` when WhatsApp sent the video as a GIF (plays on loop, no sound), `false` otherwise. Absent on other message types.
 </ResponseField>
 
@@ -286,6 +301,8 @@ curl "https://pilotstatus.com.br/v1/messages/history?startDate=2026-06-01T00:00:
 ## Common errors
 
 - `400 INVALID_DATE_RANGE` — `startDate` or `endDate` is not a valid ISO 8601 string, or `startDate > endDate`.
+- `400 INVALID_FILTER` — more than one of `contact`, `groupId` and `conversationId`, or one of them empty.
+- `400 INVALID_CONTACT` — `contact` has no digits.
 - `400 INVALID_PAGINATION` — `page × pageSize` above `10000`; narrow the dates instead of paging further.
 - `400 NUMBER_NOT_FOUND` — the credential names no WhatsApp number.
 - `401` — missing or invalid credential (`{"error": "Invalid API key"}`).

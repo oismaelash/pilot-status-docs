@@ -1,0 +1,111 @@
+---
+title: "POST /v1/messages/{id}/delete: eliminar para todos"
+sidebarTitle: "Eliminar para todos"
+description: "Elimina un mensaje para todos en WhatsApp, desde un número QR."
+mode: "wide"
+---
+
+# Eliminar un mensaje para todos
+
+```text
+POST https://pilotstatus.com.br/v1/messages/{id}/delete
+```
+
+Elimina un mensaje **para todos** en WhatsApp, como "Eliminar para todos" en el teléfono. El mensaje permanece en Pilot Status marcado como eliminado, y la vista previa de la conversación se limpia.
+
+<Warning>
+  No se puede deshacer. Un `200` significa que WhatsApp **aceptó** la eliminación. La app de WhatsApp de cada destinatario la aplica, así que nunca le prometas al contacto que el mensaje desapareció en todas partes.
+</Warning>
+
+## Quién puede eliminar qué
+
+| | Número QR | Número oficial |
+| --- | --- | --- |
+| Tu propio mensaje, 1:1 o en grupo | Sí, hasta **48 horas** después del envío | No: `422 DELETE_NOT_SUPPORTED_OFFICIAL` |
+| Un mensaje que el contacto envió en un chat 1:1 | No: `422 CANNOT_DELETE_CONTACT_MESSAGE` (WhatsApp no lo permite) | No |
+| El mensaje de otro miembro en un grupo | Sí, cuando tu número es **administrador del grupo** (`403 NOT_GROUP_ADMIN` en caso contrario) | No |
+
+Las reacciones, las publicaciones de canal y los estados no se pueden eliminar aquí (`422 DELETE_NOT_SUPPORTED_MESSAGE`). Para eliminar un estado, usa [`DELETE /v1/stories/{id}`](/es/api/stories).
+
+## Permiso: `messages:delete`
+
+Este endpoint requiere el permiso `messages:delete`. Está **desactivado por defecto** en todas las claves de API y en todos los accesos OAuth (MCP), incluidos los existentes.
+
+Un **owner** o **admin** del workspace lo activa por clave: en el panel, abre **API Keys** y activa **Permitir eliminar mensajes para todos** en la clave. Una clave que bloquea operaciones destructivas no puede tenerlo. Sin el permiso, la llamada responde `403 MISSING_SCOPE`.
+
+<Note>
+  Actúa sobre **un número**: usa una clave de API **con alcance de número** (`ps_*`) en el encabezado `x-api-key`, o una clave de workspace que indique el número en el encabezado [`x-whatsapp-number-id`](/es/api/authentication).
+</Note>
+
+## Solicitud
+
+<ParamField path="id" type="string" required>
+  El mensaje a eliminar: el id del mensaje en Pilot Status, su `correlationId` o el id del mensaje en WhatsApp.
+</ParamField>
+
+<ParamField header="Idempotency-Key" type="string">
+  Opcional. Mismas reglas que en [enviar](/es/api/messages/send#idempotencia).
+</ParamField>
+
+El cuerpo es vacío o `{}`. Cualquier campo responde `400 UNKNOWN_FIELDS`.
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://pilotstatus.com.br/v1/messages/MESSAGE_ID/delete" \
+  -H "x-api-key: ps_your_key"
+```
+</CodeGroup>
+
+## Respuesta
+
+```json 200
+{
+  "id": "cm4x0k2a90001",
+  "status": "deleted",
+  "deletedAt": "2026-12-10T14:03:11.000Z"
+}
+```
+
+Se puede repetir sin riesgo: eliminar el mismo mensaje otra vez responde `200` con el mismo `deletedAt`, y no se envía nada de nuevo.
+
+## Desde los clientes
+
+| Cliente | Eliminar para todos |
+| --- | --- |
+| SDK de Node (0.41.0+) | `client.messages.delete(id)` |
+| SDK de Python (3.7.0+) | `client.messages.delete(id)` |
+| MCP | `messages_delete` (destructiva: el agente te pide confirmación antes) |
+| n8n (4.6.0+) | **Message** → **Delete for Everyone** |
+| Skill / CLI (0.7.0+) | `pilot-status run messages_delete --json '{"id":"MESSAGE_ID"}'` |
+
+## Errores
+
+Todo error tiene la forma `{ "error": "English | Português", "code": "..." }`.
+
+| Estado | Código | Cuándo | Qué hacer |
+| --- | --- | --- | --- |
+| `400` | `INVALID_BODY` | El cuerpo no está vacío y no es un objeto JSON | No envíes cuerpo, o envía `{}` |
+| `400` | `UNKNOWN_FIELDS` | El cuerpo tiene campos | No envíes cuerpo, o envía `{}` |
+| `400` | `NUMBER_NOT_FOUND` | La credencial no indica ningún número | Envía el encabezado `x-whatsapp-number-id` |
+| `401` | — | Credencial ausente o inválida | Revisa la clave |
+| `403` | `MISSING_SCOPE` | La credencial no tiene `messages:delete` | Un owner o admin lo activa en **API Keys** |
+| `403` | `TENANT_SCOPE_NOT_ALLOWED` / `PERMISSION_DENIED` | Clave de workspace sin número, o un rol sin el permiso | Usa una clave con alcance de número, o pide a un owner/admin |
+| `403` | `NOT_GROUP_ADMIN` | Mensaje de otro miembro del grupo, y tu número no es administrador del grupo o ya no está en él | Pide a un administrador del grupo que lo elimine |
+| `404` | `MESSAGE_NOT_FOUND` | No existe ese mensaje en este número | Revisa el `id` y el número |
+| `409` | `MESSAGE_NOT_SENT` | El mensaje no se envió (pendiente o fallido), así que no hay nada que eliminar | Cancela un mensaje programado con [`DELETE /v1/messages/cancel`](/es/api/messages/cancel) |
+| `409` | `NUMBER_DISCONNECTED` | El número está desconectado de WhatsApp | Reconecta el número e inténtalo de nuevo |
+| `409` | `IDEMPOTENCY_KEY_IN_USE` / `IDEMPOTENCY_KEY_REUSED` | Ver [Idempotencia](/es/api/messages/send#idempotencia) | |
+| `422` | `CANNOT_DELETE_CONTACT_MESSAGE` | Un mensaje que el contacto envió en un chat 1:1 | No es posible en WhatsApp |
+| `422` | `DELETE_WINDOW_EXPIRED` | Pasaron más de 48 horas desde el envío | Ya no es posible |
+| `422` | `DELETE_NOT_SUPPORTED_OFFICIAL` | El número es un número oficial | No disponible en números oficiales |
+| `422` | `DELETE_NOT_SUPPORTED_MESSAGE` | Una reacción, publicación de canal o estado | Quita una reacción con [`DELETE /v1/messages/{id}/reaction`](/es/api/messages/reaction); un estado con [`DELETE /v1/stories/{id}`](/es/api/stories) |
+| `422` | `DELETE_CHAT_UNKNOWN` | El número no almacena conversaciones y no se conoce el chat de este mensaje | No es posible para este mensaje |
+| `422` | `PROVIDER_NOT_SUPPORTED` | Esta eliminación no está disponible en este número | No es posible para este mensaje |
+| `422` | `PROVIDER_REJECTED_DELETE` | WhatsApp rechazó la eliminación; `details.providerCode` puede traer el código de WhatsApp | No repitas la misma solicitud |
+| `429` | — | Más de 60 eliminaciones por minuto en este número | Espera e inténtalo de nuevo |
+| `502` | `DELETE_NOT_CONFIRMED` | WhatsApp no confirmó la eliminación | Puedes intentarlo de nuevo sin riesgo |
+| `503` | `GROUP_INFO_UNAVAILABLE` | No pudimos comprobar en WhatsApp si tu número es administrador del grupo | Inténtalo de nuevo en unos momentos |
+
+## Eliminar para mí
+
+Eliminar un mensaje solo dentro de Pilot Status ("eliminar para mí") es una acción del panel en [Chat en vivo](/es/dashboard/live-chat). No forma parte de la API pública.

@@ -7587,6 +7587,380 @@
         }
       }
     },
+    "/v1/messages/{id}/delete": {
+      "post": {
+        "summary": "Eliminar un mensaje para todos",
+        "description": "Elimina un mensaje para todos en el chat. `{id}` es el id del mensaje en Pilot Status, el correlationId o el id del mensaje en WhatsApp. Solo números QR (números oficiales: 422 `DELETE_NOT_SUPPORTED_OFFICIAL`). Puedes eliminar los mensajes enviados por tu número y, en un grupo en el que tu número es admin, también los de otros participantes. Hasta 48 horas después del envío (si no, 422 `DELETE_WINDOW_EXPIRED`). El cuerpo es vacío o `{}`.\n\nIdempotente: repetir la llamada para un mensaje ya eliminado devuelve 200 con el mismo `deletedAt`. Un 200 significa que WhatsApp aceptó la eliminación; la app de cada destinatario la aplica, así que no garantiza que el mensaje haya desaparecido en todos los dispositivos. `Idempotency-Key` opcional. Límite: 60 solicitudes por minuto por número (429). Las reacciones, publicaciones de canal y estados no se pueden eliminar aquí; para un estado usa DELETE /v1/stories/{id}.\n\n**Auth:** una clave restringida al número, o una clave de la cuenta con el header `x-whatsapp-number-id` (si no, 403 `TENANT_SCOPE_NOT_ALLOWED`). Requiere el permiso `messages:delete`, desactivado por defecto en toda clave de API y autorización OAuth: un owner o admin del workspace lo activa por clave en el panel, en la página Claves de API (\"Permitir eliminar mensajes para todos\"). Sin él: 403 `MISSING_SCOPE`.",
+        "tags": [
+          "Messages"
+        ],
+        "operationId": "post_messages_id_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Id del mensaje en Pilot Status, correlationId o id en WhatsApp del mensaje a eliminar.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cmf8x2p9k0001"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Opcional.** Hace seguro un reintento. Dentro de 24 horas, con alcance en tu workspace + el número de WhatsApp de la clave + el valor de la clave: la misma clave con el mismo cuerpo devuelve la respuesta almacenada de la primera llamada aceptada (2xx) y no vuelve a enviar nada (header de respuesta `Idempotent-Replayed: true`); la misma clave con otro cuerpo es 409 `IDEMPOTENCY_KEY_REUSED`; la misma clave mientras la primera llamada sigue en curso es 409 `IDEMPOTENCY_KEY_IN_USE`. Solo se recuerdan las respuestas 2xx: un error libera la clave, así que puedes corregir el cuerpo y reintentar con la misma clave. Hasta 255 caracteres, sin caracteres de control (si no, 400 `IDEMPOTENCY_KEY_INVALID`). Si el almacén de idempotencia no está disponible, una solicitud que lleva una clave recibe 503 `IDEMPOTENCY_UNAVAILABLE` (es seguro reintentar con la misma clave). Si está ausente, el comportamiento no cambia. Derívala de algo estable de tu lado (por ejemplo, id de pedido + destinatario) o de un UUID guardado antes del primer intento.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "order-48213-+5511999999999"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Vacío o `{}`. Cualquier campo devuelve 400 `UNKNOWN_FIELDS`; un cuerpo que no sea un objeto JSON devuelve 400 `INVALID_BODY`."
+              },
+              "example": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "headers": {
+              "Idempotent-Replayed": {
+                "description": "`true` cuando esta respuesta es una repetición de una solicitud aceptada anteriormente con el mismo `Idempotency-Key`; no se volvió a enviar nada.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "description": "Eliminación aceptada por WhatsApp (o el mensaje ya estaba eliminado)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Id del mensaje en Pilot Status."
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "deleted"
+                      ]
+                    },
+                    "deletedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "Cuándo se eliminó el mensaje. El mismo valor en toda llamada repetida."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "deletedAt"
+                  ]
+                },
+                "example": {
+                  "id": "cmf8x2p9k0001",
+                  "status": "deleted",
+                  "deletedAt": "2026-12-09T14:05:12.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_BODY` (el cuerpo no es un objeto JSON), `UNKNOWN_FIELDS` (el cuerpo trae algún campo) o `NUMBER_NOT_FOUND` (la credencial no indica ningún número de WhatsApp)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "invalidBody": {
+                    "summary": "INVALID_BODY",
+                    "value": {
+                      "error": "Body must be a JSON object | O corpo deve ser um objeto JSON",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "unknownFields": {
+                    "summary": "UNKNOWN_FIELDS",
+                    "value": {
+                      "error": "This endpoint takes no body fields | Este endpoint não aceita campos no corpo",
+                      "code": "UNKNOWN_FIELDS"
+                    }
+                  },
+                  "notBound": {
+                    "summary": "NUMBER_NOT_FOUND",
+                    "value": {
+                      "error": "This API key is not bound to a WhatsApp number",
+                      "code": "NUMBER_NOT_FOUND"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente o inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`MISSING_SCOPE` (la credencial no tiene `messages:delete`), `NOT_GROUP_ADMIN` (el mensaje es de otro participante y tu número no es admin del grupo, o ya no está en él), `TENANT_SCOPE_NOT_ALLOWED` o `PERMISSION_DENIED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "missingScope": {
+                    "summary": "MISSING_SCOPE",
+                    "value": {
+                      "error": "This credential is not allowed to delete messages (messages:delete) | Esta credencial não pode apagar mensagens (messages:delete)",
+                      "code": "MISSING_SCOPE"
+                    }
+                  },
+                  "notGroupAdmin": {
+                    "summary": "NOT_GROUP_ADMIN",
+                    "value": {
+                      "error": "Your number is not an admin of this group | O seu número não é admin deste grupo",
+                      "code": "NOT_GROUP_ADMIN"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`MESSAGE_NOT_FOUND` — ningún mensaje con ese id en este número",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Message not found",
+                  "code": "MESSAGE_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`MESSAGE_NOT_SENT` (el mensaje aún está pendiente o falló) o `NUMBER_DISCONNECTED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "notSent": {
+                    "summary": "MESSAGE_NOT_SENT",
+                    "value": {
+                      "error": "The message was not sent, so it cannot be deleted | A mensagem não foi enviada, então não pode ser apagada",
+                      "code": "MESSAGE_NOT_SENT"
+                    }
+                  },
+                  "disconnected": {
+                    "summary": "NUMBER_DISCONNECTED",
+                    "value": {
+                      "error": "The WhatsApp number is disconnected | O número de WhatsApp está desconectado",
+                      "code": "NUMBER_DISCONNECTED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "El mensaje no se puede eliminar: `CANNOT_DELETE_CONTACT_MESSAGE` (mensaje 1:1 enviado por el contacto), `DELETE_WINDOW_EXPIRED` (más de 48 horas), `DELETE_NOT_SUPPORTED_OFFICIAL` (número oficial), `DELETE_NOT_SUPPORTED_MESSAGE` (reacciones, publicaciones de canal y estados; para un estado usa DELETE /v1/stories/{id}), `DELETE_CHAT_UNKNOWN` (el número no guarda conversaciones y el chat de este mensaje es desconocido), `PROVIDER_NOT_SUPPORTED` (esta eliminación no está soportada en este número), `PROVIDER_REJECTED_DELETE` (WhatsApp la rechazó; puede incluir `details.providerCode`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "contactMessage": {
+                    "summary": "CANNOT_DELETE_CONTACT_MESSAGE",
+                    "value": {
+                      "error": "A message the contact sent cannot be deleted | Uma mensagem enviada pelo contato não pode ser apagada",
+                      "code": "CANNOT_DELETE_CONTACT_MESSAGE"
+                    }
+                  },
+                  "windowExpired": {
+                    "summary": "DELETE_WINDOW_EXPIRED",
+                    "value": {
+                      "error": "Messages can only be deleted up to 48 hours after sending | Mensagens só podem ser apagadas até 48 horas após o envio",
+                      "code": "DELETE_WINDOW_EXPIRED"
+                    }
+                  },
+                  "official": {
+                    "summary": "DELETE_NOT_SUPPORTED_OFFICIAL",
+                    "value": {
+                      "error": "Deleting messages is not supported on official numbers | Apagar mensagens não é suportado em números oficiais",
+                      "code": "DELETE_NOT_SUPPORTED_OFFICIAL"
+                    }
+                  },
+                  "rejected": {
+                    "summary": "PROVIDER_REJECTED_DELETE",
+                    "value": {
+                      "error": "WhatsApp refused to delete this message | O WhatsApp recusou apagar esta mensagem",
+                      "code": "PROVIDER_REJECTED_DELETE",
+                      "details": {
+                        "providerCode": "403"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite: 60 solicitudes por minuto por número",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many requests"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`DELETE_NOT_CONFIRMED` — WhatsApp no confirmó la eliminación; es seguro reintentar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "notConfirmed": {
+                    "summary": "DELETE_NOT_CONFIRMED",
+                    "value": {
+                      "error": "WhatsApp did not confirm the deletion, try again | O WhatsApp não confirmou a exclusão, tente de novo",
+                      "code": "DELETE_NOT_CONFIRMED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`GROUP_INFO_UNAVAILABLE` — no se pudo verificar si tu número es admin del grupo; reintenta en unos instantes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "groupInfo": {
+                    "summary": "GROUP_INFO_UNAVAILABLE",
+                    "value": {
+                      "error": "Could not check group admin status, try again shortly | Não foi possível verificar o admin do grupo, tente de novo em instantes",
+                      "code": "GROUP_INFO_UNAVAILABLE"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/messages/cancel": {
       "delete": {
         "summary": "Cancelar mensajes programados",
@@ -8273,6 +8647,13 @@
                               "NEWSLETTER"
                             ]
                           },
+                          "groupId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Id del grupo en conversaciones `GROUP`; `null` en los demás casos y cuando está redactada. El mismo valor que reciben los filtros `groupId` y POST /v1/messages/send."
+                          },
                           "fromName": {
                             "type": [
                               "string",
@@ -8380,6 +8761,7 @@
                       "whatsappNumberId": "cmnum_01",
                       "from": "+5511988887777",
                       "type": "DIRECT",
+                      "groupId": null,
                       "fromName": "Ana",
                       "peerLid": null,
                       "userId": "BR.13491208655302741918",
@@ -8571,6 +8953,16 @@
               "default": "false"
             },
             "example": "false"
+          },
+          {
+            "name": "groupId",
+            "in": "query",
+            "required": false,
+            "description": "Solo mensajes de este grupo: el id del grupo, el mismo valor que recibe POST /v1/messages/send (con o sin `@g.us`). Un valor vacío o repetido devuelve 400 `INVALID_FILTER`. Un grupo desconocido devuelve 200 con una lista vacía.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "120363025246125486@g.us"
           }
         ],
         "responses": {
@@ -8667,7 +9059,7 @@
                               "object",
                               "null"
                             ],
-                            "description": "`{ provider: META|WEB, id, url, mimeType, fileName, isGif? }`; `id` es el id de medio de Meta para GET /v1/media/{mediaId}. `isGif` (booleano) solo en mensajes de video: `true` cuando WhatsApp envió el video como GIF."
+                            "description": "`{ provider: META|WEB, id, url, mimeType, fileName, sizeBytes, isGif? }`; `id` es el id de medio de Meta para GET /v1/media/{mediaId}. `url` es un enlace de Pilot Status o `null`, nunca de terceros; se abre sin clave de API, así que trátalo como privado; puede responder 404 (archivo eliminado, o aún no disponible) o 502 (inténtalo de nuevo). `sizeBytes` (entero o `null`) es el tamaño del archivo en bytes, `null` cuando se desconoce (mensajes antiguos). `isGif` (booleano) solo en mensajes de video: `true` cuando WhatsApp envió el video como GIF."
                           },
                           "sentAt": {
                             "type": [
@@ -8797,7 +9189,7 @@
             }
           },
           "400": {
-            "description": "Parámetros de consulta inválidos (`INVALID_DATE_RANGE`, `INVALID_PAGINATION`, `INVALID_INCLUDE_DELETED`), o la credencial no indica ningún número de WhatsApp",
+            "description": "Parámetros de query inválidos (`INVALID_DATE_RANGE`, `INVALID_PAGINATION`, `INVALID_INCLUDE_DELETED`, `INVALID_FILTER`), o la credencial no indica ningún número de WhatsApp",
             "content": {
               "application/json": {
                 "schema": {
@@ -8838,6 +9230,13 @@
                     "value": {
                       "error": "includeDeleted must be true or false | includeDeleted deve ser true ou false",
                       "code": "INVALID_INCLUDE_DELETED"
+                    }
+                  },
+                  "invalidFilter": {
+                    "summary": "INVALID_FILTER",
+                    "value": {
+                      "error": "groupId must be a single non-empty value | groupId deve ser um único valor não vazio",
+                      "code": "INVALID_FILTER"
                     }
                   }
                 }
@@ -8957,6 +9356,36 @@
               "default": 30
             },
             "example": 30
+          },
+          {
+            "name": "contact",
+            "in": "query",
+            "required": false,
+            "description": "Solo mensajes con este contacto: teléfono con código de país (lo que no sea dígito se ignora; los móviles brasileños coinciden con y sin el 9.º dígito). Como máximo uno de `contact`, `groupId`, `conversationId` por llamada (si no, 400 `INVALID_FILTER`, también cuando el valor está vacío); sin dígitos → 400 `INVALID_CONTACT`. Un contacto desconocido devuelve 200 con una lista vacía.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "5511988887777"
+          },
+          {
+            "name": "groupId",
+            "in": "query",
+            "required": false,
+            "description": "Solo mensajes de este grupo: el id del grupo, el mismo valor que recibe POST /v1/messages/send (con o sin `@g.us`). Como máximo uno de `contact`, `groupId`, `conversationId` por llamada (si no, 400 `INVALID_FILTER`, también cuando el valor está vacío). Un grupo desconocido devuelve 200 con una lista vacía.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "120363025246125486@g.us"
+          },
+          {
+            "name": "conversationId",
+            "in": "query",
+            "required": false,
+            "description": "Solo mensajes de esta conversación: el id de GET /v1/conversations o de cualquier mensaje. Como máximo uno de `contact`, `groupId`, `conversationId` por llamada (si no, 400 `INVALID_FILTER`, también cuando el valor está vacío). Una conversación desconocida devuelve 200 con una lista vacía.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "conv_01HZX..."
           }
         ],
         "responses": {
@@ -9053,7 +9482,7 @@
                               "object",
                               "null"
                             ],
-                            "description": "`{ provider: META|WEB, id, url, mimeType, fileName, isGif? }`; `id` es el id de medio de Meta para GET /v1/media/{mediaId}. `isGif` (booleano) solo en mensajes de video: `true` cuando WhatsApp envió el video como GIF."
+                            "description": "`{ provider: META|WEB, id, url, mimeType, fileName, sizeBytes, isGif? }`; `id` es el id de medio de Meta para GET /v1/media/{mediaId}. `url` es un enlace de Pilot Status o `null`, nunca de terceros; se abre sin clave de API, así que trátalo como privado; puede responder 404 (archivo eliminado, o aún no disponible) o 502 (inténtalo de nuevo). `sizeBytes` (entero o `null`) es el tamaño del archivo en bytes, `null` cuando se desconoce (mensajes antiguos). `isGif` (booleano) solo en mensajes de video: `true` cuando WhatsApp envió el video como GIF."
                           },
                           "sentAt": {
                             "type": [
@@ -9183,7 +9612,7 @@
             }
           },
           "400": {
-            "description": "Parámetros de consulta inválidos, o la credencial no indica ningún número de WhatsApp",
+            "description": "Parámetros de query inválidos (`INVALID_DATE_RANGE`, `INVALID_PAGINATION`, `INVALID_FILTER`, `INVALID_CONTACT`), o la credencial no indica ningún número de WhatsApp",
             "content": {
               "application/json": {
                 "schema": {
@@ -9217,6 +9646,20 @@
                     "value": {
                       "error": "This API key is not bound to a WhatsApp number",
                       "code": "NUMBER_NOT_FOUND"
+                    }
+                  },
+                  "invalidFilter": {
+                    "summary": "INVALID_FILTER",
+                    "value": {
+                      "error": "Use at most one of contact, groupId, conversationId, with a non-empty value | Use no máximo um entre contact, groupId, conversationId, com valor não vazio",
+                      "code": "INVALID_FILTER"
+                    }
+                  },
+                  "invalidContact": {
+                    "summary": "INVALID_CONTACT",
+                    "value": {
+                      "error": "contact must contain digits | contact deve conter dígitos",
+                      "code": "INVALID_CONTACT"
                     }
                   }
                 }
@@ -9429,7 +9872,7 @@
                               "object",
                               "null"
                             ],
-                            "description": "`{ provider: META|WEB, id, url, mimeType, fileName, isGif? }`; `id` es el id de medio de Meta para GET /v1/media/{mediaId}. `isGif` (booleano) solo en mensajes de video: `true` cuando WhatsApp envió el video como GIF."
+                            "description": "`{ provider: META|WEB, id, url, mimeType, fileName, sizeBytes, isGif? }`; `id` es el id de medio de Meta para GET /v1/media/{mediaId}. `url` es un enlace de Pilot Status o `null`, nunca de terceros; se abre sin clave de API, así que trátalo como privado; puede responder 404 (archivo eliminado, o aún no disponible) o 502 (inténtalo de nuevo). `sizeBytes` (entero o `null`) es el tamaño del archivo en bytes, `null` cuando se desconoce (mensajes antiguos). `isGif` (booleano) solo en mensajes de video: `true` cuando WhatsApp envió el video como GIF."
                           },
                           "sentAt": {
                             "type": [
