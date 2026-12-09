@@ -1,0 +1,111 @@
+---
+title: "POST /v1/messages/{id}/delete — Apagar para todos"
+sidebarTitle: "Apagar para todos"
+description: "Apague uma mensagem para todos no WhatsApp, a partir de um número QR."
+mode: "wide"
+---
+
+# Apagar uma mensagem para todos
+
+```text
+POST https://pilotstatus.com.br/v1/messages/{id}/delete
+```
+
+Apaga uma mensagem **para todos** no WhatsApp, como o "Apagar para todos" do celular. A mensagem continua no Pilot Status marcada como apagada, e a prévia da conversa é limpa.
+
+<Warning>
+  Não dá para desfazer. Um `200` significa que o WhatsApp **aceitou** a exclusão. O app de WhatsApp de cada destinatário a aplica, então nunca prometa ao contato que a mensagem sumiu em todo lugar.
+</Warning>
+
+## Quem pode apagar o quê
+
+| | Número QR | Número oficial |
+| --- | --- | --- |
+| A sua própria mensagem, 1:1 ou em grupo | Sim, até **48 horas** após o envio | Não: `422 DELETE_NOT_SUPPORTED_OFFICIAL` |
+| Uma mensagem que o contato enviou num chat 1:1 | Não: `422 CANNOT_DELETE_CONTACT_MESSAGE` (o WhatsApp não permite) | Não |
+| A mensagem de outro participante num grupo | Sim, quando o seu número é **administrador do grupo** (`403 NOT_GROUP_ADMIN` caso contrário) | Não |
+
+Reações, posts de canal e status não podem ser apagados aqui (`422 DELETE_NOT_SUPPORTED_MESSAGE`). Para apagar um status, use [`DELETE /v1/stories/{id}`](/pt-BR/api/stories).
+
+## Permissão: `messages:delete`
+
+Este endpoint exige a permissão `messages:delete`. Ela vem **desligada por padrão** em toda chave de API e todo acesso OAuth (MCP), inclusive os já existentes.
+
+Um **owner** ou **admin** do workspace a liga por chave: no painel, abra **API Keys** e ligue **Permitir apagar mensagens para todos** na chave. Uma chave que bloqueia operações destrutivas não pode tê-la. Sem a permissão, a chamada responde `403 MISSING_SCOPE`.
+
+<Note>
+  Atua sobre **um número**: use uma chave de API **com escopo de número** (`ps_*`) no header `x-api-key`, ou uma chave de workspace que indique o número no header [`x-whatsapp-number-id`](/pt-BR/api/authentication).
+</Note>
+
+## Requisição
+
+<ParamField path="id" type="string" required>
+  A mensagem a apagar: o id da mensagem no Pilot Status, o seu `correlationId` ou o id da mensagem no WhatsApp.
+</ParamField>
+
+<ParamField header="Idempotency-Key" type="string">
+  Opcional. Mesmas regras do [envio](/pt-BR/api/messages/send#idempotência).
+</ParamField>
+
+O corpo é vazio ou `{}`. Qualquer campo responde `400 UNKNOWN_FIELDS`.
+
+<CodeGroup>
+```bash cURL
+curl -X POST "https://pilotstatus.com.br/v1/messages/MESSAGE_ID/delete" \
+  -H "x-api-key: ps_your_key"
+```
+</CodeGroup>
+
+## Resposta
+
+```json 200
+{
+  "id": "cm4x0k2a90001",
+  "status": "deleted",
+  "deletedAt": "2026-12-10T14:03:11.000Z"
+}
+```
+
+É seguro repetir: apagar a mesma mensagem de novo responde `200` com o mesmo `deletedAt`, e nada é enviado de novo.
+
+## Nos clientes
+
+| Cliente | Apagar para todos |
+| --- | --- |
+| SDK Node (0.41.0+) | `client.messages.delete(id)` |
+| SDK Python (3.7.0+) | `client.messages.delete(id)` |
+| MCP | `messages_delete` (destrutiva: o agente confirma com você antes) |
+| n8n (4.6.0+) | **Message** → **Delete for Everyone** |
+| Skill / CLI (0.7.0+) | `pilot-status run messages_delete --json '{"id":"MESSAGE_ID"}'` |
+
+## Erros
+
+Todo erro tem o formato `{ "error": "English | Português", "code": "..." }`.
+
+| Status | Código | Quando | O que fazer |
+| --- | --- | --- | --- |
+| `400` | `INVALID_BODY` | O corpo não é vazio nem um objeto JSON | Envie sem corpo, ou `{}` |
+| `400` | `UNKNOWN_FIELDS` | O corpo tem campos | Envie sem corpo, ou `{}` |
+| `400` | `NUMBER_NOT_FOUND` | A credencial não indica nenhum número | Envie o header `x-whatsapp-number-id` |
+| `401` | — | Credencial ausente ou inválida | Confira a chave |
+| `403` | `MISSING_SCOPE` | A credencial não tem `messages:delete` | Um owner ou admin a liga em **API Keys** |
+| `403` | `TENANT_SCOPE_NOT_ALLOWED` / `PERMISSION_DENIED` | Chave de workspace sem número, ou um papel sem a permissão | Use uma chave com escopo de número, ou peça a um owner/admin |
+| `403` | `NOT_GROUP_ADMIN` | Mensagem de outro participante do grupo, e o seu número não é administrador do grupo ou não está mais no grupo | Peça a um administrador do grupo para apagá-la |
+| `404` | `MESSAGE_NOT_FOUND` | Não existe essa mensagem neste número | Confira o `id` e o número |
+| `409` | `MESSAGE_NOT_SENT` | A mensagem não foi enviada (pendente ou com falha), então não há o que apagar | Cancele uma mensagem agendada com [`DELETE /v1/messages/cancel`](/pt-BR/api/messages/cancel) |
+| `409` | `NUMBER_DISCONNECTED` | O número está desconectado do WhatsApp | Reconecte o número e tente de novo |
+| `409` | `IDEMPOTENCY_KEY_IN_USE` / `IDEMPOTENCY_KEY_REUSED` | Veja [Idempotência](/pt-BR/api/messages/send#idempotência) | |
+| `422` | `CANNOT_DELETE_CONTACT_MESSAGE` | Uma mensagem que o contato enviou num chat 1:1 | Não é possível no WhatsApp |
+| `422` | `DELETE_WINDOW_EXPIRED` | Mais de 48 horas desde o envio da mensagem | Não é mais possível |
+| `422` | `DELETE_NOT_SUPPORTED_OFFICIAL` | O número é um número oficial | Não disponível em números oficiais |
+| `422` | `DELETE_NOT_SUPPORTED_MESSAGE` | Uma reação, post de canal ou status | Remova uma reação com [`DELETE /v1/messages/{id}/reaction`](/pt-BR/api/messages/reaction); um status com [`DELETE /v1/stories/{id}`](/pt-BR/api/stories) |
+| `422` | `DELETE_CHAT_UNKNOWN` | O número não armazena conversas e o chat desta mensagem não é conhecido | Não é possível para esta mensagem |
+| `422` | `PROVIDER_NOT_SUPPORTED` | Esta exclusão não está disponível neste número | Não é possível para esta mensagem |
+| `422` | `PROVIDER_REJECTED_DELETE` | O WhatsApp recusou a exclusão; `details.providerCode` pode trazer o código do WhatsApp | Não repita a mesma requisição |
+| `429` | — | Mais de 60 exclusões por minuto neste número | Aguarde e tente de novo |
+| `502` | `DELETE_NOT_CONFIRMED` | O WhatsApp não confirmou a exclusão | Pode tentar de novo com segurança |
+| `503` | `GROUP_INFO_UNAVAILABLE` | Não conseguimos verificar no WhatsApp se o seu número é administrador do grupo | Tente de novo em alguns instantes |
+
+## Apagar para mim
+
+Apagar uma mensagem só dentro do Pilot Status ("apagar para mim") é uma ação do painel na tela de [Chat](/pt-BR/dashboard/live-chat). Não faz parte da API pública.
