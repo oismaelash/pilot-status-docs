@@ -48210,7 +48210,65 @@
             "description": "CHAT_LOGIN_NO_WORKSPACE"
           },
           "409": {
-            "description": "WORKSPACE_KEY_LIMIT_REACHED or ACCOUNT_MERGED"
+            "description": "CHAT_LOGIN_SIGNUP_REQUIRED ou CHAT_LOGIN_WHATSAPP_REQUIRED (com signupToken, expiresIn, secondContact, terms: siga com signup/contact), WORKSPACE_KEY_LIMIT_REACHED ou ACCOUNT_MERGED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "CHAT_LOGIN_SIGNUP_REQUIRED",
+                        "CHAT_LOGIN_WHATSAPP_REQUIRED"
+                      ]
+                    },
+                    "signupToken": {
+                      "type": "string",
+                      "description": "Token de uso único para signup/contact e signup/complete."
+                    },
+                    "expiresIn": {
+                      "type": "integer",
+                      "description": "Segundos até o signupToken expirar."
+                    },
+                    "secondContact": {
+                      "type": "string",
+                      "enum": [
+                        "email",
+                        "whatsapp"
+                      ],
+                      "description": "O canal a confirmar em seguida."
+                    },
+                    "terms": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "examples": {
+                  "signupRequired": {
+                    "value": {
+                      "error": "The code is right, but this contact has no Pilot Status account yet. To create it in the chat, update your CLI or SDK to the latest version and log in again (API: POST /v1/auth/chat-login/signup/contact with signupToken and the contact named in secondContact). Or create the account at https://pilotstatus.com.br/login and then log in again | O código está certo, mas este contato ainda não tem uma conta na Pilot Status. Para criar a conta pelo chat, atualize a sua CLI ou SDK para a versão mais recente e entre de novo (API: POST /v1/auth/chat-login/signup/contact com signupToken e o contato indicado em secondContact). Ou crie a conta em https://pilotstatus.com.br/login e depois entre de novo",
+                      "code": "CHAT_LOGIN_SIGNUP_REQUIRED",
+                      "signupToken": "c2lnbnVwLXRva2VuLTAwMDAwMDAw",
+                      "expiresIn": 1800,
+                      "secondContact": "email"
+                    }
+                  },
+                  "whatsappRequired": {
+                    "value": {
+                      "error": "The code is right, but this account has no confirmed WhatsApp, which the login now requires. To confirm it in the chat, update your CLI or SDK to the latest version and log in again (API: POST /v1/auth/chat-login/signup/contact with signupToken and the WhatsApp number as contact). Or confirm it in the dashboard (https://pilotstatus.com.br, Profile) and then log in again | O código está certo, mas esta conta não tem um WhatsApp confirmado, o que o login agora exige. Para confirmar pelo chat, atualize a sua CLI ou SDK para a versão mais recente e entre de novo (API: POST /v1/auth/chat-login/signup/contact com signupToken e o número de WhatsApp em contact). Ou confirme no painel (https://pilotstatus.com.br, Perfil) e depois entre de novo",
+                      "code": "CHAT_LOGIN_WHATSAPP_REQUIRED",
+                      "signupToken": "c2lnbnVwLXRva2VuLTAwMDAwMDAw",
+                      "expiresIn": 1800,
+                      "secondContact": "whatsapp"
+                    }
+                  }
+                }
+              }
+            }
           },
           "410": {
             "description": "CHAT_LOGIN_EXPIRED"
@@ -48355,6 +48413,461 @@
           },
           "403": {
             "description": "CHAT_LOGIN_KEY_NOT_RENEWABLE"
+          },
+          "503": {
+            "description": "CHAT_LOGIN_DISABLED"
+          }
+        }
+      }
+    },
+    "/v1/auth/chat-login/signup/contact": {
+      "post": {
+        "summary": "Login pelo chat: enviar código ao segundo contato",
+        "description": "Público, com o signupToken de um 409 do verify. Envia um código de 6 dígitos ao canal indicado em secondContact. A resposta é a mesma tendo ou não conta para o contato. Chame de novo para reenviar ou informar outro contato (no máximo 3 envios por cadastro); um novo envio cancela o código anterior.",
+        "tags": [
+          "Workspace"
+        ],
+        "operationId": "post_chat_login_signup_contact",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "signupToken",
+                  "contact"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "signupToken": {
+                    "type": "string",
+                    "description": "Token da resposta 409 CHAT_LOGIN_SIGNUP_REQUIRED ou CHAT_LOGIN_WHATSAPP_REQUIRED do verify."
+                  },
+                  "contact": {
+                    "type": "string",
+                    "description": "E-mail, ou número de WhatsApp no formato internacional, conforme secondContact."
+                  }
+                }
+              },
+              "example": {
+                "signupToken": "c2lnbnVwLXRva2VuLTAwMDAwMDAw",
+                "contact": "ana@example.com"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Código enviado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "channel": {
+                      "type": "string",
+                      "enum": [
+                        "whatsapp",
+                        "email"
+                      ]
+                    },
+                    "expiresIn": {
+                      "type": "integer",
+                      "description": "Segundos até o código expirar."
+                    }
+                  }
+                },
+                "example": {
+                  "channel": "email",
+                  "expiresIn": 600
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED (signupToken ausente, campo desconhecido) ou CHAT_LOGIN_CONTACT_INVALID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "contact must be the person's other channel, named in secondContact: an e-mail address, or a WhatsApp number in international format | contact precisa ser o outro canal da pessoa, indicado em secondContact: um e-mail, ou um número de WhatsApp no formato internacional",
+                  "code": "CHAT_LOGIN_CONTACT_INVALID",
+                  "secondContact": "email"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "CHAT_LOGIN_EXPIRED"
+          },
+          "422": {
+            "description": "WHATSAPP_LOGIN_NOT_ON_WHATSAPP"
+          },
+          "423": {
+            "description": "CHAT_LOGIN_LOCKED"
+          },
+          "429": {
+            "description": "CHAT_LOGIN_RATE_LIMITED. O header Retry-After e retryAfterSeconds dizem quanto esperar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many login codes requested. Wait and try again later | Muitos códigos pedidos. Aguarde e tente de novo mais tarde",
+                  "code": "CHAT_LOGIN_RATE_LIMITED"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "CHAT_LOGIN_SEND_FAILED"
+          },
+          "503": {
+            "description": "CHAT_LOGIN_DISABLED ou CHAT_LOGIN_SEND_UNAVAILABLE"
+          }
+        }
+      }
+    },
+    "/v1/auth/chat-login/signup/complete": {
+      "post": {
+        "summary": "Login pelo chat: confirmar o segundo contato",
+        "description": "Público. Confere o código enviado por signup/contact. Depois de CHAT_LOGIN_SIGNUP_REQUIRED cria a conta; depois de CHAT_LOGIN_WHATSAPP_REQUIRED vincula o número de WhatsApp à conta existente. Retorna as chaves, ou um selectionToken e os workspaces para escolher (POST /v1/auth/chat-login/keys).",
+        "tags": [
+          "Workspace"
+        ],
+        "operationId": "post_chat_login_signup_complete",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "signupToken",
+                  "code"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "signupToken": {
+                    "type": "string",
+                    "description": "Token da resposta 409 CHAT_LOGIN_SIGNUP_REQUIRED ou CHAT_LOGIN_WHATSAPP_REQUIRED do verify."
+                  },
+                  "code": {
+                    "type": "string",
+                    "description": "O código de 6 dígitos."
+                  },
+                  "attribution": {
+                    "type": "object",
+                    "description": "Opcional, só para conta nova: ref, utm_source, utm_medium, utm_campaign. Campo inválido é descartado, nunca recusado.",
+                    "properties": {
+                      "ref": {
+                        "type": "string"
+                      },
+                      "utm_source": {
+                        "type": "string"
+                      },
+                      "utm_medium": {
+                        "type": "string"
+                      },
+                      "utm_campaign": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "expiresInDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 90,
+                    "description": "Validade da chave em dias. Ausente: o valor dado ao verify (padrão 30)."
+                  }
+                }
+              },
+              "example": {
+                "signupToken": "c2lnbnVwLXRva2VuLTAwMDAwMDAw",
+                "code": "123456"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Chave, ou workspaces para escolher",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "workspace": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "apiKey": {
+                            "type": "string"
+                          },
+                          "keyId": {
+                            "type": "string"
+                          },
+                          "expiresAt": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "selectionToken": {
+                      "type": "string"
+                    },
+                    "workspaces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED, CHAT_LOGIN_CODE_INVALID (com attemptsLeft) ou CHAT_LOGIN_CONTACT_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The code is not correct. Check it and try again | O código não está certo. Confira e tente de novo",
+                  "code": "CHAT_LOGIN_CODE_INVALID",
+                  "attemptsLeft": 4
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CHAT_LOGIN_NO_WORKSPACE"
+          },
+          "409": {
+            "description": "CHAT_LOGIN_CONTACT_IN_USE, WORKSPACE_KEY_LIMIT_REACHED ou ACCOUNT_MERGED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This contact belongs to another account. Give another contact to POST /v1/auth/chat-login/signup/contact, log in with this one instead (POST /v1/auth/chat-login/start) or, if both accounts are yours, join them in the dashboard | Este contato pertence a outra conta. Informe outro contato em POST /v1/auth/chat-login/signup/contact, entre com este (POST /v1/auth/chat-login/start) ou, se as duas contas são suas, junte-as no painel",
+                  "code": "CHAT_LOGIN_CONTACT_IN_USE"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "CHAT_LOGIN_EXPIRED"
+          },
+          "423": {
+            "description": "CHAT_LOGIN_LOCKED"
+          },
+          "503": {
+            "description": "CHAT_LOGIN_DISABLED"
+          }
+        }
+      }
+    },
+    "/v1/auth/chat-login/heard-from": {
+      "post": {
+        "summary": "Login pelo chat: como conheceu a Pilot",
+        "description": "Pergunta opcional no fim de um cadastro pelo chat. Autenticada com uma chave do login pelo chat ou um token OAuth; outras credenciais recebem 403 CHAT_LOGIN_HEARD_FROM_NOT_ALLOWED. Uma resposta por conta: uma segunda recebe 409 HEARD_FROM_ALREADY_ANSWERED e não muda nada.",
+        "tags": [
+          "Workspace"
+        ],
+        "operationId": "post_chat_login_heard_from",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "heardFrom"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "heardFrom": {
+                    "type": "string",
+                    "enum": [
+                      "ai_assistant",
+                      "search",
+                      "youtube",
+                      "social",
+                      "blog",
+                      "discord",
+                      "whatsapp_group",
+                      "referral",
+                      "ad",
+                      "other"
+                    ]
+                  },
+                  "heardFromDetail": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 80,
+                    "description": "Obrigatório para ai_assistant, social, referral e other; recusado nas demais."
+                  }
+                }
+              },
+              "example": {
+                "heardFrom": "referral",
+                "heardFromDetail": "Maria"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resposta salva",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "heardFrom": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "heardFrom": "referral"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_FAILED, HEARD_FROM_REQUIRED, HEARD_FROM_INVALID, DETAIL_INVALID, DETAIL_NOT_ALLOWED, DETAIL_REQUIRED ou DETAIL_LENGTH",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "heardFrom is required | Escolha como conheceu a Pilot",
+                  "code": "HEARD_FROM_REQUIRED"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente ou inválida"
+          },
+          "403": {
+            "description": "CHAT_LOGIN_HEARD_FROM_NOT_ALLOWED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Only a chat-login key or an OAuth token of an active member can answer this | Só uma chave do login pelo chat ou um token OAuth de um membro ativo pode responder isto",
+                  "code": "CHAT_LOGIN_HEARD_FROM_NOT_ALLOWED"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "HEARD_FROM_ALREADY_ANSWERED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This question was already answered; nothing changed | Esta pergunta já foi respondida; nada mudou",
+                  "code": "HEARD_FROM_ALREADY_ANSWERED"
+                }
+              }
+            }
           },
           "503": {
             "description": "CHAT_LOGIN_DISABLED"
