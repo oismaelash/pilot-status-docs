@@ -54,6 +54,14 @@ Este es el **único** endpoint de envío. Admite tres modos de nivel superior **
   Envía el mensaje como **respuesta** citando un mensaje anterior. Acepta el `id` interno del mensaje, el `correlationId` o el id de mensaje del proveedor (wamid) de un mensaje en este número; un valor que no coincide con nada se pasa al proveedor tal cual. No se permite con `newsletterId`. **Funciona en grupos**: envía con `groupId` y el id de un mensaje de ese grupo (por ejemplo el `id` de un webhook `message.group`); la cita muestra al miembro que escribió el mensaje original.
 </ParamField>
 
+<ParamField body="mentions" type="string[]">
+  **Menciones** (@) a miembros del grupo. Solo con `groupId`; si no, `400 MENTIONS_ONLY_IN_GROUPS`. Cada elemento es un `participantId` (el id que emiten los webhooks de grupo y [`GET /v1/messages/group`](/es/api/messages/group-messages)) o un teléfono (dígitos o E.164). Los duplicados se eliminan; hasta **50** elementos distintos (`400 MENTIONS_TOO_MANY`); un elemento inválido devuelve `400 INVALID_MENTION` con `details.index`. Solo en un envío de `text` libre o en un envío directo de `media` (en el pie) — cualquier otro devuelve `400 MENTIONS_REQUIRE_TEXT_OR_MEDIA`. Funciona junto con `replyToMessageId`.
+
+  El texto se envía tal cual: escribe `@<dígitos>` en el texto (los dígitos del teléfono de la persona, o el `participantId`) donde debe aparecer la mención, y WhatsApp la resalta para cada persona mencionada. Si el texto no tiene `@…` para alguien, esa persona recibe la notificación igualmente.
+
+  Disponible en **números QR**. En un **número oficial** devuelve `422 MENTIONS_NOT_SUPPORTED_OFFICIAL` (la API oficial de WhatsApp no tiene campo de mención); `422 MENTIONS_NOT_SUPPORTED_PROVIDER` cuando el número QR no puede mencionar; `422 MENTIONS_NOT_AVAILABLE_YET` mientras la función no esté activada en la plataforma.
+</ParamField>
+
 ## Campos de modo
 
 <ParamField body="templateId" type="string">
@@ -300,6 +308,18 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
   -d '{
     "groupId": "120363000000000001@g.us",
     "text": "Respondiendo tu pregunta aquí",
+    "replyToMessageId": "3EB0AAAAAAAAAAAAAAAA"
+  }'
+```
+
+```bash Mencionar miembros en un grupo
+curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_tu_clave_aqui" \
+  -d '{
+    "groupId": "120363000000000001@g.us",
+    "text": "@5511999990001 y @5511999990002, el informe está listo",
+    "mentions": ["+5511999990001", "5511999990002"],
     "replyToMessageId": "3EB0AAAAAAAAAAAAAAAA"
   }'
 ```
@@ -568,12 +588,14 @@ Deriva la clave de algo estable de tu lado que identifique el mensaje, de modo q
 | `400` | Payload inválido (por ejemplo, teléfono que no está en E.164, campos obligatorios ausentes, `MISSING_TEMPLATE_VARIABLES` / `INVALID_TEMPLATE_VARIABLE_VALUE` indicando la clave, o texto libre no soportado por el proveedor: `code: FREE_FORM_NOT_SUPPORTED`), o en un número oficial una plantilla no aprobada en Meta: `code: META_TEMPLATE_NOT_APPROVED`, o una `Idempotency-Key` de más de 255 caracteres o con un carácter de control: `code: IDEMPOTENCY_KEY_INVALID` (`details.maxLength`: `255`), o `mediaFilename` en un envío de texto libre `text` o con un `mediaType` distinto de `document` |
 | `400` | `Validation error` con `details` (`fieldErrors` / `formErrors` de zod): los rechazos del esquema: dos modos o dos destinos a la vez, `mediaType` ausente en un envío de medios directo, un `caption` en `audio`/`sticker`, `voice`/`audio`/`sticker` como medio de plantilla, un `list`/`carousel`/`flow` combinado con algo que excluye, `media` en base64 por encima de su tope de tamaño. Los campos desconocidos del cuerpo se **ignoran**, no se rechazan |
 | `400` | `INVALID_MARK_READ`: `markRead` presente pero no boolean. `DELIVER_UNTIL_IN_PAST` / `DELIVER_UNTIL_NOT_AFTER_DELIVER_AT`: consulta [Programación](#programación-y-ventana-de-entrega). `NOT_SUPPORTED_FOR_META`: `newsletterId` en un número de Meta. `BUTTON_COPY_CODE_TEMPLATE_ONLY` / `BUTTON_PHONE_NUMBER_TEMPLATE_ONLY` / `BUTTONS_MULTIPLE_URL`: rechazos de botones de texto libre |
+| `400` | Menciones: `MENTIONS_ONLY_IN_GROUPS` (`mentions` sin `groupId`), `MENTIONS_TOO_MANY` (más de 50 distintos), `INVALID_MENTION` (`details.index`), `MENTIONS_REQUIRE_TEXT_OR_MEDIA` (no es un envío de `text` ni de `media` directo) — ver [`mentions`](#param-mentions) |
 | `401` | Credencial ausente/inválida (`{"error": "Invalid API key"}`) |
 | `403` | `TENANT_SCOPE_NOT_ALLOWED`: una clave de toda la cuenta sin `x-whatsapp-number-id`. `PERMISSION_DENIED`: token OAuth/MCP o clave de cuenta cuyo rol no tiene `messages:send` |
 | `404` | `TEMPLATE_NOT_FOUND`: no hay plantilla con ese id o nombre en este número (`details.templateId` repite lo que enviaste). `NUMBER_NOT_FOUND`: el número de la clave se eliminó o se reconectó; genera una clave para el número actual |
 | `409` | Una solicitud con la misma `Idempotency-Key` y el mismo cuerpo sigue en curso (`code: IDEMPOTENCY_KEY_IN_USE`): reintenta con la misma clave en un momento. O la `Idempotency-Key` ya se usó con un cuerpo distinto en las últimas 24 horas (`code: IDEMPOTENCY_KEY_REUSED`): usa una clave nueva |
 | `409` | `NUMBER_BLOCKED`: el número no puede enviar en este momento (`reason` y `observedAt` en el cuerpo). `LINKED_WHATSAPP_INSTANCE_NOT_FOUND`: se eliminó la instancia a la que apunta la clave |
 | `422` | La facturación del tenant está suspendida (`code: BILLING_SUSPENDED`, con `reason`): cobranza pendiente, o un saldo WALLET / de extras sin pagar; regulariza tus créditos o tu tarjeta para volver a enviar. O `mediaFilename` en una plantilla cuyo encabezado aprobado no es `DOCUMENT` (`code: MEDIA_FILENAME_REQUIRES_DOCUMENT_HEADER`, `details.templateName`, `details.headerType`). O una plantilla cuyos botones no se pueden enviar (`TEMPLATE_BUTTON_NOT_SUPPORTED`), un Flow en un número que no es de Meta (`FLOW_REQUIRES_META_NUMBER`), y los demás rechazos de Flow, lista y carrusel (`FLOW_TOKEN_NOT_ACCEPTED`, `FLOW_WINDOW_CLOSED`, `FLOW_NOT_SENDABLE`, `FLOW_PAYLOAD_NOT_ALLOWED`, `SERVICE_WINDOW_CLOSED`, …) |
+| `422` | `MENTIONS_NOT_SUPPORTED_OFFICIAL` — `mentions` en un número oficial. `MENTIONS_NOT_SUPPORTED_PROVIDER` — el número QR no puede mencionar. `MENTIONS_NOT_AVAILABLE_YET` — menciones aún no activadas en la plataforma |
 | `429` | **Cuota de mensajes del plan**, no un límite de tasa de solicitudes: `{"error": "Rate limit exceeded", "reason": "Plan limit reached (<N> messages)"}`, o `"reason": "No active subscription"`. No hay encabezado `Retry-After`: compra más mensajes o cambia de plan; reintentar no ayuda |
 | `503` | Se envió una `Idempotency-Key` y el almacén de idempotencia no está disponible (`code: IDEMPOTENCY_UNAVAILABLE`): no se envió nada; reintenta con la misma clave |
 

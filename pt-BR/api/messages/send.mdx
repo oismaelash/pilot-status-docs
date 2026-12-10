@@ -54,6 +54,14 @@ Este é o **único** endpoint de envio. Ele suporta três modos de nível superi
   Envia a mensagem como **resposta** citando uma mensagem anterior. Aceita o `id` interno, o `correlationId` ou o id de mensagem do provedor (wamid) de uma mensagem deste número; um valor que não casa com nada é repassado ao provedor como veio. Não é permitido com `newsletterId`. **Funciona em grupos**: envie com `groupId` e o id de uma mensagem desse grupo (por exemplo o `id` de um webhook `message.group`); a citação mostra o membro que escreveu a mensagem original.
 </ParamField>
 
+<ParamField body="mentions" type="string[]">
+  **Menções** (@) a membros do grupo. Só com `groupId` — senão `400 MENTIONS_ONLY_IN_GROUPS`. Cada item é um `participantId` (o id que os webhooks de grupo e o [`GET /v1/messages/group`](/pt-BR/api/messages/group-messages) emitem) ou um telefone (dígitos ou E.164). Duplicados são removidos; até **50** itens distintos (`400 MENTIONS_TOO_MANY`); um item inválido devolve `400 INVALID_MENTION` com `details.index`. Só num envio de `text` livre ou num envio direto de `media` (na legenda) — qualquer outro devolve `400 MENTIONS_REQUIRE_TEXT_OR_MEDIA`. Funciona junto com `replyToMessageId`.
+
+  O texto é enviado como está: escreva `@<dígitos>` no texto (os dígitos do telefone da pessoa, ou o `participantId`) onde a menção deve aparecer, e o WhatsApp a destaca para cada pessoa mencionada. Se o texto não tiver `@…` para alguém, essa pessoa é notificada mesmo assim.
+
+  Disponível em **números QR**. Num **número oficial** devolve `422 MENTIONS_NOT_SUPPORTED_OFFICIAL` (a API oficial do WhatsApp não tem campo de menção); `422 MENTIONS_NOT_SUPPORTED_PROVIDER` quando o número QR não consegue mencionar; `422 MENTIONS_NOT_AVAILABLE_YET` enquanto o recurso não estiver ligado na plataforma.
+</ParamField>
+
 ## Campos de modo
 
 <ParamField body="templateId" type="string">
@@ -300,6 +308,18 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
   -d '{
     "groupId": "120363000000000001@g.us",
     "text": "Respondendo sua pergunta aqui",
+    "replyToMessageId": "3EB0AAAAAAAAAAAAAAAA"
+  }'
+```
+
+```bash Mencionar membros em um grupo
+curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_sua_chave_aqui" \
+  -d '{
+    "groupId": "120363000000000001@g.us",
+    "text": "@5511999990001 e @5511999990002, o relatório está pronto",
+    "mentions": ["+5511999990001", "5511999990002"],
     "replyToMessageId": "3EB0AAAAAAAAAAAAAAAA"
   }'
 ```
@@ -568,12 +588,14 @@ Derive a chave de algo estável do seu lado que identifique a mensagem, para que
 | `400` | Payload inválido (ex.: telefone fora do E.164, campos obrigatórios ausentes, `MISSING_TEMPLATE_VARIABLES` / `INVALID_TEMPLATE_VARIABLE_VALUE` nomeando a chave, ou texto livre não suportado pelo provedor: `code: FREE_FORM_NOT_SUPPORTED`), ou, num número oficial, template não aprovado na Meta: `code: META_TEMPLATE_NOT_APPROVED`, ou uma `Idempotency-Key` com mais de 255 caracteres ou com caractere de controle: `code: IDEMPOTENCY_KEY_INVALID` (`details.maxLength`: `255`), ou `mediaFilename` num envio de texto livre (`text`) ou com `mediaType` diferente de `document` |
 | `400` | `Validation error` com `details` (`fieldErrors` / `formErrors` do zod) — as recusas do schema: dois modos ou dois destinos ao mesmo tempo, `mediaType` ausente num envio de mídia direta, `caption` com `audio`/`sticker`, `voice`/`audio`/`sticker` como mídia de template, `list`/`carousel`/`flow` combinado com algo que ele exclui, `media` em base64 acima do limite. Campos desconhecidos no corpo são **ignorados**, não recusados |
 | `400` | `INVALID_MARK_READ` — `markRead` presente mas não booleano. `DELIVER_UNTIL_IN_PAST` / `DELIVER_UNTIL_NOT_AFTER_DELIVER_AT` — veja [Agendamento](#agendamento-e-janela-de-entrega). `NOT_SUPPORTED_FOR_META` — `newsletterId` num número Meta. `BUTTON_COPY_CODE_TEMPLATE_ONLY` / `BUTTON_PHONE_NUMBER_TEMPLATE_ONLY` / `BUTTONS_MULTIPLE_URL` — recusas de botão em texto livre |
+| `400` | Menções: `MENTIONS_ONLY_IN_GROUPS` (`mentions` sem `groupId`), `MENTIONS_TOO_MANY` (mais de 50 distintos), `INVALID_MENTION` (`details.index`), `MENTIONS_REQUIRE_TEXT_OR_MEDIA` (não é envio de `text` nem de `media` direta) — veja [`mentions`](#param-mentions) |
 | `401` | Credencial ausente/inválida (`{"error": "Invalid API key"}`) |
 | `403` | `TENANT_SCOPE_NOT_ALLOWED` — chave da conta sem `x-whatsapp-number-id`. `PERMISSION_DENIED` — token OAuth/MCP ou chave de conta cujo papel não tem `messages:send` |
 | `404` | `TEMPLATE_NOT_FOUND` — nenhum template com esse id ou nome neste número (`details.templateId` repete o que você enviou). `NUMBER_NOT_FOUND` — o número da chave foi excluído ou reconectado; gere uma chave para o número atual |
 | `409` | Uma requisição com a mesma `Idempotency-Key` e o mesmo corpo ainda está em andamento (`code: IDEMPOTENCY_KEY_IN_USE`) — tente de novo com a mesma chave daqui a pouco. Ou a `Idempotency-Key` já foi usada com um corpo diferente nas últimas 24 horas (`code: IDEMPOTENCY_KEY_REUSED`) — use uma chave nova |
 | `409` | `NUMBER_BLOCKED` — o número não pode enviar agora (`reason` e `observedAt` no corpo). `LINKED_WHATSAPP_INSTANCE_NOT_FOUND` — a instância apontada pela chave foi removida |
 | `422` | Cobrança do tenant suspensa (`code: BILLING_SUSPENDED`, com `reason`) — inadimplência, ou saldo WALLET / de extras não pago; regularize seus créditos ou cartão para retomar os envios. Ou `mediaFilename` num template cujo cabeçalho aprovado não é `DOCUMENT` (`code: MEDIA_FILENAME_REQUIRES_DOCUMENT_HEADER`, `details.templateName`, `details.headerType`). Ou um template cujos botões não podem ser enviados (`TEMPLATE_BUTTON_NOT_SUPPORTED`), um Flow num número que não é Meta (`FLOW_REQUIRES_META_NUMBER`) e as demais recusas de Flow, lista e carrossel (`FLOW_TOKEN_NOT_ACCEPTED`, `FLOW_WINDOW_CLOSED`, `FLOW_NOT_SENDABLE`, `FLOW_PAYLOAD_NOT_ALLOWED`, `SERVICE_WINDOW_CLOSED`, …) |
+| `422` | `MENTIONS_NOT_SUPPORTED_OFFICIAL` — `mentions` num número oficial. `MENTIONS_NOT_SUPPORTED_PROVIDER` — o número QR não consegue mencionar. `MENTIONS_NOT_AVAILABLE_YET` — menções ainda não ligadas na plataforma |
 | `429` | **Cota de mensagens do plano**, não limite de requisições: `{"error": "Rate limit exceeded", "reason": "Plan limit reached (<N> messages)"}`, ou `"reason": "No active subscription"`. Não há header `Retry-After` — compre mais mensagens ou troque de plano; tentar de novo não resolve |
 | `503` | Uma `Idempotency-Key` foi enviada e o armazenamento de idempotência está indisponível (`code: IDEMPOTENCY_UNAVAILABLE`) — nada foi enviado; tente de novo com a mesma chave |
 

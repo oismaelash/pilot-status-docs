@@ -54,6 +54,14 @@ This is the **only** send endpoint. It supports three **mutually exclusive** top
   Sends the message as a **reply** quoting an earlier message. Accepts the internal message `id`, the `correlationId` or the provider message id (wamid) of a message on this number; a value that matches nothing is passed to the provider as-is. Not allowed with `newsletterId`. **Works in groups**: send with `groupId` and the id of a message from that group (for example the `id` of a `message.group` webhook); the quote shows the member who wrote the original message.
 </ParamField>
 
+<ParamField body="mentions" type="string[]">
+  **Mentions** (@) of group members. Only with `groupId` — otherwise `400 MENTIONS_ONLY_IN_GROUPS`. Each item is either a `participantId` (the id that group webhooks and [`GET /v1/messages/group`](/api/messages/group-messages) emit) or a phone (digits or E.164). Duplicates are removed; up to **50** distinct items (`400 MENTIONS_TOO_MANY`); an invalid item returns `400 INVALID_MENTION` with `details.index`. Only on a free-form `text` send or a direct `media` send (in the caption) — anything else returns `400 MENTIONS_REQUIRE_TEXT_OR_MEDIA`. Works together with `replyToMessageId`.
+
+  The text is sent as-is: write `@<digits>` in the text (the person's phone digits, or the `participantId`) where the mention should appear, and WhatsApp highlights it for each mentioned person. If the text has no `@…` for someone, that person is still notified.
+
+  Supported on **QR numbers**. On an **official number** it returns `422 MENTIONS_NOT_SUPPORTED_OFFICIAL` (the official WhatsApp API has no mention field); `422 MENTIONS_NOT_SUPPORTED_PROVIDER` when the QR number cannot mention; `422 MENTIONS_NOT_AVAILABLE_YET` while the feature is not enabled on the platform.
+</ParamField>
+
 ## Mode fields
 
 <ParamField body="templateId" type="string">
@@ -300,6 +308,18 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
   -d '{
     "groupId": "120363000000000001@g.us",
     "text": "Answering your question here",
+    "replyToMessageId": "3EB0AAAAAAAAAAAAAAAA"
+  }'
+```
+
+```bash Mention members in a group
+curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{
+    "groupId": "120363000000000001@g.us",
+    "text": "@5511999990001 and @5511999990002, the report is ready",
+    "mentions": ["+5511999990001", "5511999990002"],
     "replyToMessageId": "3EB0AAAAAAAAAAAAAAAA"
   }'
 ```
@@ -568,12 +588,14 @@ Derive the key from something stable on your side that identifies the message, s
 | `400` | Invalid payload (e.g., phone not in E.164, missing required fields, `MISSING_TEMPLATE_VARIABLES` / `INVALID_TEMPLATE_VARIABLE_VALUE` naming the key, or free-form not supported by the provider: `code: FREE_FORM_NOT_SUPPORTED`), or on an official number a template not approved on Meta: `code: META_TEMPLATE_NOT_APPROVED`, or an `Idempotency-Key` over 255 characters or with a control character: `code: IDEMPOTENCY_KEY_INVALID` (`details.maxLength`: `255`), or `mediaFilename` on a free-form `text` send or with a `mediaType` other than `document` |
 | `400` | `Validation error` with `details` (zod `fieldErrors` / `formErrors`) — the schema refusals: two modes or two destinations at once, `mediaType` missing on a direct media send, a `caption` on `audio`/`sticker`, `voice`/`audio`/`sticker` as template media, a `list`/`carousel`/`flow` combined with something it excludes, base64 `media` above its size cap. Unknown body fields are **ignored**, not refused |
 | `400` | `INVALID_MARK_READ` — `markRead` present but not a boolean. `DELIVER_UNTIL_IN_PAST` / `DELIVER_UNTIL_NOT_AFTER_DELIVER_AT` — see [Scheduling](#scheduling-and-delivery-window). `NOT_SUPPORTED_FOR_META` — `newsletterId` on a Meta number. `BUTTON_COPY_CODE_TEMPLATE_ONLY` / `BUTTON_PHONE_NUMBER_TEMPLATE_ONLY` / `BUTTONS_MULTIPLE_URL` — free-form button refusals |
+| `400` | Mentions: `MENTIONS_ONLY_IN_GROUPS` (`mentions` without `groupId`), `MENTIONS_TOO_MANY` (more than 50 distinct), `INVALID_MENTION` (`details.index`), `MENTIONS_REQUIRE_TEXT_OR_MEDIA` (not a `text` or direct `media` send) — see [`mentions`](#param-mentions) |
 | `401` | Missing/invalid credential (`{"error": "Invalid API key"}`) |
 | `403` | `TENANT_SCOPE_NOT_ALLOWED` — an account-wide key without `x-whatsapp-number-id`. `PERMISSION_DENIED` — OAuth/MCP token or account key whose role lacks `messages:send` |
 | `404` | `TEMPLATE_NOT_FOUND` — no template with that id or name on this number (`details.templateId` echoes what you sent). `NUMBER_NOT_FOUND` — the key's number was deleted or reconnected; generate a key for the current number |
 | `409` | A request with the same `Idempotency-Key` and the same body is still in progress (`code: IDEMPOTENCY_KEY_IN_USE`) — retry with the same key in a moment. Or the `Idempotency-Key` was already used with a different body in the last 24 hours (`code: IDEMPOTENCY_KEY_REUSED`) — use a new key |
 | `409` | `NUMBER_BLOCKED` — the number cannot send right now (`reason` and `observedAt` in the body). `LINKED_WHATSAPP_INSTANCE_NOT_FOUND` — the instance the key points at was removed |
 | `422` | Tenant billing is suspended (`code: BILLING_SUSPENDED`, with `reason`) — dunning, or an unpaid WALLET / extras balance; regularize your credits or card to resume sending. Or `mediaFilename` on a template whose approved header is not `DOCUMENT` (`code: MEDIA_FILENAME_REQUIRES_DOCUMENT_HEADER`, `details.templateName`, `details.headerType`). Or a template whose buttons cannot be sent (`TEMPLATE_BUTTON_NOT_SUPPORTED`), a Flow on a non-Meta number (`FLOW_REQUIRES_META_NUMBER`), and the other Flow, list and carousel refusals (`FLOW_TOKEN_NOT_ACCEPTED`, `FLOW_WINDOW_CLOSED`, `FLOW_NOT_SENDABLE`, `FLOW_PAYLOAD_NOT_ALLOWED`, `SERVICE_WINDOW_CLOSED`, …) |
+| `422` | `MENTIONS_NOT_SUPPORTED_OFFICIAL` — `mentions` on an official number. `MENTIONS_NOT_SUPPORTED_PROVIDER` — the QR number cannot mention. `MENTIONS_NOT_AVAILABLE_YET` — mentions not enabled on the platform yet |
 | `429` | **Plan message quota**, not a request rate: `{"error": "Rate limit exceeded", "reason": "Plan limit reached (<N> messages)"}`, or `"reason": "No active subscription"`. There is no `Retry-After` header — buy more messages or change plan; retrying does not help |
 | `503` | An `Idempotency-Key` was sent and the idempotency store is unavailable (`code: IDEMPOTENCY_UNAVAILABLE`) — nothing was sent; retry with the same key |
 
