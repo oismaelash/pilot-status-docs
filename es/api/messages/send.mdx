@@ -55,9 +55,13 @@ Este es el **único** endpoint de envío. Admite tres modos de nivel superior **
 </ParamField>
 
 <ParamField body="mentions" type="string[]">
-  **Menciones** (@) a miembros del grupo. Solo con `groupId`; si no, `400 MENTIONS_ONLY_IN_GROUPS`. Cada elemento es un `participantId` (el id que emiten los webhooks de grupo y [`GET /v1/messages/group`](/es/api/messages/group-messages)) o un teléfono (dígitos o E.164). Los duplicados se eliminan; hasta **50** elementos distintos (`400 MENTIONS_TOO_MANY`); un elemento inválido devuelve `400 INVALID_MENTION` con `details.index`. Solo en un envío de `text` libre o en un envío directo de `media` (en el pie) — cualquier otro devuelve `400 MENTIONS_REQUIRE_TEXT_OR_MEDIA`. Funciona junto con `replyToMessageId`.
+  **Menciones** (@) a miembros del grupo. Solo con `groupId`; si no, `400 MENTIONS_ONLY_IN_GROUPS`. Cada elemento es el **`participantId`** del miembro (recomendado) o un teléfono (dígitos o E.164). Obtén el `participantId` de [`GET /v1/messages/group`](/es/api/messages/group-messages) (`participants[].participantId`) o de los webhooks de grupo (`data.participantId`). Los duplicados se eliminan; hasta **50** elementos distintos (`400 MENTIONS_TOO_MANY`); un elemento inválido devuelve `400 INVALID_MENTION` con `details.index`. Solo en un envío de `text` libre o en un envío directo de `media` (en el pie) — cualquier otro devuelve `400 MENTIONS_REQUIRE_TEXT_OR_MEDIA`. Funciona junto con `replyToMessageId`.
 
-  El texto se envía tal cual: escribe `@<dígitos>` en el texto (los dígitos del teléfono de la persona, o el `participantId`) donde debe aparecer la mención, y WhatsApp la resalta para cada persona mencionada. Si el texto no tiene `@…` para alguien, esa persona recibe la notificación igualmente.
+  El texto se envía tal cual: donde debe aparecer la mención, escribe `@` seguido del **mismo id que pusiste en `mentions`** (p. ej. `"mentions": ["190000000000001"]` → `@190000000000001` en el texto). WhatsApp muestra entonces esa marca como el nombre de la persona en WhatsApp. Si el texto no tiene `@…` para alguien, esa persona recibe la notificación igualmente.
+
+  <Warning>
+  **Prefiere `participantId` al teléfono.** En grupos donde WhatsApp oculta el número de los miembros, una mención por teléfono se entrega, pero puede aparecer como un número simple en lugar del nombre de la persona y puede no notificarla. La mención por `participantId` muestra el nombre en cualquier grupo.
+  </Warning>
 
   Disponible en **números QR**. En un **número oficial** devuelve `422 MENTIONS_NOT_SUPPORTED_OFFICIAL` (la API oficial de WhatsApp no tiene campo de mención); `422 MENTIONS_NOT_SUPPORTED_PROVIDER` cuando el número QR no puede mencionar; `422 MENTIONS_NOT_AVAILABLE_YET` mientras la función no esté activada en la plataforma.
 </ParamField>
@@ -318,8 +322,8 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
   -H "x-api-key: ps_tu_clave_aqui" \
   -d '{
     "groupId": "120363000000000001@g.us",
-    "text": "@5511999990001 y @5511999990002, el informe está listo",
-    "mentions": ["+5511999990001", "5511999990002"],
+    "text": "@190000000000001 y @190000000000002, el informe está listo",
+    "mentions": ["190000000000001", "190000000000002"],
     "replyToMessageId": "3EB0AAAAAAAAAAAAAAAA"
   }'
 ```
