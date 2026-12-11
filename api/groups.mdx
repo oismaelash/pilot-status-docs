@@ -50,10 +50,10 @@ Returns `{ "groups": [ { "id": "…@g.us", "name": "…" } ] }` for the number t
 | `POST /v1/groups` | `{ subject, participants? }` | `201` `{ id, subject, participants }` | Create a group. `subject` is 1–100 characters (trimmed). `participants` are phone numbers in E.164 digits. `participants` in the response lists the members the provider confirmed. |
 | `GET /v1/groups/{groupId}` | — | `200` `{ id, subject, participants }` | Group info: subject and participants with their roles. |
 | `DELETE /v1/groups/{groupId}` | — | `200` `{ id: "<group jid>" }` | Leave the group (on Meta numbers, the group is closed). |
-| `POST /v1/groups/{groupId}/participants` | `{ participants: [...] }` | `200` `{ affected }` | Add participants. |
-| `DELETE /v1/groups/{groupId}/participants` | `{ participants: [...] }` | `200` `{ affected }` | Remove participants (JSON body on the `DELETE`). |
-| `POST /v1/groups/{groupId}/participants/promote` | `{ participants: [...] }` | `200` `{ affected }` | Promote participants to admin. |
-| `POST /v1/groups/{groupId}/participants/demote` | `{ participants: [...] }` | `200` `{ affected }` | Demote admins to regular participants. |
+| `POST /v1/groups/{groupId}/participants` | `{ participants: [...] }` | `200` `{ affected, participants? }` | Add participants. |
+| `DELETE /v1/groups/{groupId}/participants` | `{ participants: [...] }` | `200` `{ affected, participants? }` | Remove participants (JSON body on the `DELETE`). |
+| `POST /v1/groups/{groupId}/participants/promote` | `{ participants: [...] }` | `200` `{ affected, participants? }` | Promote participants to admin. |
+| `POST /v1/groups/{groupId}/participants/demote` | `{ participants: [...] }` | `200` `{ affected, participants? }` | Demote admins to regular participants. |
 | `POST /v1/groups/{groupId}/invite` | `{ reset? }` | `200` `{ link }` | Get the group invite link. `reset: true` revokes the current link and issues a new one. `link` is `null` when the provider returns none. |
 | `POST /v1/groups/{groupId}/pin` | `{ messageId, action }` | `200` `{ id: "<group jid>" }` | Pin/unpin a group message (`action`: `"pin"` or `"unpin"`). **Not supported on legacy unofficial numbers** (`400 FEATURE_NOT_SUPPORTED`). |
 
@@ -61,6 +61,29 @@ Returns `{ "groups": [ { "id": "…@g.us", "name": "…" } ] }` for the number t
 - A participant object is `{ wa_id, user_id?, role? }`: `wa_id` is the phone in E.164 digits (on unofficial numbers it can be the participant JID), `user_id` is the Meta Business-Scoped User ID when present, and `role` is `"admin"` or `"member"` when the provider reports it.
 - On a **QR Code number**, `GET /v1/groups/{groupId}` returns each participant as `{ participantId, phone, name, isAdmin, isSuperAdmin }`: `participantId` is the stable opaque id of the contact (the same value as `participantId` in conversations, contacts and webhooks), `phone` is the phone in E.164 digits or `null` when unknown, `name` is the name or `null`, and `isAdmin` / `isSuperAdmin` are booleans. On an **official number** the participants keep the `{ wa_id, user_id, role }` shape.
 - `affected` lists the participants the provider confirmed. On unofficial numbers it echoes the participants you sent.
+- On a **QR Code number** whose engine reports it, the add, remove, promote and demote calls also return `participants`: the outcome per number, as `{ number, status }` (`number` is the digits as you sent them). It is omitted on **official numbers**: Meta's participants endpoint returns no per-number result.
+
+| `status` | Meaning |
+|---|---|
+| `added` | Joined the group. |
+| `invite_required` | Their privacy settings blocked a direct add; WhatsApp sent them an invite. |
+| `not_found` | The number is not on WhatsApp. |
+| `already_member` | Already in the group. |
+| `removed` | Removed from the group. |
+| `not_member` | Was not in the group; skipped. If **all** are non-members, the call is `409 PARTICIPANT_NOT_IN_GROUP`. |
+| `promoted` | Now an admin. |
+| `demoted` | No longer an admin. |
+| `failed` | WhatsApp refused it for another reason. |
+
+```json
+{
+  "affected": [{ "wa_id": "5511999998888" }, { "wa_id": "5511988887777" }],
+  "participants": [
+    { "number": "5511999998888", "status": "added" },
+    { "number": "5511988887777", "status": "invite_required" }
+  ]
+}
+```
 
 ## Example (create a group)
 

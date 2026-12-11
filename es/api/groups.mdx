@@ -50,10 +50,10 @@ Devuelve `{ "groups": [ { "id": "…@g.us", "name": "…" } ] }` para el número
 | `POST /v1/groups` | `{ subject, participants? }` | `201` `{ id, subject, participants }` | Crea un grupo. `subject` tiene de 1 a 100 caracteres (recortado). `participants` son números de teléfono en dígitos E.164. `participants` en la respuesta lista los miembros que el proveedor confirmó. |
 | `GET /v1/groups/{groupId}` | — | `200` `{ id, subject, participants }` | Información del grupo: asunto y participantes con sus roles. |
 | `DELETE /v1/groups/{groupId}` | — | `200` `{ id: "<group jid>" }` | Sale del grupo (en números de Meta, el grupo se cierra). |
-| `POST /v1/groups/{groupId}/participants` | `{ participants: [...] }` | `200` `{ affected }` | Agrega participantes. |
-| `DELETE /v1/groups/{groupId}/participants` | `{ participants: [...] }` | `200` `{ affected }` | Elimina participantes (cuerpo JSON en el `DELETE`). |
-| `POST /v1/groups/{groupId}/participants/promote` | `{ participants: [...] }` | `200` `{ affected }` | Promueve participantes a admin. |
-| `POST /v1/groups/{groupId}/participants/demote` | `{ participants: [...] }` | `200` `{ affected }` | Degrada admins a participantes regulares. |
+| `POST /v1/groups/{groupId}/participants` | `{ participants: [...] }` | `200` `{ affected, participants? }` | Agrega participantes. |
+| `DELETE /v1/groups/{groupId}/participants` | `{ participants: [...] }` | `200` `{ affected, participants? }` | Elimina participantes (cuerpo JSON en el `DELETE`). |
+| `POST /v1/groups/{groupId}/participants/promote` | `{ participants: [...] }` | `200` `{ affected, participants? }` | Promueve participantes a admin. |
+| `POST /v1/groups/{groupId}/participants/demote` | `{ participants: [...] }` | `200` `{ affected, participants? }` | Degrada admins a participantes regulares. |
 | `POST /v1/groups/{groupId}/invite` | `{ reset? }` | `200` `{ link }` | Obtiene el enlace de invitación del grupo. `reset: true` revoca el enlace actual y emite uno nuevo. `link` es `null` cuando el proveedor no devuelve ninguno. |
 | `POST /v1/groups/{groupId}/pin` | `{ messageId, action }` | `200` `{ id: "<group jid>" }` | Fija o desfija un mensaje del grupo (`action`: `"pin"` o `"unpin"`). **No es compatible con números no oficiales legacy** (`400 FEATURE_NOT_SUPPORTED`). |
 
@@ -61,6 +61,29 @@ Devuelve `{ "groups": [ { "id": "…@g.us", "name": "…" } ] }` para el número
 - Un objeto de participante es `{ wa_id, user_id?, role? }`: `wa_id` es el teléfono en dígitos E.164 (en números no oficiales puede ser el JID del participante), `user_id` es el Business-Scoped User ID de Meta cuando está presente, y `role` es `"admin"` o `"member"` cuando el proveedor lo informa.
 - En un **número QR Code**, `GET /v1/groups/{groupId}` devuelve cada participante como `{ participantId, phone, name, isAdmin, isSuperAdmin }`: `participantId` es el id opaco y estable del contacto (el mismo valor que `participantId` en conversaciones, contactos y webhooks), `phone` es el teléfono en dígitos E.164 o `null` cuando se desconoce, `name` es el nombre o `null`, e `isAdmin` / `isSuperAdmin` son booleanos. En un **número oficial**, los participantes mantienen el formato `{ wa_id, user_id, role }`.
 - `affected` lista los participantes que el proveedor confirmó. En números no oficiales, repite los participantes que enviaste.
+- En un **número QR Code** cuyo motor lo informa, las llamadas de agregar, eliminar, promover y degradar también devuelven `participants`: el resultado por número, como `{ number, status }` (`number` son los dígitos tal como los enviaste). Se omite en **números oficiales**: el endpoint de participantes de Meta no devuelve un resultado por número.
+
+| `status` | Significado |
+|---|---|
+| `added` | Entró al grupo. |
+| `invite_required` | Su configuración de privacidad bloqueó la adición directa; WhatsApp le envió una invitación. |
+| `not_found` | El número no está en WhatsApp. |
+| `already_member` | Ya está en el grupo. |
+| `removed` | Eliminado del grupo. |
+| `not_member` | No estaba en el grupo; omitido. Si **ninguno** es miembro, la llamada es `409 PARTICIPANT_NOT_IN_GROUP`. |
+| `promoted` | Ahora es admin. |
+| `demoted` | Ya no es admin. |
+| `failed` | WhatsApp lo rechazó por otro motivo. |
+
+```json
+{
+  "affected": [{ "wa_id": "5511999998888" }, { "wa_id": "5511988887777" }],
+  "participants": [
+    { "number": "5511999998888", "status": "added" },
+    { "number": "5511988887777", "status": "invite_required" }
+  ]
+}
+```
 
 ## Ejemplo (crear un grupo)
 
