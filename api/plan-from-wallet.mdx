@@ -1,0 +1,165 @@
+---
+title: "Pay your plan with the wallet"
+sidebarTitle: "Plan from wallet"
+description: "Pay or upgrade your Pilot Status plan with wallet balance via /v1/subscription/plan-options and /v1/subscription/plan, with a two-step confirmation."
+mode: "wide"
+---
+
+# Pay your plan with the wallet
+
+Two routes let an integration or an AI agent pay the workspace's plan with the **wallet balance**:
+
+| Route | What it does | Moves money? |
+|---|---|---|
+| `GET /v1/subscription/plan-options` | Current plan, wallet balance, and for every paid plan and interval its price and whether the wallet can pay it now | No |
+| `POST /v1/subscription/plan` | Buys (or upgrades to) a plan with the wallet, in two steps | Only after the second, confirmed call |
+
+<Warning>
+  **Never move money without the person's explicit OK.** The first call only returns a preview. Show it to the person who owns the money (amount, currency, balance after, period, spend limit left today) and send the confirmation only after they say yes. An agent must never confirm on its own, and must never send a `confirmToken` on the first call.
+</Warning>
+
+<Note>
+  **Card data never goes through the API or an agent.** These routes pay only with the wallet balance. To add balance or save a card, the person uses the dashboard. See [Wallet and card via API](/api/wallet-and-card).
+</Note>
+
+## Requirements
+
+- **A workspace-level credential:** a [workspace key](/concepts/key-types#workspace-keys), or an [account key](/concepts/key-types#account-keys) with `x-workspace-id`. A number key gets **403 `NUMBER_SCOPE_NOT_ALLOWED`**.
+- **Role:** reading options needs `billing:read`; paying needs `billing:plan:pay_wallet`. Both are **Owner or Admin**. A lower role gets **403 `PERMISSION_DENIED`**.
+- **The key's `billing:write` permission** (paying only). It is **off on every key**; the workspace owner turns it on per key under **API Keys**. Without it: **403 `BILLING_WRITE_NOT_ENABLED`**. An OAuth/MCP connection must have allowed payments on the consent screen.
+- **Sensitive operations allowed on the key** (paying only). Buying a plan counts as a sensitive (destructive) operation: a key whose destructive-operations policy is **blocked** gets **403 `DESTRUCTIVE_OPERATIONS_BLOCKED`** and nothing is charged. Allow destructive operations on that key under **API Keys** to let it buy a plan.
+- **The feature enabled for the workspace.** Otherwise: **403 `FEATURE_DISABLED`**.
+- **Limits (paying):** 10 calls per minute and 50 per day per workspace (**429 `RATE_LIMITED`**), and a **daily wallet spend limit per key** (**403 `WALLET_SPEND_LIMIT_REACHED`**). The owner can raise the spend limit in the key's settings.
+
+## 1. See the options
+
+```bash
+curl https://pilotstatus.com.br/v1/subscription/plan-options \
+  -H "x-api-key: ps_..."
+```
+
+```json
+{
+  "currency": "BRL",
+  "walletBalance": "150.00",
+  "currentPlan": "STARTER",
+  "currentInterval": "month",
+  "currentPeriodEnd": "2027-01-05T10:00:00.000Z",
+  "options": [
+    { "plan": "STARTER", "interval": "month", "price": "49.90", "walletCanPay": false, "blockedBy": "SAME_PLAN" },
+    { "plan": "BASIC", "interval": "month", "price": "99.90", "walletCanPay": true, "blockedBy": null },
+    { "plan": "PREMIUM", "interval": "year", "price": "1990.00", "walletCanPay": false, "blockedBy": "INSUFFICIENT_FUNDS" }
+  ]
+}
+```
+
+`options` has one entry per paid plan (`STARTER`, `BASIC`, `PREMIUM`, `ENTERPRISE`) and interval (`month`, `year`). `blockedBy` says why the wallet cannot pay it now (`INSUFFICIENT_FUNDS`, `FEATURE_DISABLED`, `WALLET_CURRENCY_MISMATCH`, `DOWNGRADE_NOT_ALLOWED`, `SAME_PLAN`), or `null`. Amounts are strings with two decimals. On Free, `currentInterval` and `currentPeriodEnd` are `null`.
+
+## 2. Ask for the preview (nothing is charged)
+
+```bash
+curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
+  -H "x-api-key: ps_..." -H "content-type: application/json" \
+  -d '{ "plan": "BASIC", "interval": "month", "method": "wallet" }'
+```
+
+The body accepts only `plan`, `interval`, `method` (always `"wallet"`) and `confirmToken`. The answer is **409**:
+
+```json
+{
+  "code": "CONFIRMATION_REQUIRED",
+  "error": "Confirm this purchase: repeat the same call with confirmToken | Confirme esta compra: repita a mesma chamada com confirmToken",
+  "preview": {
+    "action": "subscribe_plan",
+    "plan": "BASIC",
+    "interval": "month",
+    "amount": "99.90",
+    "currency": "BRL",
+    "paidWith": "wallet",
+    "walletBalance": "1000.00",
+    "walletBalanceAfter": "900.10",
+    "periodStart": "2026-12-12T15:04:05.000Z",
+    "periodEnd": "2027-01-12T15:04:05.000Z",
+    "spendLimitRemainingToday": "400.00"
+  },
+  "confirmToken": "pct1.…",
+  "expiresInSeconds": 300
+}
+```
+
+**Show this preview to the person and wait for an explicit yes.**
+
+## 3. Confirm (only after the OK)
+
+Repeat **exactly the same body**, plus the `confirmToken`, within 300 seconds:
+
+```bash
+curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
+  -H "x-api-key: ps_..." -H "content-type: application/json" \
+  -d '{ "plan": "BASIC", "interval": "month", "method": "wallet", "confirmToken": "pct1.…" }'
+```
+
+```json
+{
+  "plan": "BASIC",
+  "interval": "month",
+  "paidWith": "wallet",
+  "amountPaid": "99.90",
+  "currency": "BRL",
+  "walletBalanceAfter": "900.10",
+  "currentPeriodEnd": "2027-01-12T15:04:05.000Z",
+  "idempotentReplay": false
+}
+```
+
+The token works once, only for the same key, workspace and body. If you resend a token whose purchase already went through, you get the same `200` with `idempotentReplay: true` and nothing is charged again.
+
+## Errors
+
+Every `error` is `"English | Português"`; branch on `code`.
+
+| Status | `code` | When | Extra fields |
+|---|---|---|---|
+| 400 | `VALIDATION_FAILED` | `plan`, `interval`, `method` or `confirmToken` invalid | `details.fields` |
+| 400 | `UNKNOWN_FIELDS` | A field outside the four accepted | `unknownFields` |
+| 400 | `INVALID_BODY` | The body is not valid JSON | |
+| 402 | `INSUFFICIENT_FUNDS` | The wallet balance does not cover the plan | `missing`, `currency` |
+| 403 | `NUMBER_SCOPE_NOT_ALLOWED` | Number key | |
+| 403 | `PERMISSION_DENIED` | Role below Owner/Admin | |
+| 403 | `DESTRUCTIVE_OPERATIONS_BLOCKED` | The key blocks sensitive operations; allow them on the key | |
+| 403 | `BILLING_WRITE_NOT_ENABLED` | The key (or connection) is not allowed to spend | |
+| 403 | `FEATURE_DISABLED` | Not enabled for this workspace | |
+| 403 | `WALLET_SPEND_LIMIT_REACHED` | The key's daily wallet spend limit is reached | `remaining`, `currency` |
+| 403 | `CONFIRMATION_TOKEN_INVALID` | The token is not valid for this API key | |
+| 409 | `CONFIRMATION_REQUIRED` | First call: the preview (see above) | `preview`, `confirmToken`, `expiresInSeconds` |
+| 409 | `WALLET_CURRENCY_MISMATCH` | The wallet currency differs from the plan currency | `walletCurrency` (or `null`), `planCurrency` |
+| 409 | `DOWNGRADE_NOT_ALLOWED` | A lower plan while the current paid period is active | `scheduleSupported: false`, `availableAt: "period_end"` |
+| 409 | `SAME_PLAN` | This plan and interval are already active | |
+| 409 | `CONFIRMATION_TOKEN_USED` | The token was already used | |
+| 409 | `CONFIRMATION_TOKEN_MISMATCH` | The token was issued for a different body | |
+| 410 | `CONFIRMATION_TOKEN_EXPIRED` | More than 300 seconds since the preview | |
+| 429 | `RATE_LIMITED` | 10/min or 50/day per workspace | `retryAfterSeconds` (also the `Retry-After` header) |
+| 503 | `CONFIRMATION_STORE_UNAVAILABLE` | The confirmation could not be verified; nothing was charged and the token was not used | |
+| 503 | `TRY_AGAIN` | Another purchase with this API key is in progress; nothing was charged, retry in a moment | |
+
+Exact messages:
+
+```json
+{ "error": "The wallet balance does not cover this plan; top up the wallet first | O saldo da carteira não cobre este plano; recarregue a carteira antes", "code": "INSUFFICIENT_FUNDS", "missing": "89.90", "currency": "BRL" }
+{ "error": "This API key does not have the billing:write permission; the workspace owner must turn it on | Esta chave de API não tem a permissão billing:write; o dono do workspace precisa ativá-la", "code": "BILLING_WRITE_NOT_ENABLED" }
+{ "error": "This connection was not allowed to spend money; reconnect and allow payments on the consent screen | Esta conexão não recebeu permissão para gastar; conecte de novo e permita pagamentos na tela de autorização", "code": "BILLING_WRITE_NOT_ENABLED" }
+{ "error": "Paying a plan with wallet balance is not enabled for this workspace | Pagar o plano com saldo da carteira não está habilitado para este workspace", "code": "FEATURE_DISABLED" }
+{ "error": "This API key reached its daily wallet spend limit; the workspace owner can raise it in the API key settings | Esta chave de API atingiu o limite diário de gasto da carteira; o dono do workspace pode aumentá-lo nas configurações da chave", "code": "WALLET_SPEND_LIMIT_REACHED", "remaining": "50.00", "currency": "BRL" }
+{ "error": "The confirmToken is not valid for this API key | O confirmToken não é válido para esta chave de API", "code": "CONFIRMATION_TOKEN_INVALID" }
+{ "error": "The wallet currency differs from the plan currency | A moeda da carteira é diferente da moeda do plano", "code": "WALLET_CURRENCY_MISMATCH", "walletCurrency": "BRL", "planCurrency": "USD" }
+{ "error": "A lower plan cannot be bought while the current paid period is active | Não é possível contratar um plano menor durante o período pago atual", "code": "DOWNGRADE_NOT_ALLOWED", "scheduleSupported": false, "availableAt": "period_end" }
+{ "error": "This plan and interval are already active | Este plano e intervalo já estão ativos", "code": "SAME_PLAN" }
+{ "error": "This confirmToken was already used; call again without it for a new preview | Este confirmToken já foi usado; chame de novo sem ele para uma nova prévia", "code": "CONFIRMATION_TOKEN_USED" }
+{ "error": "The confirmToken was issued for a different request; repeat exactly the body of the preview call | O confirmToken foi emitido para outra requisição; repita exatamente o corpo da chamada de prévia", "code": "CONFIRMATION_TOKEN_MISMATCH" }
+{ "error": "The confirmToken expired; call again without it to get a new preview | O confirmToken expirou; chame de novo sem ele para receber uma nova prévia", "code": "CONFIRMATION_TOKEN_EXPIRED" }
+{ "error": "The confirmation could not be verified right now; nothing was charged and the token was not used, retry in a moment | Não foi possível verificar a confirmação agora; nada foi cobrado e o token não foi usado, tente de novo em instantes", "code": "CONFIRMATION_STORE_UNAVAILABLE" }
+{ "error": "Another purchase with this API key is in progress; nothing was charged, retry in a moment | Outra compra com esta chave de API está em andamento; nada foi cobrado, tente de novo em instantes", "code": "TRY_AGAIN" }
+{ "error": "Too many billing requests; try again in a moment | Muitas requisições de cobrança; tente de novo em instantes", "code": "RATE_LIMITED", "retryAfterSeconds": 42 }
+```
+
+Try it in the Playground: [plan options](/playground/subscription/list-plans-you-can-pay-with-the-wallet) · [pay a plan](/playground/subscription/pay-a-plan-with-the-wallet).
