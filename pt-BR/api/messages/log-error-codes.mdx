@@ -125,6 +125,7 @@ Antes de uma mensagem com mídia ir para a Meta, a Pilot Status baixa o arquivo 
 | --- | --- |
 | `WEB_SHADOWBAN` | O próprio WhatsApp recusou o envio num número não oficial (web) com o erro 463 (shadowban): ele está bloqueando envios por esta conexão. Envie pelo app do WhatsApp e reduza o volume/velocidade. |
 | `WEB_PROVIDER_REJECTED` | O próprio WhatsApp recusou o envio num número não oficial (web): a mensagem saiu e o WhatsApp a rejeitou com um número de erro diferente de 463. Não é falha da Pilot Status nem do provedor. Esses números, na maioria, não são documentados, então nenhum significado específico é atribuído a eles. |
+| `RECIPIENT_REFUSED` | O WhatsApp recusou esta mensagem para este destinatário (bloqueio ou privacidade). A mensagem fica `FAILED` e não é reenviada: reenviar repetiria a recusa e conta como sinal de spam para o seu número. Até 2026-12-11 essas recusas eram reportadas como `WEB_PROVIDER_REJECTED`. |
 | `MEDIA_REHOST_FAILED` | A mídia enviada em base64 não pôde ser hospedada como URL, e esta conexão não oficial só aceita mídia por URL. Envie a mídia por URL. |
 | `PAYMENT_ORDER_PARTIAL_SEND` | Um envio de pedido sai em duas mensagens: a de texto/botões foi enviada, mas o card de pedido que vem depois falhou. Marcada `FAILED` sem retentativa, para não enviar o texto em duplicidade. |
 
@@ -260,10 +261,11 @@ Dois valores ficam ao lado dele e **não** são o código desta página: o `code
 | O prazo já tinha vencido quando o envio foi retentado | Plana, sem `code` | `EXPIRED_AFTER_ATTEMPTS`, ou `EXPIRED_DEFERRED_TOO_LONG` quando todas as execuções foram só adiadas |
 | O destino não está no WhatsApp | Worker (`data.errorCode`) | `WHATSAPP_NOT_EXIST` |
 | O WhatsApp recusou os envios da conexão (shadowban, erro 463) | Worker (`data.errorCode`) | `WEB_SHADOWBAN` |
+| O WhatsApp recusou a mensagem para este destinatário (bloqueio ou privacidade) | Worker (`data.errorCode`) | `RECIPIENT_REFUSED` |
 | O card de pedido falhou depois de o texto sair | Worker (`data.errorCode`) | `PAYMENT_ORDER_PARTIAL_SEND` |
 | Nenhuma conexão WhatsApp conectada (banco e verificação ao vivo) | Worker (`data.errorCode`) | `WHATSAPP_INSTANCE_NOT_CONNECTED` |
 | Nenhuma conexão WhatsApp atribuída à mensagem | Worker (`data.errorCode`) | `WHATSAPP_INSTANCE_NOT_CONFIGURED` |
 | A conexão não existe mais no provedor | Worker (`data.errorCode`) | `NUMBER_NOT_FOUND_REMOVED` |
-| A última tentativa falhou, ou outro erro inesperado | Worker (`data.errorCode`) | Derivado do erro gravado: recusas nossas mantêm o código (por exemplo `BUTTON_NOT_SENDABLE`, `FEATURE_NOT_SUPPORTED`, `MEDIA_REHOST_FAILED`, `FLOW_REQUIRES_META_NUMBER`), um provedor que não pôde ser alcançado em nenhuma tentativa é `PROVIDER_UNREACHABLE`, as recusas do WhatsApp são `WEB_SHADOWBAN` ou `WEB_PROVIDER_REJECTED`, e o texto bruto do provedor em geral é `SEND_FAILED` |
+| A última tentativa falhou, ou outro erro inesperado | Worker (`data.errorCode`) | Derivado do erro gravado: recusas nossas mantêm o código (por exemplo `BUTTON_NOT_SENDABLE`, `FEATURE_NOT_SUPPORTED`, `MEDIA_REHOST_FAILED`, `FLOW_REQUIRES_META_NUMBER`), um provedor que não pôde ser alcançado em nenhuma tentativa é `PROVIDER_UNREACHABLE`, as recusas do WhatsApp são `WEB_SHADOWBAN`, `RECIPIENT_REFUSED` ou `WEB_PROVIDER_REJECTED`, e o texto bruto do provedor em geral é `SEND_FAILED` |
 
 Um `message.failed` enviado antes de 21/10/2026 não tem `errorCode` nas formas do worker e plana, e tem `SEND_FAILED` na forma de status. Para esses, consulte [`GET /v1/messages/{messageId}`](/pt-BR/api/messages/status) com o `id` ou o `correlationId` da mensagem. Numa mensagem que falhou antes do lançamento dos códigos gravados pelo worker, as quatro últimas linhas ainda podem mostrar o valor antigo — em geral `SEND_FAILED`, às vezes `DELIVERY_TIMEOUT`. A forma plana manda `internalMessageId`, `correlationId`, `destinationNumber`, `status`, `code` (quando houver), `errorCode`, `error` e `timestamp` no nível de cima, em vez de `{ event, data }`.

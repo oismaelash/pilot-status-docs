@@ -125,6 +125,7 @@ Before a media message goes to Meta, Pilot Status downloads the file and, when n
 | --- | --- |
 | `WEB_SHADOWBAN` | WhatsApp itself refused the send on an unofficial (web) number with error 463 (shadowban): it is blocking sends through this connection. Send from the WhatsApp app and reduce volume/speed. |
 | `WEB_PROVIDER_REJECTED` | WhatsApp itself refused the send on an unofficial (web) number: the message left and WhatsApp rejected it with an error number other than 463. It is not a Pilot Status or provider failure. Most of these numbers are undocumented, so no specific meaning is assigned to them. |
+| `RECIPIENT_REFUSED` | WhatsApp refused this message for this recipient (blocked or privacy settings). The message is marked `FAILED` and is not retried: resending would repeat the refusal and counts as a spam signal for your number. Until 2026-12-11 these refusals were reported as `WEB_PROVIDER_REJECTED`. |
 | `MEDIA_REHOST_FAILED` | Media sent as base64 could not be hosted as a URL, and this unofficial connection only accepts media by URL. Send the media by URL. |
 | `PAYMENT_ORDER_PARTIAL_SEND` | An order send goes out as two messages: the text/buttons message was sent, but the payment-order card that follows it failed. Marked `FAILED` without a retry, so the text is not sent twice. |
 
@@ -260,10 +261,11 @@ Two values sit next to it and are **not** this page's code: the reconciler's top
 | Deadline had passed when the send was retried | Flat, no `code` | `EXPIRED_AFTER_ATTEMPTS`, or `EXPIRED_DEFERRED_TOO_LONG` when every run was only deferred |
 | The destination is not on WhatsApp | Worker (`data.errorCode`) | `WHATSAPP_NOT_EXIST` |
 | WhatsApp refused the connection's sends (shadowban, error 463) | Worker (`data.errorCode`) | `WEB_SHADOWBAN` |
+| WhatsApp refused the message for this recipient (blocked or privacy settings) | Worker (`data.errorCode`) | `RECIPIENT_REFUSED` |
 | The payment-order card failed after the text went out | Worker (`data.errorCode`) | `PAYMENT_ORDER_PARTIAL_SEND` |
 | No connected WhatsApp connection (database and live check) | Worker (`data.errorCode`) | `WHATSAPP_INSTANCE_NOT_CONNECTED` |
 | No WhatsApp connection assigned to the message | Worker (`data.errorCode`) | `WHATSAPP_INSTANCE_NOT_CONFIGURED` |
 | The connection no longer exists at the provider | Worker (`data.errorCode`) | `NUMBER_NOT_FOUND_REMOVED` |
-| The last attempt failed, or another unexpected error | Worker (`data.errorCode`) | Derived from the stored error: our own refusals keep their code (for example `BUTTON_NOT_SENDABLE`, `FEATURE_NOT_SUPPORTED`, `MEDIA_REHOST_FAILED`, `FLOW_REQUIRES_META_NUMBER`), a provider that could not be reached on any attempt is `PROVIDER_UNREACHABLE`, WhatsApp's refusals are `WEB_SHADOWBAN` or `WEB_PROVIDER_REJECTED`, and the provider's raw text is usually `SEND_FAILED` |
+| The last attempt failed, or another unexpected error | Worker (`data.errorCode`) | Derived from the stored error: our own refusals keep their code (for example `BUTTON_NOT_SENDABLE`, `FEATURE_NOT_SUPPORTED`, `MEDIA_REHOST_FAILED`, `FLOW_REQUIRES_META_NUMBER`), a provider that could not be reached on any attempt is `PROVIDER_UNREACHABLE`, WhatsApp's refusals are `WEB_SHADOWBAN`, `RECIPIENT_REFUSED` or `WEB_PROVIDER_REJECTED`, and the provider's raw text is usually `SEND_FAILED` |
 
 A `message.failed` sent before 2026-10-21 has no `errorCode` in the worker and flat shapes, and `SEND_FAILED` in the status shape. For those, query [`GET /v1/messages/{messageId}`](/api/messages/status) with the message's `id` or `correlationId`. On a message that failed before the release of the worker's recorded codes, the last four rows can still show the older value — usually `SEND_FAILED`, sometimes `DELIVERY_TIMEOUT`. The flat shape sends `internalMessageId`, `correlationId`, `destinationNumber`, `status`, `code` (when present), `errorCode`, `error` and `timestamp` at the top level instead of `{ event, data }`.
