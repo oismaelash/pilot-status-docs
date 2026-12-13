@@ -114,6 +114,36 @@ curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
 
 O token vale uma vez, só para a mesma chave, workspace e corpo. Se você reenviar um token cuja compra já foi concluída, recebe o mesmo `200` com `idempotentReplay: true` e nada é cobrado de novo.
 
+## Agende um downgrade (fim do período pago)
+
+Um plano **menor** não pode ser comprado durante o período pago (`409 DOWNGRADE_NOT_ALLOWED` em `POST /v1/subscription/plan`). Agende-o: ele vale no fim do período, e **nada é cobrado agora**. Mesmas duas etapas (prévia com `confirmToken`, depois o mesmo corpo com o token), mesma permissão `billing:write` da chave; o papel é `billing:manage` (Dono). Mostre a prévia à pessoa e só envie o token depois de um OK explícito.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/subscription/plan/downgrade" \
+  -H "Content-Type: application/json" -H "x-api-key: ps_workspace_sua_chave" \
+  -d '{ "plan": "STARTER", "interval": "month" }'
+```
+
+Primeira chamada: `409 CONFIRMATION_REQUIRED` com `preview: { "action": "schedule_downgrade", "currentPlan", "plan", "interval", "effectiveAt", "chargedNow": "0.00" }`, `confirmToken` e `expiresInSeconds`. Com o token: `200 { "scheduled": true, "plan": "STARTER", "interval": "month", "effectiveAt": "…" }`.
+
+Cancele com `DELETE /v1/subscription/plan/downgrade` (corpo `{}` primeiro, depois `{ "confirmToken": "…" }`; ação da prévia `cancel_scheduled_change`, com o `scheduledChange` que seria cancelado): `200 { "scheduledChange": null }`. Enquanto houver um agendamento, `GET /v1/subscription/plan-options` o retorna em `scheduledChange: { plan, interval, effectiveAt }` (senão `null`).
+
+| Status | `code` | Quando | Campos extras |
+|---|---|---|---|
+| 409 | `NOT_A_DOWNGRADE` | O plano não é menor que o atual, ou não há período pago para terminar | |
+| 409 | `NUMBER_LIMIT_EXCEEDED` | Há mais números conectados do que o plano novo permite; desconecte números antes | `currentNumberCount`, `maxNumbers` |
+| 404 | `NO_SCHEDULED_CHANGE` | Cancelar sem nada agendado | |
+| 403 | `DESTRUCTIVE_OPERATIONS_BLOCKED` | A chave bloqueia operações sensíveis; libere na chave | `operation` |
+
+```json
+{ "error": "Only a lower plan can be scheduled while the paid period is active; upgrades use POST /v1/subscription/plan | Só um plano menor pode ser agendado durante o período pago; upgrades usam POST /v1/subscription/plan", "code": "NOT_A_DOWNGRADE" }
+{ "error": "There is no scheduled plan change | Não há mudança de plano agendada", "code": "NO_SCHEDULED_CHANGE" }
+```
+
+**Operações sensíveis liberadas na chave:** agendar ou cancelar um downgrade conta como operação sensível (destrutiva), como comprar um plano. Uma chave com a política de operações destrutivas **bloqueada** recebe **403 `DESTRUCTIVE_OPERATIONS_BLOCKED`** e nada muda; libere as operações destrutivas nessa chave em **Chaves de API**.
+
+Os erros de token, `BILLING_WRITE_NOT_ENABLED` e os limites são os mesmos de pagar um plano.
+
 ## Erros
 
 Todo `error` é `"English | Português"`; decida pelo `code`.
