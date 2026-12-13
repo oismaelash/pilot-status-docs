@@ -114,6 +114,33 @@ curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
 
 El token sirve una vez, solo para la misma clave, workspace y cuerpo. Si reenvías un token cuya compra ya se completó, recibes el mismo `200` con `idempotentReplay: true` y no se cobra nada de nuevo.
 
+## Programa un downgrade (fin del período pagado)
+
+Un plan **inferior** no se puede comprar durante el período pagado (`409 DOWNGRADE_NOT_ALLOWED` en `POST /v1/subscription/plan`). Prográmalo: entra en vigor al final del período y **no se cobra nada ahora**. Mismos dos pasos (vista previa con `confirmToken`, luego el mismo cuerpo con el token), mismo permiso `billing:write` de la clave; el rol es `billing:manage` (Dueño). Muestra la vista previa a la persona y envía el token solo después de un OK explícito.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/subscription/plan/downgrade" \
+  -H "Content-Type: application/json" -H "x-api-key: ps_workspace_tu_clave" \
+  -d '{ "plan": "STARTER", "interval": "month" }'
+```
+
+Primera llamada: `409 CONFIRMATION_REQUIRED` con `preview: { "action": "schedule_downgrade", "currentPlan", "plan", "interval", "effectiveAt", "chargedNow": "0.00" }`, `confirmToken` y `expiresInSeconds`. Con el token: `200 { "scheduled": true, "plan": "STARTER", "interval": "month", "effectiveAt": "…" }`.
+
+Cancélalo con `DELETE /v1/subscription/plan/downgrade` (cuerpo `{}` primero, luego `{ "confirmToken": "…" }`; acción de la vista previa `cancel_scheduled_change`, con el `scheduledChange` que se cancelaría): `200 { "scheduledChange": null }`. Mientras haya un cambio programado, `GET /v1/subscription/plan-options` lo devuelve en `scheduledChange: { plan, interval, effectiveAt }` (si no, `null`).
+
+| Estado | `code` | Cuándo | Campos extra |
+|---|---|---|---|
+| 409 | `NOT_A_DOWNGRADE` | El plan no es inferior al actual, o no hay período pagado que termine | |
+| 409 | `NUMBER_LIMIT_EXCEEDED` | Hay más números conectados de los que permite el plan nuevo; desconecta números antes | `currentNumberCount`, `maxNumbers` |
+| 404 | `NO_SCHEDULED_CHANGE` | Cancelar sin nada programado | |
+
+```json
+{ "error": "Only a lower plan can be scheduled while the paid period is active; upgrades use POST /v1/subscription/plan | Só um plano menor pode ser agendado durante o período pago; upgrades usam POST /v1/subscription/plan", "code": "NOT_A_DOWNGRADE" }
+{ "error": "There is no scheduled plan change | Não há mudança de plano agendada", "code": "NO_SCHEDULED_CHANGE" }
+```
+
+Los errores de token, `BILLING_WRITE_NOT_ENABLED` y los límites son los mismos que al pagar un plan.
+
 ## Errores
 
 Cada `error` es `"English | Português"` (inglés y portugués); decide por `code`.

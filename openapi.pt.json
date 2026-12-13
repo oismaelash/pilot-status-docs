@@ -49179,6 +49179,29 @@
                       "type": "string",
                       "format": "date-time"
                     },
+                    "scheduledChange": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "plan": {
+                          "type": "string"
+                        },
+                        "interval": {
+                          "type": "string",
+                          "enum": [
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "effectiveAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      },
+                      "description": "Um plano menor agendado para o fim do período pago, ou null."
+                    },
                     "options": {
                       "type": "array",
                       "items": {
@@ -50197,6 +50220,315 @@
                     "value": {
                       "error": "Another purchase with this API key is in progress; nothing was charged, retry in a moment | Outra compra com esta chave de API está em andamento; nada foi cobrado, tente de novo em instantes",
                       "code": "TRY_AGAIN"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/subscription/plan/downgrade": {
+      "post": {
+        "summary": "Agendar um downgrade (fim do período pago)",
+        "description": "Agenda um plano MENOR para o fim do período pago; nada é cobrado agora. Duas etapas: a primeira chamada (sem confirmToken) responde 409 CONFIRMATION_REQUIRED com uma prévia e um confirmToken (300 s); o mesmo corpo com o token agenda. Exige o papel billing:manage (Dono) e a permissão billing:write da chave. Mostre a prévia à pessoa e só envie o token depois de um OK explícito.",
+        "tags": [
+          "Subscription"
+        ],
+        "operationId": "post_subscription_plan_downgrade",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "plan",
+                  "interval"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "plan": {
+                    "type": "string",
+                    "enum": [
+                      "STARTER",
+                      "BASIC",
+                      "PREMIUM",
+                      "ENTERPRISE"
+                    ]
+                  },
+                  "interval": {
+                    "type": "string",
+                    "enum": [
+                      "month",
+                      "year"
+                    ]
+                  },
+                  "confirmToken": {
+                    "type": "string",
+                    "description": "Token da prévia 409. Omita na primeira chamada."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Agendado; nada cobrado agora",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "scheduled": {
+                      "type": "boolean"
+                    },
+                    "plan": {
+                      "type": "string"
+                    },
+                    "interval": {
+                      "type": "string"
+                    },
+                    "effectiveAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                },
+                "example": {
+                  "scheduled": true,
+                  "plan": "STARTER",
+                  "interval": "month",
+                  "effectiveAt": "2027-01-12T15:04:05.000Z"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permissão, opt-in da chave, escopo ou token inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "English | Português"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Confirmação necessária (prévia + token), não é downgrade, números demais, ou o token foi recusado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "English | Português"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "preview": {
+                      "type": "object"
+                    },
+                    "confirmToken": {
+                      "type": "string"
+                    },
+                    "expiresInSeconds": {
+                      "type": "integer"
+                    },
+                    "currentNumberCount": {
+                      "type": "integer"
+                    },
+                    "maxNumbers": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "examples": {
+                  "CONFIRMATION_REQUIRED": {
+                    "summary": "CONFIRMATION_REQUIRED",
+                    "value": {
+                      "code": "CONFIRMATION_REQUIRED",
+                      "error": "Confirm this change: repeat the same call with confirmToken | Confirme esta alteração: repita a mesma chamada com confirmToken",
+                      "preview": {
+                        "action": "schedule_downgrade",
+                        "currentPlan": "PREMIUM",
+                        "plan": "STARTER",
+                        "interval": "month",
+                        "effectiveAt": "2027-01-12T15:04:05.000Z",
+                        "chargedNow": "0.00"
+                      },
+                      "confirmToken": "pct1.eyJ0IjoxfQ.c2ln.MjAyNi0xMi0xMlQxNTowNDowNS4wMDBa",
+                      "expiresInSeconds": 300
+                    }
+                  },
+                  "NOT_A_DOWNGRADE": {
+                    "summary": "NOT_A_DOWNGRADE",
+                    "value": {
+                      "error": "Only a lower plan can be scheduled while the paid period is active; upgrades use POST /v1/subscription/plan | Só um plano menor pode ser agendado durante o período pago; upgrades usam POST /v1/subscription/plan",
+                      "code": "NOT_A_DOWNGRADE"
+                    }
+                  },
+                  "NUMBER_LIMIT_EXCEEDED": {
+                    "summary": "NUMBER_LIMIT_EXCEEDED",
+                    "value": {
+                      "error": "The connected numbers exceed the target plan; remove numbers before downgrading | Você tem 5 número(s) conectado(s); o plano STARTER permite no máximo 2. Desconecte números antes de fazer o downgrade.",
+                      "code": "NUMBER_LIMIT_EXCEEDED",
+                      "currentNumberCount": 5,
+                      "maxNumbers": 2
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Cancelar a mudança de plano agendada",
+        "description": "Cancela a mudança de plano agendada; o plano atual continua renovando. Mesmas duas etapas: corpo {} responde 409 CONFIRMATION_REQUIRED com uma prévia e um confirmToken; depois envie { confirmToken }. 404 NO_SCHEDULED_CHANGE quando não há nada agendado.",
+        "tags": [
+          "Subscription"
+        ],
+        "operationId": "delete_subscription_plan_downgrade",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "confirmToken": {
+                    "type": "string",
+                    "description": "Token da prévia 409. Omita na primeira chamada."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "scheduledChange": {
+                      "type": "null"
+                    }
+                  }
+                },
+                "example": {
+                  "scheduledChange": null
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permissão, opt-in da chave, escopo ou token inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "English | Português"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nada agendado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "English | Português"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "There is no scheduled plan change | Não há mudança de plano agendada",
+                  "code": "NO_SCHEDULED_CHANGE"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Confirmação necessária (prévia + token), não é downgrade, números demais, ou o token foi recusado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "English | Português"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "preview": {
+                      "type": "object"
+                    },
+                    "confirmToken": {
+                      "type": "string"
+                    },
+                    "expiresInSeconds": {
+                      "type": "integer"
+                    },
+                    "currentNumberCount": {
+                      "type": "integer"
+                    },
+                    "maxNumbers": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "examples": {
+                  "CONFIRMATION_REQUIRED": {
+                    "summary": "CONFIRMATION_REQUIRED",
+                    "value": {
+                      "code": "CONFIRMATION_REQUIRED",
+                      "error": "Confirm this change: repeat the same call with confirmToken | Confirme esta alteração: repita a mesma chamada com confirmToken",
+                      "preview": {
+                        "action": "cancel_scheduled_change",
+                        "currentPlan": "PREMIUM",
+                        "scheduledChange": {
+                          "plan": "STARTER",
+                          "interval": "month",
+                          "effectiveAt": "2027-01-12T15:04:05.000Z"
+                        }
+                      },
+                      "confirmToken": "pct1.eyJ0IjoxfQ.c2ln.MjAyNi0xMi0xMlQxNTowNDowNS4wMDBa",
+                      "expiresInSeconds": 300
                     }
                   }
                 }
