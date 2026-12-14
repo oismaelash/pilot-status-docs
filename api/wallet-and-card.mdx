@@ -30,9 +30,9 @@ Every charge of a workspace — numbers, plan, phone lines — comes out of its 
 - **Role**, with an account key or an OAuth/MCP token: topping up and saving a card are **Owner** actions; reading a top-up status (`GET /v1/billing/topups/{id}`) needs **Owner or Admin**. A lower role gets **403 `PERMISSION_DENIED`**. A workspace key has no user, so no role applies.
 - **Currency:** the amount is always in the workspace's currency (`BRL` or `USD`). It cannot be chosen per request.
 
-<Note>
-  `intent` is required on every top-up (`purpose: "wallet_topup"`). Without it the API answers `400 INTENT_REQUIRED`; see `intent` below.
-</Note>
+<Warning>
+  ⚠️ Breaking: `intent` is now required on checkout (except `purpose: "add_card"`). Add `"intent": "credits"` (or `phone_line`, `plan`, `extra_number`) to every top-up.
+</Warning>
 
 ## Top up with Pix
 
@@ -105,14 +105,7 @@ With `purpose: "add_card"` the page **saves a card** on the workspace, with no c
 </ParamField>
 
 <ParamField body="intent" type="string">
-  **Required on `wallet_topup`.** Tell us what the balance is for, so the top-up is recorded with its goal:
-
-  - `phone_line`: to pay for phone lines.
-  - `plan`: to pay for your plan.
-  - `extra_number`: to pay for extra numbers.
-  - `credits`: general balance, with no specific goal. Use it when in doubt.
-
-  Missing → **400 `INTENT_REQUIRED`**. Any other value, including `auto_recharge` → **400 `INTENT_INVALID`**. Optional on `add_card`, which buys nothing; if you send it there, it must still be one of the four values.
+  **Required on `wallet_topup` (breaking since 2026-12).** What the money is for: `phone_line`, `plan`, `extra_number` or `credits`. No default. Missing → **400 `INTENT_REQUIRED`**: "intent is required: phone_line, plan, extra_number or credits. | intent é obrigatório: phone_line, plan, extra_number ou credits." Any other value → **400 `INTENT_INVALID`**: "intent must be one of: phone_line, plan, extra_number, credits. | intent deve ser um destes: phone_line, plan, extra_number, credits." Optional on `add_card`, which buys nothing; a value that is sent there is still validated, then ignored.
 </ParamField>
 
 <ParamField body="amount" type="number">
@@ -133,7 +126,7 @@ With `purpose: "add_card"` the page **saves a card** on the workspace, with no c
 
 The hosted card rails need a billing e-mail for the workspace; without one the answer is **400 `NO_BILLING_EMAIL`**. Pix does not.
 
-A body that is not valid JSON gets **400 `INVALID_BODY`**. Body fields other than the six above are ignored, not refused.
+A body that is not valid JSON gets **400 `INVALID_BODY`**. Body fields other than the five above are ignored, not refused.
 
 ## Follow a top-up
 
@@ -301,10 +294,10 @@ Errors carry a `code` and an `error` message given as `English | Português` —
 | Status | `code` | Where | What happened |
 | --- | --- | --- | --- |
 | `400` | `INVALID_PURPOSE` | `checkout`, `payment-intents` | `purpose` missing or not accepted. |
+| `400` | `INTENT_REQUIRED` | `checkout` | `intent` missing on a `wallet_topup`. Send `phone_line`, `plan`, `extra_number` or `credits`. |
+| `400` | `INTENT_INVALID` | `checkout` | `intent` is not one of `phone_line`, `plan`, `extra_number`, `credits`. |
 | `400` | `INVALID_AMOUNT` | `checkout`, `payment-intents` | `amount` missing, zero, negative or not a number. |
 | `400` | `INVALID_METHOD` | `checkout` | `method` is not `card` or `pix`. |
-| `400` | `INTENT_REQUIRED` | `checkout` | `intent` missing on a `wallet_topup`. |
-| `400` | `INTENT_INVALID` | `checkout` | `intent` is not `phone_line`, `plan`, `extra_number` or `credits`. |
 | `400` | `FIELD_NOT_APPLICABLE` | `checkout` | `method` on `add_card`, or `successUrl`/`cancelUrl` on a Pix. |
 | `400` | `PIX_NOT_ELIGIBLE` | `checkout` | Pix on a workspace that does not bill in BRL. |
 | `400` | `NO_BILLING_EMAIL` | `checkout` (card) | The workspace has no billing e-mail. |

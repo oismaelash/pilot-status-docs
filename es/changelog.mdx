@@ -6,11 +6,21 @@ icon: "clock-rotate-left"
 
 Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y correcciones destacadas. Suscríbete con el ícono RSS de arriba.
 
-<Update label="2026-12-14" tags={["API", "Breaking"]}>
-  ## `intent` es obligatorio en la recarga de la billetera
+<Update label="2026-12-13" tags={["API", "Breaking"]}>
+  ## Cambio incompatible: `intent` es obligatorio en el checkout
 
-  - **Cambio incompatible:** `POST /v1/billing/checkout` con `purpose: "wallet_topup"` ahora exige `intent`, que indica para qué es el saldo: `phone_line`, `plan`, `extra_number` o `credits` (saldo general). Sin él, la API responde `400 INTENT_REQUIRED`; con otro valor, `400 INTENT_INVALID`. En `add_card` es opcional.
-  - **Qué cambiar:** incluye `"intent"` en toda recarga, por ejemplo `{ "purpose": "wallet_topup", "intent": "credits", "amount": 100 }`. [Billetera y tarjeta](/es/api/wallet-and-card)
+  ⚠️ Cambio incompatible: `intent` ahora es obligatorio en el checkout (excepto `purpose: "add_card"`). **Migración:** agrega `"intent"` (`phone_line`, `plan`, `extra_number` o `credits`) a cada recarga.
+
+  - **Cambio incompatible:** `POST /v1/billing/checkout` ahora exige `intent` — para qué es el dinero: `phone_line`, `plan`, `extra_number` o `credits`. No hay valor por defecto ni período de transición: desde el deploy, una llamada sin él responde `400 INTENT_REQUIRED` ("intent is required: phone_line, plan, extra_number or credits. | intent é obrigatório: phone_line, plan, extra_number ou credits."), y cualquier otro valor responde `400 INTENT_INVALID`. `purpose: "add_card"` no compra nada y no lo necesita.
+  - **Migración:** agrega `intent` a cada llamada de checkout, por ejemplo `{ "purpose": "wallet_topup", "intent": "credits", "amount": 100 }`. Los SDK, la herramienta MCP `billing_checkout`, el nodo de n8n y la CLI lo exigen en sus próximas versiones (versiones menores; este changelog es el aviso). [Billetera y tarjeta](/es/api/wallet-and-card)
+</Update>
+
+<Update label="2026-12-12" tags={["API"]}>
+  ## Paga tu plan con el saldo de la billetera
+
+  - **Nuevo:** `GET /v1/subscription/plan-options` lista el plan actual y, para cada plan pago e intervalo, su precio y si el saldo de la billetera puede pagarlo ahora. Solo lectura (`billing:read`).
+  - **Nuevo:** `POST /v1/subscription/plan` contrata o mejora un plan con la billetera en dos pasos: la primera llamada devuelve `409 CONFIRMATION_REQUIRED` con una vista previa y un `confirmToken` (300 s) y no cobra nada; el mismo cuerpo más el token paga. Muestra la vista previa a la persona y envía el token solo después de su OK explícito. Requiere el rol `billing:plan:pay_wallet` (Dueño o Admin), el permiso `billing:write` de la clave (desactivado por defecto) y la función habilitada para el workspace; 10 llamadas/min y 50/día por workspace, más un límite diario de gasto de la billetera por clave. Una clave que bloquea operaciones destructivas no puede comprar un plan (`403 DESTRUCTIVE_OPERATIONS_BLOCKED`); permítelas por clave. La API nunca acepta datos de tarjeta. [Plan con billetera](/es/api/plan-from-wallet)
+  - **Nuevo:** `POST /v1/subscription/plan/downgrade` programa un plan inferior para el final del período pagado (no se cobra nada ahora) y `DELETE /v1/subscription/plan/downgrade` lo cancela, con la misma confirmación en dos pasos; `GET /v1/subscription/plan-options` devuelve el `scheduledChange` pendiente. Errores `409 NOT_A_DOWNGRADE`, `409 NUMBER_LIMIT_EXCEEDED`, `404 NO_SCHEDULED_CHANGE`. [Plan con billetera](/es/api/plan-from-wallet)
 </Update>
 
 <Update label="2026-12-12" tags={["CLI"]}>

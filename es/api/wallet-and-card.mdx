@@ -30,9 +30,9 @@ Todo cargo de un workspace (números, plan, líneas telefónicas) sale primero d
 - **Rol**, con una clave de cuenta o un token OAuth/MCP: recargar y guardar una tarjeta son acciones del **Owner**; leer el estado de una recarga (`GET /v1/billing/topups/{id}`) requiere **Owner o Admin**. Un rol inferior recibe **403 `PERMISSION_DENIED`**. Una clave de workspace no tiene usuario, así que no aplica ningún rol.
 - **Moneda:** el monto siempre está en la moneda del workspace (`BRL` o `USD`). No se puede elegir por solicitud.
 
-<Note>
-  `intent` es obligatorio en toda recarga (`purpose: "wallet_topup"`). Sin él, la API responde `400 INTENT_REQUIRED`; consulta `intent` más abajo.
-</Note>
+<Warning>
+  ⚠️ Cambio incompatible: `intent` ahora es obligatorio en el checkout (excepto `purpose: "add_card"`). Agrega `"intent": "credits"` (o `phone_line`, `plan`, `extra_number`) a cada recarga.
+</Warning>
 
 ## Recargar con Pix
 
@@ -105,14 +105,7 @@ Con `purpose: "add_card"`, la página **guarda una tarjeta** en el workspace, si
 </ParamField>
 
 <ParamField body="intent" type="string">
-  **Obligatorio en `wallet_topup`.** Indica para qué es el saldo, así la recarga queda registrada con su objetivo:
-
-  - `phone_line`: para pagar líneas telefónicas.
-  - `plan`: para pagar tu plan.
-  - `extra_number`: para pagar números extra.
-  - `credits`: saldo general, sin un destino específico. Úsalo si tienes dudas.
-
-  Sin él → **400 `INTENT_REQUIRED`**. Cualquier otro valor, incluido `auto_recharge` → **400 `INTENT_INVALID`**. En `add_card`, que no compra nada, es opcional; si lo envías, debe ser uno de los cuatro valores.
+  **Obligatorio en `wallet_topup` (cambio incompatible desde 2026-12).** Para qué es el dinero: `phone_line`, `plan`, `extra_number` o `credits`. Sin valor por defecto. Faltante → **400 `INTENT_REQUIRED`**: "intent is required: phone_line, plan, extra_number or credits. | intent é obrigatório: phone_line, plan, extra_number ou credits." Cualquier otro valor → **400 `INTENT_INVALID`**: "intent must be one of: phone_line, plan, extra_number, credits. | intent deve ser um destes: phone_line, plan, extra_number, credits." Opcional en `add_card`, que no compra nada; un valor enviado ahí igual se valida y luego se ignora.
 </ParamField>
 
 <ParamField body="amount" type="number">
@@ -133,7 +126,7 @@ Con `purpose: "add_card"`, la página **guarda una tarjeta** en el workspace, si
 
 Los canales de tarjeta alojados necesitan un correo de facturación para el workspace; sin él, la respuesta es **400 `NO_BILLING_EMAIL`**. Pix no lo necesita.
 
-Un body que no es JSON válido recibe **400 `INVALID_BODY`**. Los campos del body distintos de los seis anteriores se ignoran, no se rechazan.
+Un body que no es JSON válido recibe **400 `INVALID_BODY`**. Los campos del body distintos de los cinco anteriores se ignoran, no se rechazan.
 
 ## Seguir una recarga
 
@@ -301,10 +294,10 @@ Los errores llevan un `code` y un mensaje `error` con el formato `English | Port
 | Estado | `code` | Dónde | Qué pasó |
 | --- | --- | --- | --- |
 | `400` | `INVALID_PURPOSE` | `checkout`, `payment-intents` | `purpose` faltante o no aceptado. |
+| `400` | `INTENT_REQUIRED` | `checkout` | `intent` faltante en un `wallet_topup`. Envía `phone_line`, `plan`, `extra_number` o `credits`. |
+| `400` | `INTENT_INVALID` | `checkout` | `intent` no es `phone_line`, `plan`, `extra_number` ni `credits`. |
 | `400` | `INVALID_AMOUNT` | `checkout`, `payment-intents` | `amount` faltante, cero, negativo o no numérico. |
 | `400` | `INVALID_METHOD` | `checkout` | `method` no es `card` ni `pix`. |
-| `400` | `INTENT_REQUIRED` | `checkout` | Falta `intent` en un `wallet_topup`. |
-| `400` | `INTENT_INVALID` | `checkout` | `intent` no es `phone_line`, `plan`, `extra_number` ni `credits`. |
 | `400` | `FIELD_NOT_APPLICABLE` | `checkout` | `method` en `add_card`, o `successUrl`/`cancelUrl` en un Pix. |
 | `400` | `PIX_NOT_ELIGIBLE` | `checkout` | Pix en un workspace que no factura en BRL. |
 | `400` | `NO_BILLING_EMAIL` | `checkout` (tarjeta) | El workspace no tiene correo de facturación. |

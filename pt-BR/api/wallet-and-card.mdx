@@ -30,9 +30,9 @@ Toda cobrança de um workspace — números, plano, linhas telefônicas — sai 
 - **Papel**, com uma chave de conta ou um token OAuth/MCP: recarregar e salvar cartão são ações do **Proprietário**; ler o status de uma recarga (`GET /v1/billing/topups/{id}`) exige **Proprietário ou Administrador**. Um papel abaixo disso recebe **403 `PERMISSION_DENIED`**. Uma chave de workspace não tem usuário, então nenhum papel se aplica.
 - **Moeda:** o valor é sempre na moeda do workspace (`BRL` ou `USD`). Não dá para escolher por requisição.
 
-<Note>
-  `intent` é obrigatório em toda recarga (`purpose: "wallet_topup"`). Sem ele, a API responde `400 INTENT_REQUIRED`; veja `intent` abaixo.
-</Note>
+<Warning>
+  ⚠️ Mudança incompatível: `intent` agora é obrigatório no checkout (exceto `purpose: "add_card"`). Inclua `"intent": "credits"` (ou `phone_line`, `plan`, `extra_number`) em toda recarga.
+</Warning>
 
 ## Recarga com Pix
 
@@ -105,14 +105,7 @@ Com `purpose: "add_card"`, a página **salva um cartão** no workspace, sem cobr
 </ParamField>
 
 <ParamField body="intent" type="string">
-  **Obrigatório em `wallet_topup`.** Diga para que é o saldo, assim a recarga fica registrada com o seu objetivo:
-
-  - `phone_line`: para pagar linhas telefônicas.
-  - `plan`: para pagar o seu plano.
-  - `extra_number`: para pagar números extras.
-  - `credits`: saldo geral, sem um destino específico. Use este na dúvida.
-
-  Sem ele → **400 `INTENT_REQUIRED`**. Qualquer outro valor, inclusive `auto_recharge` → **400 `INTENT_INVALID`**. Em `add_card`, que não compra nada, é opcional; se você enviar, ele precisa ser um dos quatro valores.
+  **Obrigatório em `wallet_topup` (mudança incompatível desde 2026-12).** Para que é o dinheiro: `phone_line`, `plan`, `extra_number` ou `credits`. Sem padrão. Ausente → **400 `INTENT_REQUIRED`**: "intent is required: phone_line, plan, extra_number or credits. | intent é obrigatório: phone_line, plan, extra_number ou credits." Qualquer outro valor → **400 `INTENT_INVALID`**: "intent must be one of: phone_line, plan, extra_number, credits. | intent deve ser um destes: phone_line, plan, extra_number, credits." Opcional em `add_card`, que não compra nada; um valor enviado ali ainda é validado e depois ignorado.
 </ParamField>
 
 <ParamField body="amount" type="number">
@@ -133,7 +126,7 @@ Com `purpose: "add_card"`, a página **salva um cartão** no workspace, sem cobr
 
 Os caminhos hospedados com cartão exigem um e-mail de cobrança no workspace; sem ele, a resposta é **400 `NO_BILLING_EMAIL`**. O Pix não exige.
 
-Um corpo que não é JSON válido recebe **400 `INVALID_BODY`**. Campos do corpo além dos seis acima são ignorados, não recusados.
+Um corpo que não é JSON válido recebe **400 `INVALID_BODY`**. Campos do corpo além dos cinco acima são ignorados, não recusados.
 
 ## Acompanhar uma recarga
 
@@ -301,10 +294,10 @@ Os erros trazem um `code` e uma mensagem `error` no formato `English | Portuguê
 | Status | `code` | Onde | O que aconteceu |
 | --- | --- | --- | --- |
 | `400` | `INVALID_PURPOSE` | `checkout`, `payment-intents` | `purpose` ausente ou não aceito. |
+| `400` | `INTENT_REQUIRED` | `checkout` | `intent` ausente em um `wallet_topup`. Envie `phone_line`, `plan`, `extra_number` ou `credits`. |
+| `400` | `INTENT_INVALID` | `checkout` | `intent` não é `phone_line`, `plan`, `extra_number` nem `credits`. |
 | `400` | `INVALID_AMOUNT` | `checkout`, `payment-intents` | `amount` ausente, zero, negativo ou não numérico. |
 | `400` | `INVALID_METHOD` | `checkout` | `method` não é `card` nem `pix`. |
-| `400` | `INTENT_REQUIRED` | `checkout` | `intent` ausente em um `wallet_topup`. |
-| `400` | `INTENT_INVALID` | `checkout` | `intent` não é `phone_line`, `plan`, `extra_number` nem `credits`. |
 | `400` | `FIELD_NOT_APPLICABLE` | `checkout` | `method` no `add_card`, ou `successUrl`/`cancelUrl` num Pix. |
 | `400` | `PIX_NOT_ELIGIBLE` | `checkout` | Pix num workspace que não cobra em BRL. |
 | `400` | `NO_BILLING_EMAIL` | `checkout` (cartão) | O workspace não tem e-mail de cobrança. |
