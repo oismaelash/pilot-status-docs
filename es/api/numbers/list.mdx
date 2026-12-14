@@ -45,7 +45,7 @@ Devuelve el `state`/`isFullyConnected` plano, un bloque `health` (consulta [El b
 
 Los secretos (tokens de acceso, app secret, configuración del proveedor) **nunca** se devuelven. Devuelve `404` (`{ "error": "Number not found" }`) si el id no pertenece al tenant de quien llama.
 
-El detalle también incluye la configuración del número (`piiMode`, `piiRetentionDays` y el bloque `settings`, descritos en [Configuración del número](/es/api/numbers/settings)) y `historyImport` (más abajo). En un número no oficial, su `state` es `OPEN` en cuanto **una** conexión está activa (aquí no existe `PARTIAL`), `DISCONNECTED` en caso contrario, y `SHADOWBAN` como en la lista.
+El detalle también incluye la configuración del número (`piiMode`, `piiRetentionDays` y el bloque `settings`, descritos en [Configuración del número](/es/api/numbers/settings)) y `historyImport` (más abajo; solo en este endpoint, no en la lista). En un número no oficial, su `state` es `OPEN` en cuanto **una** conexión está activa (aquí no existe `PARTIAL`), `DISCONNECTED` en caso contrario, y `SHADOWBAN` como en la lista.
 
 ```bash
 # 1) list to get the id
@@ -115,21 +115,41 @@ Para un número que no es de Meta (no oficial / QR), la misma llamada devuelve `
 
 ## El bloque `historyImport`
 
-Qué pasó con el historial del dispositivo de la conexión **actual**. Ambos campos son `null` cuando no pasó nada.
+Qué pasó con el historial del dispositivo de la conexión **actual**. Se devuelve **solo en `GET /v1/numbers/{id}`**: la lista (`GET /v1/numbers`) no lo incluye; consulta el número individual mientras importa.
 
 ```json
 "historyImport": {
-  "discarded": { "firstAt": "2026-09-16T11:25:34.790Z", "lastAt": "2026-09-16T11:26:11.500Z", "events": 81 },
-  "syncRefused": { "at": "2026-09-16T13:37:37.043Z", "reason": "SYNC_LIMIT_REACHED" }
+  "status": "done",
+  "conversations": 312,
+  "messages": 47120,
+  "firstAt": "2026-06-18T09:02:11.000Z",
+  "lastAt": "2026-12-14T15:40:07.000Z",
+  "discarded": null,
+  "syncRefused": null
 }
 ```
 
 | Campo | Significado |
 | --- | --- |
-| `discarded` | El historial llegó mientras `settings.historyImportEnabled` era `false` y se descartó. `events` cuenta las entregas descartadas. |
-| `syncRefused` | Meta se negó a enviar de nuevo el historial de este número. `reason` es `SYNC_LIMIT_REACHED`. |
+| `status` | `none`, `importing`, `done`, `discarded` o `refused` (abajo). |
+| `conversations` | Conversaciones con al menos un mensaje importado. |
+| `messages` | Mensajes importados. |
+| `firstAt` | Hora del mensaje importado más antiguo, o `null`. |
+| `lastAt` | Hora del mensaje importado más reciente, o `null`. |
+| `discarded` | El historial llegó mientras `settings.historyImportEnabled` era `false` y se descartó: `firstAt`, `lastAt`, `events` (entregas descartadas). `null` en otro caso. |
+| `syncRefused` | WhatsApp se negó a enviar de nuevo el historial de este número: `at`, `reason` (`SYNC_LIMIT_REACHED`). `null` en otro caso. |
 
-Ambos son definitivos. Meta entrega el historial de un número **una sola vez**, y eliminar y volver a conectar el número no hace que lo envíe de nuevo. Una nueva conexión del mismo número empieza con ambos en `null`.
+`status` se evalúa en este orden:
+
+| `status` | Significado | ¿Definitivo? |
+| --- | --- | --- |
+| `refused` | WhatsApp se negó a enviar el historial (`syncRefused` está definido). | Sí |
+| `discarded` | El historial llegó mientras `historyImportEnabled` era `false` y se descartó. | Sí |
+| `none` | No se importó nada en esta conexión. | — |
+| `importing` | El último mensaje importado llegó hace menos de 10 minutos. | No |
+| `done` | El último mensaje importado llegó hace 10 minutos o más. | No: un lote tardío puede volver a `importing` |
+
+WhatsApp no avisa cuándo terminó, así que `done` se infiere tras 10 minutos sin novedades. La importación cubre hasta **180 días** antes de la conexión, igual para números QR y Meta en coexistencia. WhatsApp entrega el historial de un número **una sola vez**: eliminar y volver a conectar el número no hace que lo envíe de nuevo. Una nueva conexión del mismo número vuelve a empezar en `none`.
 
 ## El bloque `health`
 

@@ -45,7 +45,7 @@ Returns the flat `state`/`isFullyConnected`, a `health` block (see [The `health`
 
 Secrets (access tokens, app secret, provider config) are **never** returned. Returns `404` (`{ "error": "Number not found" }`) if the id is not in the caller's tenant.
 
-The detail also carries the number's configuration — `piiMode`, `piiRetentionDays` and the `settings` block, described in [Number settings](/api/numbers/settings) — and `historyImport` (below). On an unofficial number its `state` is `OPEN` as soon as **one** connection is up (there is no `PARTIAL` here), `DISCONNECTED` otherwise, and `SHADOWBAN` as in the list.
+The detail also carries the number's configuration — `piiMode`, `piiRetentionDays` and the `settings` block, described in [Number settings](/api/numbers/settings) — and `historyImport` (below — only on this endpoint, not on the list). On an unofficial number its `state` is `OPEN` as soon as **one** connection is up (there is no `PARTIAL` here), `DISCONNECTED` otherwise, and `SHADOWBAN` as in the list.
 
 ```bash
 # 1) list to get the id
@@ -115,21 +115,41 @@ For a non-Meta (unofficial / QR) number the same call returns `"provider": "PILO
 
 ## The `historyImport` block
 
-What happened to the device history of the **current** connection. Both fields are `null` when nothing did.
+What happened to the device history of the **current** connection. It is returned **only by `GET /v1/numbers/{id}`** — the list (`GET /v1/numbers`) does not carry it; poll the single number while it imports.
 
 ```json
 "historyImport": {
-  "discarded": { "firstAt": "2026-09-16T11:25:34.790Z", "lastAt": "2026-09-16T11:26:11.500Z", "events": 81 },
-  "syncRefused": { "at": "2026-09-16T13:37:37.043Z", "reason": "SYNC_LIMIT_REACHED" }
+  "status": "done",
+  "conversations": 312,
+  "messages": 47120,
+  "firstAt": "2026-06-18T09:02:11.000Z",
+  "lastAt": "2026-12-14T15:40:07.000Z",
+  "discarded": null,
+  "syncRefused": null
 }
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `discarded` | History arrived while `settings.historyImportEnabled` was `false` and was dropped. `events` counts the deliveries dropped. |
-| `syncRefused` | Meta refused to send this number's history again. `reason` is `SYNC_LIMIT_REACHED`. |
+| `status` | `none`, `importing`, `done`, `discarded` or `refused` (below). |
+| `conversations` | Conversations holding at least one imported message. |
+| `messages` | Imported messages. |
+| `firstAt` | Timestamp of the oldest imported message, or `null`. |
+| `lastAt` | Timestamp of the newest imported message, or `null`. |
+| `discarded` | History arrived while `settings.historyImportEnabled` was `false` and was dropped: `firstAt`, `lastAt`, `events` (deliveries dropped). `null` otherwise. |
+| `syncRefused` | WhatsApp refused to send this number's history again: `at`, `reason` (`SYNC_LIMIT_REACHED`). `null` otherwise. |
 
-Both are final. Meta hands a number's history over **once**, and deleting and reconnecting the number does not make it send it again. A new connection of the same number starts with both `null`.
+`status` is evaluated in this order:
+
+| `status` | Meaning | Final? |
+| --- | --- | --- |
+| `refused` | WhatsApp refused to send the history (`syncRefused` is set). | Yes |
+| `discarded` | History arrived while `historyImportEnabled` was `false` and was dropped. | Yes |
+| `none` | Nothing was imported for this connection. | — |
+| `importing` | The last imported message arrived less than 10 minutes ago. | No |
+| `done` | The last imported message arrived 10 minutes ago or more. | No — a late batch can flip it back to `importing` |
+
+There is no "finished" signal from WhatsApp, so `done` is inferred from 10 quiet minutes. The import covers up to **180 days** before the connection, on QR and Meta coexistence numbers alike. WhatsApp hands a number's history over **once**: deleting and reconnecting the number does not make it send it again. A new connection of the same number starts again from `none`.
 
 ## The `health` block
 
