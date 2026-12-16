@@ -4387,6 +4387,351 @@
         }
       }
     },
+    "/v1/subscription": {
+      "get": {
+        "summary": "Ler o estado da assinatura do workspace",
+        "description": "Somente leitura. Devolve o estado atual da assinatura do workspace: plano, status, intervalo, período, modo de cobrança, limites, uso, saldo da carteira, cartão salvo, mudança agendada e estado de atraso/suspensão. Quando o workspace não tem linha de assinatura, responde os padrões do FREE e não cria nada. A resposta omite ids do provedor, preços armazenados de plano e dados de cotação; para preços e opções de plano use `GET /v1/subscription/plan-options`.\n\nPapel com chave de conta ou token OAuth: **Proprietário ou Admin** (`billing:read`).\n\n**Requer uma chave com escopo de tenant.**",
+        "tags": [
+          "Subscription"
+        ],
+        "operationId": "get_subscription",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Exemplo de plano pago com números extras, uso, saldo da carteira e downgrade agendado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "plan": {
+                      "type": "string",
+                      "description": "Plano atual: FREE, STARTER, BASIC, PREMIUM, ENTERPRISE, CUSTOM, ON_DEMAND ou PAY_AS_YOU_GO. FREE quando o workspace não tem linha de assinatura."
+                    },
+                    "status": {
+                      "type": "string",
+                      "description": "Status da assinatura, por exemplo ACTIVE, PAST_DUE ou CANCELLED. Padrão ACTIVE quando o workspace não tem linha de assinatura."
+                    },
+                    "interval": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "month",
+                        "year",
+                        null
+                      ],
+                      "description": "Intervalo de cobrança: month ou year. null no FREE."
+                    },
+                    "currentPeriodStart": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Início do período pago atual (ISO 8601), ou null no FREE."
+                    },
+                    "currentPeriodEnd": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Fim do período pago atual (ISO 8601), ou null no FREE."
+                    },
+                    "billingMode": {
+                      "type": "string",
+                      "enum": [
+                        "SUBSCRIPTION",
+                        "WALLET"
+                      ],
+                      "description": "Modo de cobrança do workspace."
+                    },
+                    "billsFromWallet": {
+                      "type": "boolean",
+                      "description": "Se as cobranças recorrentes saem da carteira: true no modo WALLET, em planos de capacidade por carteira, ou quando o workspace tem números extras pagos ou concedidos."
+                    },
+                    "limits": {
+                      "type": "object",
+                      "description": "Limites efetivos do plano atual.",
+                      "properties": {
+                        "messages": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "description": "Limite efetivo de mensagens: o limite do plano mais as mensagens de pacotes concluídos. null significa ilimitado (todo plano pago)."
+                        },
+                        "numbers": {
+                          "type": "integer",
+                          "description": "Limite efetivo de números: baseNumbers + paidExtraNumbers + grantedExtraNumbers."
+                        },
+                        "baseNumbers": {
+                          "type": "integer",
+                          "description": "Quantidade de números incluída no plano."
+                        },
+                        "paidExtraNumbers": {
+                          "type": "integer",
+                          "description": "Vagas de números extras pagas na assinatura."
+                        },
+                        "grantedExtraNumbers": {
+                          "type": "integer",
+                          "description": "Vagas de números extras concedidas ao workspace."
+                        },
+                        "scheduledPaidExtraNumbers": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "description": "Alvo de números extras pagos agendado para o próximo ciclo, ou null quando não há redução agendada."
+                        }
+                      }
+                    },
+                    "usage": {
+                      "type": "object",
+                      "description": "Uso atual.",
+                      "properties": {
+                        "messages": {
+                          "type": "integer",
+                          "description": "Contagem acumulada do plano atual: mensagens de saída efetivamente enviadas mais, só no FREE, mensagens de entrada faturáveis. Mesma contagem usada para aplicar o limite de mensagens do plano."
+                        },
+                        "numbers": {
+                          "type": "integer",
+                          "description": "Números conectados faturáveis (registros de pareamento inacabado ficam de fora)."
+                        }
+                      }
+                    },
+                    "inboundWebhooksPaused": {
+                      "type": "boolean",
+                      "description": "True quando o plano é FREE e usage.messages atingiu limits.messages."
+                    },
+                    "walletBalance": {
+                      "type": "string",
+                      "description": "Valor decimal como string, com duas casas decimais.",
+                      "example": "150.00"
+                    },
+                    "walletCurrency": {
+                      "type": "string",
+                      "description": "Moeda da carteira, por exemplo BRL ou USD. Padrão BRL quando não há carteira."
+                    },
+                    "currency": {
+                      "type": "string",
+                      "enum": [
+                        "BRL",
+                        "USD"
+                      ],
+                      "description": "Moeda de cobrança do workspace."
+                    },
+                    "hasSavedCard": {
+                      "type": "boolean",
+                      "description": "Se o workspace tem cartão salvo, próprio ou compartilhado."
+                    },
+                    "suspension": {
+                      "type": "object",
+                      "description": "Estado de atraso e suspensão.",
+                      "properties": {
+                        "suspendedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time",
+                          "description": "Instante em que o workspace foi suspenso por falta de pagamento (ISO 8601), ou null."
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Motivo registrado para a suspensão, ou null."
+                        },
+                        "settleable": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ],
+                          "description": "Em uma suspensão da carteira, true quando uma tentativa de cobrança em aberto corresponde ao ciclo devido e pagar a resolve; false nos outros casos. null quando não há suspensão da carteira, incluindo assinatura de cartão em atraso."
+                        },
+                        "dueCycleId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Id do ciclo de cobrança que o próximo pagamento resolveria, ou null quando não há suspensão da carteira."
+                        },
+                        "pastDueSince": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time",
+                          "description": "Instante em que a assinatura em atraso foi observada (ISO 8601), ou null."
+                        },
+                        "pastDueBlockAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time",
+                          "description": "Instante em que a carência de atraso termina e o envio é bloqueado (pastDueSince + 2 dias, ISO 8601), ou null."
+                        }
+                      }
+                    },
+                    "scheduledChange": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Um plano menor agendado para o fim do período pago, ou null.",
+                      "properties": {
+                        "plan": {
+                          "type": "string",
+                          "description": "Plano que começa no fim do período pago."
+                        },
+                        "interval": {
+                          "type": "string",
+                          "enum": [
+                            "month",
+                            "year"
+                          ],
+                          "description": "Intervalo de cobrança do novo plano."
+                        },
+                        "effectiveAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "Instante em que a mudança passa a valer (ISO 8601), no fim do período pago atual."
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "plan": "BASIC",
+                  "status": "ACTIVE",
+                  "interval": "month",
+                  "currentPeriodStart": "2026-12-01T00:00:00.000Z",
+                  "currentPeriodEnd": "2027-01-01T00:00:00.000Z",
+                  "billingMode": "WALLET",
+                  "billsFromWallet": true,
+                  "limits": {
+                    "messages": null,
+                    "numbers": 6,
+                    "baseNumbers": 3,
+                    "paidExtraNumbers": 2,
+                    "grantedExtraNumbers": 1,
+                    "scheduledPaidExtraNumbers": 1
+                  },
+                  "usage": {
+                    "messages": 120,
+                    "numbers": 4
+                  },
+                  "inboundWebhooksPaused": false,
+                  "walletBalance": "150.00",
+                  "walletCurrency": "BRL",
+                  "currency": "BRL",
+                  "hasSavedCard": true,
+                  "suspension": {
+                    "suspendedAt": null,
+                    "reason": null,
+                    "settleable": null,
+                    "dueCycleId": null,
+                    "pastDueSince": null,
+                    "pastDueBlockAt": null
+                  },
+                  "scheduledChange": {
+                    "plan": "STARTER",
+                    "interval": "month",
+                    "effectiveAt": "2027-01-01T00:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave de API ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Chave de número ou token limitado a alguns números (`NUMBER_SCOPE_NOT_ALLOWED`), papel do usuário abaixo de Admin (`PERMISSION_DENIED`), ou chave de conta fora dos seus workspaces (`WORKSPACE_MEMBERSHIP_REQUIRED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "NUMBER_SCOPE_NOT_ALLOWED": {
+                    "summary": "NUMBER_SCOPE_NOT_ALLOWED",
+                    "value": {
+                      "error": "This endpoint requires a tenant-scoped API key",
+                      "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                    }
+                  },
+                  "PERMISSION_DENIED": {
+                    "summary": "PERMISSION_DENIED",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (billing:read).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal server error | Erro interno do servidor",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/subscription/extra-numbers": {
       "get": {
         "summary": "Prévia de comprar número extra (On Demand)",

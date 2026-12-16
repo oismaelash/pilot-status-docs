@@ -1,0 +1,167 @@
+---
+title: "Lee el estado de tu suscripción"
+sidebarTitle: "Estado de la suscripción"
+description: "Lee el estado actual de la suscripción del workspace mediante GET /v1/subscription: plan, estado, período, límites, uso, saldo de la billetera, tarjeta guardada, cambio programado y estado de atraso o suspensión."
+mode: "wide"
+---
+
+# Estado de la suscripción
+
+`GET /v1/subscription` devuelve el estado actual de la suscripción del workspace en una llamada de solo lectura. Refleja la pantalla de Planes para un cliente o un agente: plan, estado, intervalo de cobro, período, límites, uso, saldo de la billetera, tarjeta guardada, cambio de plan programado y estado de atraso o suspensión, sin ids del proveedor ni detalles internos de facturación.
+
+<Note>
+  Esta ruta nunca crea ni cambia nada. Un workspace sin fila de suscripción recibe los valores predeterminados del **FREE** y no se escribe nada. La respuesta lleva `Cache-Control: no-store`.
+</Note>
+
+## Endpoint
+
+`GET https://pilotstatus.com.br/v1/subscription`
+
+## Requisitos
+
+- **Una credencial de workspace:** una [clave de workspace](/es/concepts/key-types#workspace-keys), o una [clave de cuenta](/es/concepts/key-types#account-keys) con `x-workspace-id`. Una clave de número, o un token OAuth/MCP limitado a números específicos, recibe **403 `NUMBER_SCOPE_NOT_ALLOWED`**.
+- **Permiso `billing:read`:** con clave de cuenta o token OAuth/MCP, el rol en el workspace debe ser **Dueño o Admin**. AGENT y ANALYST reciben **403 `PERMISSION_DENIED`**. Una clave de workspace no tiene usuario, así que no se le aplica ningún rol.
+
+## Ejemplo
+
+```bash
+curl "https://pilotstatus.com.br/v1/subscription" \
+  -H "x-api-key: ps_tu_clave_de_workspace"
+```
+
+Respuesta de un workspace pago:
+
+```json
+{
+  "plan": "BASIC",
+  "status": "ACTIVE",
+  "interval": "month",
+  "currentPeriodStart": "2026-12-01T00:00:00.000Z",
+  "currentPeriodEnd": "2027-01-01T00:00:00.000Z",
+  "billingMode": "WALLET",
+  "billsFromWallet": true,
+  "limits": {
+    "messages": null,
+    "numbers": 6,
+    "baseNumbers": 3,
+    "paidExtraNumbers": 2,
+    "grantedExtraNumbers": 1,
+    "scheduledPaidExtraNumbers": 1
+  },
+  "usage": {
+    "messages": 120,
+    "numbers": 4
+  },
+  "inboundWebhooksPaused": false,
+  "walletBalance": "150.00",
+  "walletCurrency": "BRL",
+  "currency": "BRL",
+  "hasSavedCard": true,
+  "suspension": {
+    "suspendedAt": null,
+    "reason": null,
+    "settleable": null,
+    "dueCycleId": null,
+    "pastDueSince": null,
+    "pastDueBlockAt": null
+  },
+  "scheduledChange": {
+    "plan": "STARTER",
+    "interval": "month",
+    "effectiveAt": "2027-01-01T00:00:00.000Z"
+  }
+}
+```
+
+## Campos de la respuesta
+
+| Campo | Tipo | Descripción |
+| --- | --- | --- |
+| `plan` | string | Plan actual: `FREE`, `STARTER`, `BASIC`, `PREMIUM`, `ENTERPRISE`, `CUSTOM`, `ON_DEMAND` o `PAY_AS_YOU_GO`. `FREE` cuando el workspace no tiene fila de suscripción. |
+| `status` | string | Estado de la suscripción, por ejemplo `ACTIVE`, `PAST_DUE` o `CANCELLED`. Valor predeterminado `ACTIVE` cuando el workspace no tiene fila de suscripción. |
+| `interval` | string \| null | Intervalo de cobro: `month` o `year`. `null` en FREE. Una suscripción paga sin intervalo almacenado se lee como `month`. |
+| `currentPeriodStart` | string \| null | Inicio del período pago actual en ISO 8601, o `null` en FREE. |
+| `currentPeriodEnd` | string \| null | Fin del período pago actual en ISO 8601, o `null` en FREE. |
+| `billingMode` | string | Modo de cobro del workspace: `WALLET` o `SUBSCRIPTION`. |
+| `billsFromWallet` | boolean | Si los cargos recurrentes salen de la billetera: `true` en modo `WALLET`, en planes de capacidad por billetera (`ON_DEMAND`, `PAY_AS_YOU_GO`), o cuando el workspace tiene números extra pagos o concedidos. |
+| `limits` | object | Límites efectivos. Ver Límites abajo. |
+| `usage` | object | Uso actual. Ver Uso abajo. |
+| `inboundWebhooksPaused` | boolean | `true` cuando el plan es FREE y `usage.messages` alcanzó `limits.messages`. |
+| `walletBalance` | string | Saldo de la billetera como string con dos decimales, por ejemplo `"150.00"`. |
+| `walletCurrency` | string | Moneda de la billetera, por ejemplo `BRL` o `USD`. Valor predeterminado `BRL` cuando no hay billetera. |
+| `currency` | string | Moneda de cobro del workspace: `BRL` o `USD`. |
+| `hasSavedCard` | boolean | Si el workspace tiene tarjeta guardada, propia o compartida. |
+| `suspension` | object | Estado de atraso y suspensión. Ver Suspensión abajo. |
+| `scheduledChange` | object \| null | Un plan inferior programado para el final del período pago, o `null`. Ver Cambio programado abajo. |
+
+### Límites
+
+| Campo | Tipo | Descripción |
+| --- | --- | --- |
+| `messages` | number \| null | Límite efectivo de mensajes: el límite del plan más los mensajes de paquetes completados. `null` significa ilimitado (todo plan pago). |
+| `numbers` | number | Límite efectivo de números: `baseNumbers` + `paidExtraNumbers` + `grantedExtraNumbers`. |
+| `baseNumbers` | number | Cantidad de números incluida en el plan. |
+| `paidExtraNumbers` | number | Cupos de números extra pagos en la suscripción. |
+| `grantedExtraNumbers` | number | Cupos de números extra concedidos al workspace. |
+| `scheduledPaidExtraNumbers` | number \| null | Objetivo de números extra pagos programado para el próximo ciclo, o `null` cuando no hay reducción programada. |
+
+### Uso
+
+| Campo | Tipo | Descripción |
+| --- | --- | --- |
+| `messages` | number | Conteo acumulado (sin ventana de ciclo) del plan actual: mensajes salientes efectivamente enviados más, solo en FREE, mensajes entrantes facturables. Es el mismo conteo que se usa para aplicar el límite de mensajes del plan. |
+| `numbers` | number | Números conectados facturables (los registros de vinculación sin terminar quedan fuera). |
+
+### Suspensión
+
+Una renovación fallida puede suspender los envíos del workspace. En renovaciones pagadas con la billetera, `settleable` indica si pagar el intento abierto levanta la suspensión. En una suscripción de tarjeta en atraso, `pastDueBlockAt` indica cuándo termina el período de gracia y se bloquean los envíos.
+
+| Campo | Tipo | Descripción |
+| --- | --- | --- |
+| `suspendedAt` | string \| null | Instante en ISO 8601 en que se suspendió el workspace por falta de pago, o `null`. |
+| `reason` | string \| null | Motivo registrado de la suspensión, o `null`. |
+| `settleable` | boolean \| null | En una suspensión de la billetera, `true` cuando un intento de cobro abierto corresponde al ciclo debido y pagarlo la levanta; `false` en los demás casos. `null` cuando no hay suspensión de la billetera, incluida una suscripción de tarjeta en atraso. |
+| `dueCycleId` | string \| null | Id del ciclo de cobro que el próximo pago levantaría, o `null` cuando no hay suspensión de la billetera. |
+| `pastDueSince` | string \| null | Instante en ISO 8601 en que se observó la suscripción en atraso, o `null`. |
+| `pastDueBlockAt` | string \| null | Instante en ISO 8601 en que termina el período de gracia por atraso y se bloquean los envíos (`pastDueSince` + 2 días), o `null`. |
+
+### Cambio programado
+
+`null` cuando no hay ningún cambio de plan programado. Cuando hay un plan inferior programado para el final del período pago:
+
+| Campo | Tipo | Descripción |
+| --- | --- | --- |
+| `plan` | string | Plan que empieza al final del período pago. |
+| `interval` | string | Intervalo de cobro del nuevo plan: `month` o `year`. |
+| `effectiveAt` | string | Instante en ISO 8601 en que el cambio entra en vigencia, al final del período pago actual. |
+
+Para programar o cancelar una baja de plan, consulta [Paga tu plan con la billetera](/es/api/plan-from-wallet).
+
+### FREE sin fila de suscripción
+
+Cuando el workspace no tiene fila de suscripción:
+
+- `plan` es `FREE`, `status` es `ACTIVE`, e `interval`, `currentPeriodStart` y `currentPeriodEnd` son `null`.
+- `limits` usa el plan FREE (`messages`: 100 más mensajes de paquetes completados; `numbers`: 1 más extras), con cero extras pagos o concedidos y `scheduledPaidExtraNumbers` en `null`.
+- Todos los campos de `suspension` son `null` y `scheduledChange` es `null`.
+- `usage`, `walletBalance`, `walletCurrency`, `currency` y `hasSavedCard` se leen del workspace.
+- No se crea ninguna fila de suscripción.
+
+### Qué omite la respuesta
+
+La respuesta omite deliberadamente ids del proveedor, detalles internos de facturación, el precio almacenado del plan, precios negociados por tenant y datos de catálogo o cotización. Para leer precios de planes, si la billetera puede pagarlos y la cotización de un cambio, usa [GET /v1/subscription/plan-options](/es/api/plan-from-wallet).
+
+## Errores
+
+| Estado | `code` | Cuándo |
+| --- | --- | --- |
+| `401` | ninguno | Credencial ausente o inválida. |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | La credencial es de número o está limitada a números específicos. Usa una clave de workspace. |
+| `403` | `PERMISSION_DENIED` | Con clave de cuenta o token OAuth/MCP, el rol está por debajo de Admin y no tiene `billing:read`. |
+| `500` | `INTERNAL_ERROR` | Fallo inesperado. |
+
+## Relacionados
+
+- [Paga tu plan con la billetera](/es/api/plan-from-wallet): precios, opciones y cotización (`GET /v1/subscription/plan-options`), y la compra del plan o la baja en dos pasos.
+- [Números extra](/es/api/extra-numbers): compra de cupos de números extra y On Demand.
+- [Billetera y tarjeta](/es/api/wallet-and-card): saldo de la billetera y tarjeta guardada.
