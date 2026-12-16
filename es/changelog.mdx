@@ -6,6 +6,15 @@ icon: "clock-rotate-left"
 
 Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y correcciones destacadas. Suscríbete con el ícono RSS de arriba.
 
+<Update label="2026-12-16" tags={["API","SDK","MCP","n8n","CLI"]}>
+  ## Paga o cambia un plan con tarjeta o Pix en `POST /v1/subscription/plan`
+
+  - **Nuevo:** `POST /v1/subscription/plan` ahora acepta `method: "card"` y `method: "pix"` además de `"wallet"`. `card` nunca recibe datos de tarjeta: sin suscripción de tarjeta activa, devuelve `200 { method, plan, interval, amount, currency, checkoutUrl }` para que una persona pague en la página alojada (`400 NO_BILLING_EMAIL` cuando el workspace no tiene correo de facturación); con suscripción de tarjeta activa, mejora el plan en el sitio con cargo prorrateado inmediato, así que la primera llamada devuelve `409 CONFIRMATION_REQUIRED` con vista previa `upgrade_plan` (`chargedNow: "prorated"`) y `confirmToken` (300 s) y el mismo cuerpo más el token devuelve `200 { plan, interval, paidWith: "card", changed: true, scheduled: false, currentPeriodEnd }`. `pix` (solo workspaces en BRL, si no `400 PIX_NOT_ELIGIBLE`) devuelve `200` con `pix: { transactionId, copyPaste, qrCode, expiresAt }`; una persona paga, así que no necesita token, y una suscripción de tarjeta activa recibe `409 PLAN_CHANGE_REQUIRED`. Un plan inferior recibe `409 DOWNGRADE_NOT_ALLOWED` (prográmalo con `POST /v1/subscription/plan/downgrade`) y el mismo plan recibe `409 SAME_PLAN`; nuevos errores `500 CHECKOUT_FAILED` y `502 PLAN_CHANGE_FAILED`. `wallet` no cambia. [Paga o cambia un plan](/es/api/plan-from-wallet)
+  - **Permisos por método:** `wallet` requiere `billing:plan:pay_wallet` (Dueño o Admin); `card` y `pix` requieren `billing:manage` (solo Dueño). Todo método requiere el permiso `billing:write` en la clave (una conexión OAuth/MCP debe haber permitido pagos en la pantalla de autorización), operaciones destructivas permitidas en la clave y comparte el límite `v1_billing_write` de 10 llamadas/min y 50/día por workspace.
+  - **En los clientes:** SDK de Node y SDK de Python `subscription.subscribe()` aceptan `method: "card" | "pix"` (nuevos tipos de resultado `PlanCardCheckout`, `PlanPixCheckout`, `PlanUpgradeResult`), la herramienta MCP `subscription_plan_subscribe` acepta `method: "wallet" | "card" | "pix"` (con el texto de confirmación `upgrade_plan`), n8n añade el campo **Payment Method** (`subscriptionPaymentMethod`) en **Subscribe (Preview)** y **Subscribe (Confirm)**, y la CLI acepta `--card` y `--pix` en `pilot-status plan subscribe`.
+  - **Refuerzo, sin correo de cambio incompatible:** `billing:write` + token de confirmación del servidor aplican a estas rutas por decisión del dueño (no se envía ningún correo de cambio incompatible).
+</Update>
+
 <Update label="2026-12-16" tags={["API","SDK","MCP","CLI"]}>
   ## Lee el estado completo de la suscripción de un workspace
 

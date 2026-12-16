@@ -1,35 +1,36 @@
 ---
-title: "Pay your plan with the wallet"
-sidebarTitle: "Plan from wallet"
-description: "Pay or upgrade your Pilot Status plan with wallet balance via /v1/subscription/plan-options and /v1/subscription/plan, with a two-step confirmation."
+title: "Pay or change a plan"
+sidebarTitle: "Plan checkout"
+description: "Pay or change your Pilot Status plan with wallet balance, a card or Pix via /v1/subscription/plan-options and /v1/subscription/plan, with two-step confirmation where money moves now."
 mode: "wide"
 ---
 
-# Pay your plan with the wallet
+# Pay or change a plan
 
-Two routes let an integration or an AI agent pay the workspace's plan with the **wallet balance**:
+Two routes let an app or an AI agent pay or change the workspace's plan with the **wallet balance**, a **card** or **Pix**:
 
 | Route | What it does | Moves money? |
 |---|---|---|
 | `GET /v1/subscription/plan-options` | Current plan, wallet balance, and for every paid plan and interval its price and whether the wallet can pay it now | No |
-| `POST /v1/subscription/plan` | Buys (or upgrades to) a plan with the wallet, in two steps | Only after the second, confirmed call |
+| `POST /v1/subscription/plan` | Pays or changes the plan with the wallet (two steps), a card (hosted checkout or in-place upgrade) or Pix | Wallet: only after the confirmed call. Card: on the hosted page, or immediately on a confirmed upgrade. Pix: when the person pays the code |
 
 <Warning>
-  **Never move money without the person's explicit OK.** The first call only returns a preview. Show it to the person who owns the money (amount, currency, balance after, period, spend limit left today) and send the confirmation only after they say yes. An agent must never confirm on its own, and must never send a `confirmToken` on the first call.
+  **Never move money without the person's explicit OK.** For the wallet and for a card upgrade, the first call only returns a preview. Show it to the person who owns the money (amount, currency, balance after, period, spend limit left today; for an upgrade, the current plan and the prorated charge on the saved card) and send the confirmation only after they say yes. An agent must never confirm on its own, and must never send a `confirmToken` on the first call. A hosted card checkout and a Pix payment need no token because a person pays on the hosted page or in their bank app.
 </Warning>
 
 <Note>
-  **Card data never goes through the API or an agent.** These routes pay only with the wallet balance. To add balance or save a card, the person uses the dashboard. See [Wallet and card via API](/api/wallet-and-card).
+  **Card data never goes through the API or an agent.** A card payment uses a hosted checkout page or the card already saved on the workspace; Pix returns a copy-and-paste code and QR. To add balance or save a card, the person uses the dashboard. See [Wallet and card via API](/api/wallet-and-card).
 </Note>
 
 ## Requirements
 
 - **A workspace-level credential:** a [workspace key](/concepts/key-types#workspace-keys), or an [account key](/concepts/key-types#account-keys) with `x-workspace-id`. A number key gets **403 `NUMBER_SCOPE_NOT_ALLOWED`**.
-- **Role:** reading options needs `billing:read`; paying needs `billing:plan:pay_wallet`. Both are **Owner or Admin**. A lower role gets **403 `PERMISSION_DENIED`**.
-- **The key's `billing:write` permission** (paying only). It is **off on every key**; the workspace owner turns it on per key under **API Keys**. Without it: **403 `BILLING_WRITE_NOT_ENABLED`**. An OAuth/MCP connection must have allowed payments on the consent screen.
-- **Sensitive operations allowed on the key** (paying only). Buying a plan counts as a sensitive (destructive) operation: a key whose destructive-operations policy is **blocked** gets **403 `DESTRUCTIVE_OPERATIONS_BLOCKED`** and nothing is charged. Allow destructive operations on that key under **API Keys** to let it buy a plan.
-- **The feature enabled for the workspace.** Otherwise: **403 `FEATURE_DISABLED`**.
-- **Limits (paying):** 10 calls per minute and 50 per day per workspace (**429 `RATE_LIMITED`**), and a **daily wallet spend limit per key** (**403 `WALLET_SPEND_LIMIT_REACHED`**). The owner can raise the spend limit in the key's settings.
+- **Role per method:** the wallet needs `billing:plan:pay_wallet` (**Owner or Admin**); `card` and `pix` need `billing:manage` (**Owner only**). Reading options needs `billing:read` (**Owner or Admin**). A lower role gets **403 `PERMISSION_DENIED`**. See [Permissions per method](#permissions-per-method).
+- **The key's `billing:write` permission** (every method). It is **off on every key**; the workspace owner turns it on per key under **API Keys**. Without it: **403 `BILLING_WRITE_NOT_ENABLED`**. An OAuth/MCP connection must have allowed payments on the consent screen.
+- **Sensitive operations allowed on the key** (every method). Paying or changing a plan counts as a sensitive (destructive) operation: a key whose destructive-operations policy is **blocked** gets **403 `DESTRUCTIVE_OPERATIONS_BLOCKED`** and nothing is charged. Allow destructive operations on that key under **API Keys** to let it pay or change the plan.
+- **The `plan_from_wallet` feature enabled for the workspace** (wallet only). Otherwise: **403 `FEATURE_DISABLED`**.
+- **Limits (every method):** 10 calls per minute and 50 per day per workspace (**429 `RATE_LIMITED`**), shared by `POST /v1/subscription/plan` and the downgrade routes. Wallet also has a **daily wallet spend limit per key** (**403 `WALLET_SPEND_LIMIT_REACHED`**). The owner can raise the spend limit in the key's settings.
+- **A billing e-mail on file** (card hosted checkout only). Otherwise: **400 `NO_BILLING_EMAIL`**. Pix does not need one.
 
 ## 1. See the options
 
@@ -63,7 +64,7 @@ curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
   -d '{ "plan": "BASIC", "interval": "month", "method": "wallet" }'
 ```
 
-The body accepts only `plan`, `interval`, `method` (always `"wallet"`) and `confirmToken`. The answer is **409**:
+The body accepts only `plan`, `interval`, `method` (`"wallet"`, `"card"` or `"pix"`) and the optional `confirmToken`. Unknown fields get **400 `UNKNOWN_FIELDS`**. With `"wallet"`, the answer to the first call is **409**:
 
 ```json
 {
@@ -114,6 +115,175 @@ curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
 
 The token works once, only for the same key, workspace and body. If you resend a token whose purchase already went through, you get the same `200` with `idempotentReplay: true` and nothing is charged again.
 
+## Pay or change a plan by card
+
+`method: "card"` never accepts card data. There are two paths, chosen by whether the workspace already has an active card subscription.
+
+### New subscription: hosted checkout
+
+Without an active card subscription, the call returns a hosted checkout URL:
+
+```bash
+curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
+  -H "x-api-key: ps_..." -H "content-type: application/json" \
+  -d '{ "plan": "BASIC", "interval": "month", "method": "card" }'
+```
+
+```json
+{
+  "method": "card",
+  "plan": "BASIC",
+  "interval": "month",
+  "amount": "99.90",
+  "currency": "BRL",
+  "checkoutUrl": "https://checkout.stripe.com/c/pay/cs_..."
+}
+```
+
+Open `checkoutUrl` in the browser of the person who pays. **Nothing is charged until the person pays on that page**, and the card data never crosses the API. The workspace needs a billing e-mail on file: without one the answer is **400 `NO_BILLING_EMAIL`**. If the checkout page cannot be created the answer is **500 `CHECKOUT_FAILED`**.
+
+A lower plan while the current paid period is active is refused with **409 `DOWNGRADE_NOT_ALLOWED`** (`scheduleSupported: true`, `availableAt: "period_end"`); schedule it with `POST /v1/subscription/plan/downgrade`. The same plan and interval is refused with **409 `SAME_PLAN`**.
+
+### Active card subscription: upgrade in place (preview and confirm)
+
+When the workspace already has an active card subscription, a higher plan is upgraded in place and the saved card is charged the prorated difference **now**. It is two steps, like the wallet:
+
+1. Call without `confirmToken`. Nothing is charged. The answer is **409 `CONFIRMATION_REQUIRED`** with the preview, a `confirmToken` valid for 300 seconds and `expiresInSeconds`:
+
+```bash
+curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
+  -H "x-api-key: ps_..." -H "content-type: application/json" \
+  -d '{ "plan": "PREMIUM", "interval": "month", "method": "card" }'
+```
+
+```json
+{
+  "code": "CONFIRMATION_REQUIRED",
+  "error": "Confirm this plan upgrade: repeat the same call with confirmToken | Confirme esta mudança de plano: repita a mesma chamada com confirmToken",
+  "preview": {
+    "action": "upgrade_plan",
+    "currentPlan": "BASIC",
+    "plan": "PREMIUM",
+    "interval": "month",
+    "amount": "149.90",
+    "currency": "BRL",
+    "paidWith": "card",
+    "chargedNow": "prorated",
+    "currentPeriodEnd": "2027-01-12T15:04:05.000Z"
+  },
+  "confirmToken": "pct1.…",
+  "expiresInSeconds": 300
+}
+```
+
+2. Show the preview to the person and wait for an explicit yes. Repeat **exactly the same body** plus the `confirmToken` within 300 seconds:
+
+```bash
+curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
+  -H "x-api-key: ps_..." -H "content-type: application/json" \
+  -d '{ "plan": "PREMIUM", "interval": "month", "method": "card", "confirmToken": "pct1.…" }'
+```
+
+```json
+{
+  "plan": "PREMIUM",
+  "interval": "month",
+  "paidWith": "card",
+  "changed": true,
+  "scheduled": false,
+  "currentPeriodEnd": "2027-01-12T15:04:05.000Z"
+}
+```
+
+`scheduledPaidExtraNumbers` appears when the upgrade also schedules a reduction of paid extra numbers. `preview.amount` is the price of the new plan; the charge that runs now is the prorated difference on the saved card. If the card processor refuses the change the answer is **502 `PLAN_CHANGE_FAILED`**: check `GET /v1/subscription` before retrying. A plan at the same tier is refused with **409 `SAME_PLAN`**; a lower tier with **409 `DOWNGRADE_NOT_ALLOWED`** (`scheduleSupported: true`, `availableAt: "period_end"`), and you schedule it with `POST /v1/subscription/plan/downgrade` instead. A reused token returns **409 `CONFIRMATION_TOKEN_USED`**; unlike the wallet, a card upgrade is not replayed.
+
+## Pay a plan with Pix
+
+`method: "pix"` is available only for **BRL** workspaces. A workspace that bills in another currency gets **400 `PIX_NOT_ELIGIBLE`**. With no active card subscription, the call creates the Pix payment and returns the code, the QR and the expiry:
+
+```bash
+curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
+  -H "x-api-key: ps_..." -H "content-type: application/json" \
+  -d '{ "plan": "BASIC", "interval": "month", "method": "pix" }'
+```
+
+```json
+{
+  "method": "pix",
+  "plan": "BASIC",
+  "interval": "month",
+  "amount": "99.90",
+  "currency": "BRL",
+  "pix": {
+    "transactionId": "pix_...",
+    "copyPaste": "00020126...",
+    "qrCode": "data:image/png;base64,...",
+    "expiresAt": "2026-12-16T16:04:05.000Z"
+  }
+}
+```
+
+Show `pix.copyPaste` and/or `pix.qrCode` (`null` when there is no image) to the person who pays. A human pays it in their bank app, so **there is no confirm token and nothing is charged by the call**. If the Pix cannot be created the answer is **500 `CHECKOUT_FAILED`**.
+
+A workspace with an active card subscription cannot start a Pix checkout: the answer is **409 `PLAN_CHANGE_REQUIRED`**, and the plan change goes through `method: "card"`. For a paid workspace without an active card subscription, a lower plan is refused with **409 `DOWNGRADE_NOT_ALLOWED`** and the same plan and interval with **409 `SAME_PLAN`**, the same as the card checkout.
+
+## Permissions per method
+
+| Method | Role | Key opt-in | Feature flag | Wallet spend cap |
+|---|---|---|---|---|
+| `wallet` | `billing:plan:pay_wallet` (Owner or Admin) | `billing:write` | `plan_from_wallet` | Yes, daily per key |
+| `card` | `billing:manage` (Owner only) | `billing:write` | None | No |
+| `pix` | `billing:manage` (Owner only) | `billing:write` | None | No |
+
+Every method needs a tenant-scoped key, `billing:write` turned on for the key, destructive operations allowed on the key, and a rate-limit slot in the shared `v1_billing_write` domain (10 per minute and 50 per day per workspace). An OAuth or MCP connection also needs payments allowed on the consent screen. A lower role gets **403 `PERMISSION_DENIED`**; a key without `billing:write`, or an OAuth connection that did not allow payments, gets **403 `BILLING_WRITE_NOT_ENABLED`**.
+
+## In the SDKs and CLI
+
+The Node SDK and the Python SDK `subscription.subscribe()` take the same `method` (`"wallet"`, `"card"` or `"pix"`) and return the same shapes.
+
+```ts
+// Node SDK: hosted card checkout (nothing is charged until the person pays)
+const card = await client.subscription.subscribe({ plan: "BASIC", interval: "month", method: "card" });
+if ("checkoutUrl" in card) console.log(card.checkoutUrl);
+
+// Node SDK: in-place card upgrade, preview then confirm with the person's OK
+const preview = await client.subscription.subscribe({ plan: "PREMIUM", interval: "month", method: "card" });
+if ("confirmToken" in preview && preview.preview.action === "upgrade_plan") {
+  const done = await client.subscription.subscribe({
+    plan: "PREMIUM", interval: "month", method: "card", confirmToken: preview.confirmToken,
+  });
+}
+
+// Node SDK: Pix (BRL only)
+const pix = await client.subscription.subscribe({ plan: "BASIC", interval: "month", method: "pix" });
+if ("pix" in pix) console.log(pix.pix.copyPaste, pix.pix.qrCode);
+```
+
+```python
+# Python SDK
+card = client.subscription.subscribe(plan="BASIC", interval="month", method="card")
+if "checkoutUrl" in card:
+    print(card["checkoutUrl"])
+
+upgrade = client.subscription.subscribe(plan="PREMIUM", interval="month", method="card")
+if "confirmToken" in upgrade and upgrade["preview"]["action"] == "upgrade_plan":
+    done = client.subscription.subscribe(
+        plan="PREMIUM", interval="month", method="card", confirm_token=upgrade["confirmToken"]
+    )
+
+pix = client.subscription.subscribe(plan="BASIC", interval="month", method="pix")
+print(pix["pix"]["copyPaste"], pix["pix"]["qrCode"])
+```
+
+```bash
+# CLI: pass exactly one of --wallet, --card or --pix (--yes skips the y/N prompt)
+pilot-status plan subscribe BASIC --interval month --card
+pilot-status plan subscribe PREMIUM --interval month --card --yes
+pilot-status plan subscribe BASIC --interval month --pix
+```
+
+The MCP tool `subscription_plan_subscribe` and the n8n node's **Payment Method** field accept the same three methods. Card data never passes through any client.
+
 ## Schedule a downgrade (end of the paid period)
 
 A **lower** plan cannot be bought while the paid period is active (`409 DOWNGRADE_NOT_ALLOWED` on `POST /v1/subscription/plan`). Schedule it instead: it takes effect at the end of the period, and **nothing is charged now**. Same two steps as above (preview with `confirmToken`, then the same body plus the token), same `billing:write` opt-in; the role is `billing:manage` (Owner). Show the preview to the person and send the token only after an explicit OK.
@@ -156,24 +326,29 @@ Every `error` is `"English | Português"`; branch on `code`.
 | 400 | `VALIDATION_FAILED` | `plan`, `interval`, `method` or `confirmToken` invalid | `details.fields` |
 | 400 | `UNKNOWN_FIELDS` | A field outside the four accepted | `unknownFields` |
 | 400 | `INVALID_BODY` | The body is not valid JSON | |
+| 400 | `NO_BILLING_EMAIL` | Card hosted checkout and the workspace has no billing e-mail on file | |
+| 400 | `PIX_NOT_ELIGIBLE` | `method: "pix"` on a workspace that does not bill in BRL | |
 | 402 | `INSUFFICIENT_FUNDS` | The wallet balance does not cover the plan | `missing`, `currency` |
 | 403 | `NUMBER_SCOPE_NOT_ALLOWED` | Number key | |
-| 403 | `PERMISSION_DENIED` | Role below Owner/Admin | |
+| 403 | `PERMISSION_DENIED` | Role below the one the method needs (Owner or Admin for wallet; Owner only for card and Pix) | |
 | 403 | `DESTRUCTIVE_OPERATIONS_BLOCKED` | The key blocks sensitive operations; allow them on the key | |
 | 403 | `BILLING_WRITE_NOT_ENABLED` | The key (or connection) is not allowed to spend | |
-| 403 | `FEATURE_DISABLED` | Not enabled for this workspace | |
-| 403 | `WALLET_SPEND_LIMIT_REACHED` | The key's daily wallet spend limit is reached | `remaining`, `currency` |
+| 403 | `FEATURE_DISABLED` | Wallet only: not enabled for this workspace | |
+| 403 | `WALLET_SPEND_LIMIT_REACHED` | Wallet only: the key's daily wallet spend limit is reached | `remaining`, `currency` |
 | 403 | `CONFIRMATION_TOKEN_INVALID` | The token is not valid for this API key | |
-| 409 | `CONFIRMATION_REQUIRED` | First call: the preview (see above) | `preview`, `confirmToken`, `expiresInSeconds` |
-| 409 | `WALLET_CURRENCY_MISMATCH` | The wallet currency differs from the plan currency | `walletCurrency` (or `null`), `planCurrency` |
-| 409 | `DOWNGRADE_NOT_ALLOWED` | A lower plan while the current paid period is active | `scheduleSupported: false`, `availableAt: "period_end"` |
-| 409 | `SAME_PLAN` | This plan and interval are already active | |
+| 409 | `CONFIRMATION_REQUIRED` | First call of the wallet purchase or of a card upgrade: the preview (see above) | `preview`, `confirmToken`, `expiresInSeconds` |
+| 409 | `WALLET_CURRENCY_MISMATCH` | Wallet only: the wallet currency differs from the plan currency | `walletCurrency` (or `null`), `planCurrency` |
+| 409 | `DOWNGRADE_NOT_ALLOWED` | A lower plan while the current paid period is active; use `POST /v1/subscription/plan/downgrade` | `scheduleSupported` (`false` for wallet, `true` for card and Pix), `availableAt: "period_end"` |
+| 409 | `SAME_PLAN` | This plan and interval are already active (on an active card subscription, any plan at the current tier) | |
+| 409 | `PLAN_CHANGE_REQUIRED` | Pix on a workspace with an active card subscription; use `method: "card"` | |
 | 409 | `CONFIRMATION_TOKEN_USED` | The token was already used | |
 | 409 | `CONFIRMATION_TOKEN_MISMATCH` | The token was issued for a different body | |
 | 410 | `CONFIRMATION_TOKEN_EXPIRED` | More than 300 seconds since the preview | |
-| 429 | `RATE_LIMITED` | 10/min or 50/day per workspace | `retryAfterSeconds` (also the `Retry-After` header) |
+| 429 | `RATE_LIMITED` | 10/min or 50/day per workspace, shared with the downgrade routes | `retryAfterSeconds` (also the `Retry-After` header) |
+| 500 | `CHECKOUT_FAILED` | The hosted card checkout page or the Pix payment could not be created | |
+| 502 | `PLAN_CHANGE_FAILED` | The card processor refused the in-place upgrade; check the current plan before retrying | |
 | 503 | `CONFIRMATION_STORE_UNAVAILABLE` | The confirmation could not be verified; nothing was charged and the token was not used | |
-| 503 | `TRY_AGAIN` | Another purchase with this API key is in progress; nothing was charged, retry in a moment | |
+| 503 | `TRY_AGAIN` | Wallet only: another purchase with this API key is in progress; nothing was charged, retry in a moment | |
 
 Exact messages:
 
@@ -193,6 +368,11 @@ Exact messages:
 { "error": "The confirmation could not be verified right now; nothing was charged and the token was not used, retry in a moment | Não foi possível verificar a confirmação agora; nada foi cobrado e o token não foi usado, tente de novo em instantes", "code": "CONFIRMATION_STORE_UNAVAILABLE" }
 { "error": "Another purchase with this API key is in progress; nothing was charged, retry in a moment | Outra compra com esta chave de API está em andamento; nada foi cobrado, tente de novo em instantes", "code": "TRY_AGAIN" }
 { "error": "Too many billing requests; try again in a moment | Muitas requisições de cobrança; tente de novo em instantes", "code": "RATE_LIMITED", "retryAfterSeconds": 42 }
+{ "error": "Pix is available only for BRL workspaces (this one bills in USD). | Pix está disponível apenas para workspaces em BRL (este cobra em USD).", "code": "PIX_NOT_ELIGIBLE" }
+{ "error": "This workspace has no billing e-mail on file. | Este workspace não tem e-mail de cobrança cadastrado.", "code": "NO_BILLING_EMAIL" }
+{ "error": "This workspace already has an active card subscription; change it with method \"card\" instead of starting a Pix checkout | Este workspace já tem uma assinatura ativa no cartão; altere-a com o método \"card\" em vez de iniciar um checkout Pix", "code": "PLAN_CHANGE_REQUIRED" }
+{ "error": "Failed to create the checkout session. | Não foi possível criar a sessão de pagamento.", "code": "CHECKOUT_FAILED" }
+{ "error": "The plan upgrade could not be completed at the card processor; check the current plan before retrying | Não foi possível concluir a mudança de plano no processador de cartão; confira o plano atual antes de tentar de novo", "code": "PLAN_CHANGE_FAILED" }
 ```
 
 Try it in the Playground: [plan options](/playground/subscription/list-plans-you-can-pay-with-the-wallet) · [pay a plan](/playground/subscription/pay-a-plan-with-the-wallet).

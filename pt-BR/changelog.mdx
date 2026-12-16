@@ -6,6 +6,15 @@ icon: "clock-rotate-left"
 
 O que há de novo na plataforma Pilot Status — novidades de API, mudanças e correções notáveis. Assine pelo ícone RSS acima.
 
+<Update label="2026-12-16" tags={["API","SDK","MCP","n8n","CLI"]}>
+  ## Pague ou mude um plano com cartão ou Pix em `POST /v1/subscription/plan`
+
+  - **Novo:** `POST /v1/subscription/plan` agora aceita `method: "card"` e `method: "pix"` além de `"wallet"`. `card` nunca recebe dados de cartão: sem assinatura de cartão ativa, devolve `200 { method, plan, interval, amount, currency, checkoutUrl }` para uma pessoa pagar na página hospedada (`400 NO_BILLING_EMAIL` quando o workspace não tem e-mail de cobrança); com assinatura de cartão ativa, faz upgrade do plano no lugar com cobrança proporcional imediata, então a primeira chamada devolve `409 CONFIRMATION_REQUIRED` com prévia `upgrade_plan` (`chargedNow: "prorated"`) e `confirmToken` (300 s) e o mesmo corpo mais o token devolve `200 { plan, interval, paidWith: "card", changed: true, scheduled: false, currentPeriodEnd }`. `pix` (só workspaces em BRL, senão `400 PIX_NOT_ELIGIBLE`) devolve `200` com `pix: { transactionId, copyPaste, qrCode, expiresAt }`; uma pessoa paga, então não precisa de token, e uma assinatura de cartão ativa recebe `409 PLAN_CHANGE_REQUIRED`. Um plano menor recebe `409 DOWNGRADE_NOT_ALLOWED` (agende com `POST /v1/subscription/plan/downgrade`) e o mesmo plano recebe `409 SAME_PLAN`; novos erros `500 CHECKOUT_FAILED` e `502 PLAN_CHANGE_FAILED`. `wallet` não muda. [Pague ou mude um plano](/pt-BR/api/plan-from-wallet)
+  - **Permissões por método:** `wallet` exige `billing:plan:pay_wallet` (Dono ou Admin); `card` e `pix` exigem `billing:manage` (só Dono). Todo método exige a permissão `billing:write` na chave (uma conexão OAuth/MCP precisa ter permitido pagamentos na tela de autorização), operações destrutivas liberadas na chave e divide o limite `v1_billing_write` de 10 chamadas/min e 50/dia por workspace.
+  - **Nos clientes:** SDK Node e SDK Python `subscription.subscribe()` aceitam `method: "card" | "pix"` (novos tipos de resultado `PlanCardCheckout`, `PlanPixCheckout`, `PlanUpgradeResult`), a ferramenta MCP `subscription_plan_subscribe` aceita `method: "wallet" | "card" | "pix"` (com o texto de confirmação `upgrade_plan`), o n8n ganha o campo **Payment Method** (`subscriptionPaymentMethod`) em **Subscribe (Preview)** e **Subscribe (Confirm)**, e a CLI aceita `--card` e `--pix` em `pilot-status plan subscribe`.
+  - **Reforço, sem e-mail de mudança incompatível:** `billing:write` + token de confirmação do servidor valem para estas rotas por decisão do dono (nenhum e-mail de mudança incompatível é enviado).
+</Update>
+
 <Update label="2026-12-16" tags={["API","SDK","MCP","CLI"]}>
   ## Leia o estado completo da assinatura de um workspace
 

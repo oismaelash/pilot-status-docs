@@ -22,6 +22,16 @@ mode: "wide"
 - **Una credencial de workspace:** una [clave de workspace](/es/concepts/key-types#workspace-keys), o una [clave de cuenta](/es/concepts/key-types#account-keys) con `x-workspace-id`. Una clave de número, o un token OAuth/MCP limitado a números específicos, recibe **403 `NUMBER_SCOPE_NOT_ALLOWED`**.
 - **Permiso `billing:read`:** con clave de cuenta o token OAuth/MCP, el rol en el workspace debe ser **Dueño o Admin**. AGENT y ANALYST reciben **403 `PERMISSION_DENIED`**. Una clave de workspace no tiene usuario, así que no se le aplica ningún rol.
 
+## Paga o cambia el plan
+
+`GET /v1/subscription` solo lee. Para pagar o cambiar el plan, usa `POST /v1/subscription/plan` con `{ plan, interval, method, confirmToken? }`:
+
+- `method: "wallet"` compra o mejora con el saldo de la billetera en dos pasos (vista previa y luego confirmación con el token); rol `billing:plan:pay_wallet` (Dueño o Admin) y la función habilitada para el workspace.
+- `method: "card"` devuelve una URL de checkout alojada para una suscripción nueva, o mejora en el sitio una suscripción de tarjeta activa con vista previa y cargo prorrateado confirmado; rol `billing:manage` (solo Dueño).
+- `method: "pix"` (solo workspaces en BRL) devuelve el código copia y pega, el QR y el vencimiento para que una persona pague; rol `billing:manage` (solo Dueño).
+
+Todo método requiere una clave con alcance de workspace y el permiso `billing:write` activado. Un plan inferior durante el período pago se programa con `POST /v1/subscription/plan/downgrade` (y se cancela con `DELETE /v1/subscription/plan/downgrade`). Consulta [Paga o cambia un plan](/es/api/plan-from-wallet) para los flujos completos, las vistas previas y los códigos de error.
+
 ## Ejemplo
 
 ```bash
@@ -135,7 +145,7 @@ Una renovación fallida puede suspender los envíos del workspace. En renovacion
 | `interval` | string | Intervalo de cobro del nuevo plan: `month` o `year`. |
 | `effectiveAt` | string | Instante en ISO 8601 en que el cambio entra en vigencia, al final del período pago actual. |
 
-Para programar o cancelar una baja de plan, consulta [Paga tu plan con la billetera](/es/api/plan-from-wallet).
+Para programar o cancelar una baja de plan, consulta [Paga o cambia un plan](/es/api/plan-from-wallet).
 
 ### FREE sin fila de suscripción
 
@@ -162,6 +172,6 @@ La respuesta omite deliberadamente ids del proveedor, detalles internos de factu
 
 ## Relacionados
 
-- [Paga tu plan con la billetera](/es/api/plan-from-wallet): precios, opciones y cotización (`GET /v1/subscription/plan-options`), y la compra del plan o la baja en dos pasos.
+- [Paga o cambia un plan](/es/api/plan-from-wallet): precios, opciones y cotización (`GET /v1/subscription/plan-options`), pago con billetera, tarjeta o Pix (`POST /v1/subscription/plan`), y programación o cancelación de una baja (`POST`/`DELETE /v1/subscription/plan/downgrade`).
 - [Números extra](/es/api/extra-numbers): compra de cupos de números extra y On Demand.
 - [Billetera y tarjeta](/es/api/wallet-and-card): saldo de la billetera y tarjeta guardada.

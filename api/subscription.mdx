@@ -22,6 +22,16 @@ mode: "wide"
 - **A workspace-level credential:** a [workspace key](/concepts/key-types#workspace-keys), or an [account key](/concepts/key-types#account-keys) with `x-workspace-id`. A number-scoped key, or an OAuth/MCP token limited to specific numbers, gets **403 `NUMBER_SCOPE_NOT_ALLOWED`**.
 - **Permission `billing:read`:** with an account key or an OAuth/MCP token, the workspace role must be **Owner or Admin**. AGENT and ANALYST get **403 `PERMISSION_DENIED`**. A workspace key has no user, so no role applies to it.
 
+## Pay or change the plan
+
+`GET /v1/subscription` only reads. To pay or change the plan, use `POST /v1/subscription/plan` with `{ plan, interval, method, confirmToken? }`:
+
+- `method: "wallet"` buys or upgrades with the wallet balance in two steps (preview, then confirm with the token); role `billing:plan:pay_wallet` (Owner or Admin) and the feature enabled for the workspace.
+- `method: "card"` returns a hosted checkout URL for a new subscription, or upgrades an active card subscription in place with a preview and a confirmed prorated charge; role `billing:manage` (Owner only).
+- `method: "pix"` (BRL workspaces only) returns the copy-and-paste code, QR and expiry for a person to pay; role `billing:manage` (Owner only).
+
+Every method needs a tenant-scoped key with the `billing:write` permission turned on. A lower plan during the paid period is scheduled with `POST /v1/subscription/plan/downgrade` (and cancelled with `DELETE /v1/subscription/plan/downgrade`). See [Pay or change a plan](/api/plan-from-wallet) for the full flows, previews and error codes.
+
 ## Example
 
 ```bash
@@ -135,7 +145,7 @@ A failed renewal can suspend sending for the workspace. On wallet renewals, `set
 | `interval` | string | Billing interval of the new plan: `month` or `year`. |
 | `effectiveAt` | string | Instant when the change takes effect in ISO 8601, at the end of the current paid period. |
 
-To schedule or cancel a downgrade, see [Pay your plan with the wallet](/api/plan-from-wallet).
+To schedule or cancel a downgrade, see [Pay or change a plan](/api/plan-from-wallet).
 
 ### FREE without a subscription row
 
@@ -162,6 +172,6 @@ The response deliberately omits provider ids, internal billing details, the stor
 
 ## Related
 
-- [Pay your plan with the wallet](/api/plan-from-wallet): prices, options and quote (`GET /v1/subscription/plan-options`), and the two-step plan purchase or downgrade.
+- [Pay or change a plan](/api/plan-from-wallet): prices, options and quote (`GET /v1/subscription/plan-options`), paying with wallet, card or Pix (`POST /v1/subscription/plan`), and scheduling or cancelling a downgrade (`POST`/`DELETE /v1/subscription/plan/downgrade`).
 - [Extra numbers](/api/extra-numbers): buying extra number slots and On Demand.
 - [Wallet and card](/api/wallet-and-card): wallet balance and saved card.
