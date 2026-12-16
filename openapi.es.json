@@ -43413,6 +43413,494 @@
         }
       }
     },
+    "/v1/billing/wallet": {
+      "get": {
+        "summary": "Leer el saldo y los créditos de referido de la billetera",
+        "description": "Solo lectura. Devuelve el saldo prepago y la moneda de la billetera del workspace, más los créditos de referido del propio workspace en la billetera. Los campos de dinero son strings con dos decimales. Un workspace sin fila de billetera responde `\"0.00\"` en su moneda de facturación y no se crea nada. La respuesta omite ids de fila del extracto, referencias de pago y metadatos internos.\n\nRol con clave de cuenta o token OAuth: **Dueño o Admin** (`billing:read`).\n\n**Requiere una clave con alcance de tenant.**",
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "get_wallet_balance",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Solo con una clave de cuenta (`ps_account_`): el workspace sobre el que actuar, de `GET /v1/workspaces`. Sin él, una clave de cuenta recibe `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saldo de la billetera, moneda y créditos de referido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "balance": {
+                      "type": "string",
+                      "description": "Saldo de la billetera como string con dos decimales, por ejemplo `\"42.50\"`. `\"0.00\"` cuando el workspace no tiene fila de billetera.",
+                      "example": "42.50"
+                    },
+                    "currency": {
+                      "type": "string",
+                      "description": "Moneda de la billetera (`BRL` o `USD`). Cuando el workspace no tiene fila de billetera, la moneda de facturación del workspace.",
+                      "example": "BRL"
+                    },
+                    "referralCredits": {
+                      "type": "array",
+                      "description": "Los créditos de referido del propio workspace en la billetera, del más nuevo al más antiguo (hasta 20).",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "amount": {
+                            "type": "string",
+                            "description": "Importe del crédito como string con dos decimales.",
+                            "example": "20.00"
+                          },
+                          "currency": {
+                            "type": "string",
+                            "description": "Moneda del crédito.",
+                            "example": "BRL"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "HELD",
+                              "RELEASED",
+                              "REVERSED"
+                            ],
+                            "description": "`HELD` espera a que termine el período de retención y entra en el saldo en `releaseAt`; `RELEASED` se acreditó en la billetera; `REVERSED` se retiró."
+                          },
+                          "releaseAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "Instante ISO 8601 en que un crédito `HELD` entra en el saldo de la billetera."
+                          },
+                          "releasedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time",
+                            "description": "Instante ISO 8601 en que el crédito se liberó, o `null`."
+                          },
+                          "reversedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time",
+                            "description": "Instante ISO 8601 en que el crédito se revirtió, o `null`."
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "Instante ISO 8601 en que se creó el crédito."
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "balance": "42.50",
+                  "currency": "BRL",
+                  "referralCredits": [
+                    {
+                      "amount": "20.00",
+                      "currency": "BRL",
+                      "status": "HELD",
+                      "releaseAt": "2027-01-13T00:00:00.000Z",
+                      "releasedAt": null,
+                      "reversedAt": null,
+                      "createdAt": "2026-12-14T00:00:00.000Z"
+                    },
+                    {
+                      "amount": "10.00",
+                      "currency": "BRL",
+                      "status": "RELEASED",
+                      "releaseAt": "2026-12-10T00:00:00.000Z",
+                      "releasedAt": "2026-12-10T12:00:00.000Z",
+                      "reversedAt": null,
+                      "createdAt": "2026-12-01T00:00:00.000Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API key ausente o inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Clave con alcance de número (`NUMBER_SCOPE_NOT_ALLOWED`) o rol inferior a Admin (`PERMISSION_DENIED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "NUMBER_SCOPE_NOT_ALLOWED": {
+                    "summary": "NUMBER_SCOPE_NOT_ALLOWED",
+                    "value": {
+                      "error": "This endpoint requires a tenant-scoped API key",
+                      "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                    }
+                  },
+                  "PERMISSION_DENIED": {
+                    "summary": "PERMISSION_DENIED",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (billing:read).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal server error | Erro interno do servidor",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/billing/wallet/transactions": {
+      "get": {
+        "summary": "Listar las transacciones del extracto de la billetera",
+        "description": "Solo lectura. Devuelve el extracto de la billetera del workspace, del más nuevo al más antiguo, con paginación por cursor y filtro opcional de producto. `nextCursor` es `null` en la última página; envía el `nextCursor` anterior de vuelta como `cursor`, sin cambiarlo. Las filas guardadas sin producto son de WhatsApp y se reportan como `\"WHATSAPP\"`. La respuesta omite ids de fila del extracto, referencias de pago, ids de ciclo y metadatos.\n\nRol con clave de cuenta o token OAuth: **Dueño o Admin** (`billing:read`).\n\n**Requiere una clave con alcance de tenant.**",
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "list_wallet_transactions",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Tamaño de página, de 1 a 100 (por defecto 50). Cualquier otro valor es `400 INVALID_QUERY`.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "example": 50
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Cursor opaco: el `nextCursor` de la respuesta anterior, sin cambios. Un valor inválido es `400 INVALID_CURSOR`.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGN0X2V4YW1wbGVfMg"
+          },
+          {
+            "name": "product",
+            "in": "query",
+            "required": false,
+            "description": "Solo las entradas de este producto: `WHATSAPP` o `PHONE_LINES`. Omítelo para todos los productos; cualquier otro valor es `400 INVALID_QUERY`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "WHATSAPP",
+                "PHONE_LINES"
+              ]
+            },
+            "example": "PHONE_LINES"
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Solo con una clave de cuenta (`ps_account_`): el workspace sobre el que actuar, de `GET /v1/workspaces`. Sin él, una clave de cuenta recibe `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Extracto de la billetera, del más nuevo al más antiguo, con el cursor de la página siguiente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "transactions": {
+                      "type": "array",
+                      "description": "Entradas del extracto, del más nuevo al más antiguo.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "TOPUP",
+                              "MONTHLY_DEBIT",
+                              "PURCHASE_DEBIT",
+                              "REFUND",
+                              "ADMIN_ADJUST",
+                              "REFERRAL_CREDIT",
+                              "REFERRAL_REVERSAL"
+                            ],
+                            "description": "Tipo de entrada del extracto: `TOPUP` (recarga acreditada en la billetera), `MONTHLY_DEBIT` (cargo mensual recurrente), `PURCHASE_DEBIT` (compra única), `REFUND` (importe devuelto a la billetera), `ADMIN_ADJUST` (ajuste manual de la plataforma), `REFERRAL_CREDIT` (crédito de referido liberado) o `REFERRAL_REVERSAL` (crédito de referido retirado)."
+                          },
+                          "amount": {
+                            "type": "string",
+                            "description": "Importe con signo como string con dos decimales: negativo debita la billetera, positivo la acredita.",
+                            "example": "-20.00"
+                          },
+                          "currency": {
+                            "type": "string",
+                            "description": "Moneda de la billetera.",
+                            "example": "BRL"
+                          },
+                          "balanceAfter": {
+                            "type": "string",
+                            "description": "Saldo de la billetera justo después de esta entrada, como string con dos decimales.",
+                            "example": "50.00"
+                          },
+                          "product": {
+                            "type": "string",
+                            "enum": [
+                              "WHATSAPP",
+                              "PHONE_LINES"
+                            ],
+                            "description": "Producto de la entrada. Las filas guardadas sin producto son de WhatsApp."
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "Instante ISO 8601 de la entrada."
+                          }
+                        }
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Cursor opaco para la página siguiente: envíalo de vuelta como `cursor`, sin cambiarlo. `null` en la última página.",
+                      "example": "MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGN0X2V4YW1wbGVfMg"
+                    }
+                  }
+                },
+                "example": {
+                  "transactions": [
+                    {
+                      "type": "REFERRAL_CREDIT",
+                      "amount": "20.00",
+                      "currency": "BRL",
+                      "balanceAfter": "70.00",
+                      "product": "WHATSAPP",
+                      "createdAt": "2026-12-16T11:00:00.000Z"
+                    },
+                    {
+                      "type": "PURCHASE_DEBIT",
+                      "amount": "-20.00",
+                      "currency": "BRL",
+                      "balanceAfter": "50.00",
+                      "product": "PHONE_LINES",
+                      "createdAt": "2026-12-16T10:00:00.000Z"
+                    }
+                  ],
+                  "nextCursor": "MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGN0X2V4YW1wbGVfMg"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetro de consulta inválido (`INVALID_QUERY`) o cursor inválido (`INVALID_CURSOR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "INVALID_QUERY_LIMIT": {
+                    "summary": "INVALID_QUERY",
+                    "value": {
+                      "error": "limit must be an integer between 1 and 100 | limit deve ser um número inteiro entre 1 e 100",
+                      "code": "INVALID_QUERY"
+                    }
+                  },
+                  "INVALID_QUERY_PRODUCT": {
+                    "summary": "INVALID_QUERY",
+                    "value": {
+                      "error": "product must be WHATSAPP or PHONE_LINES | product deve ser WHATSAPP ou PHONE_LINES",
+                      "code": "INVALID_QUERY"
+                    }
+                  },
+                  "INVALID_CURSOR": {
+                    "summary": "INVALID_CURSOR",
+                    "value": {
+                      "error": "Invalid cursor: pass the nextCursor value of a previous response unchanged | Cursor inválido: envie o nextCursor de uma resposta anterior sem alterá-lo",
+                      "code": "INVALID_CURSOR"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API key ausente o inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Clave con alcance de número (`NUMBER_SCOPE_NOT_ALLOWED`) o rol inferior a Admin (`PERMISSION_DENIED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "NUMBER_SCOPE_NOT_ALLOWED": {
+                    "summary": "NUMBER_SCOPE_NOT_ALLOWED",
+                    "value": {
+                      "error": "This endpoint requires a tenant-scoped API key",
+                      "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                    }
+                  },
+                  "PERMISSION_DENIED": {
+                    "summary": "PERMISSION_DENIED",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (billing:read).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal server error | Erro interno do servidor",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/billing/card/setup-intent": {
       "post": {
         "summary": "Iniciar el guardado de una tarjeta (Stripe Elements)",
