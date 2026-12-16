@@ -1,17 +1,19 @@
 ---
-title: "Lee el estado de tu suscripción"
-sidebarTitle: "Estado de la suscripción"
-description: "Lee el estado actual de la suscripción del workspace mediante GET /v1/subscription: plan, estado, período, límites, uso, saldo de la billetera, tarjeta guardada, cambio programado y estado de atraso o suspensión."
+title: "Suscripción: estado, cancelación y reactivación"
+sidebarTitle: "Suscripción"
+description: "Lee el estado actual de la suscripción del workspace mediante GET /v1/subscription y cancela o reactiva una suscripción de tarjeta mediante POST/DELETE /v1/subscription/cancel, con confirmación en dos pasos."
 mode: "wide"
 ---
 
-# Estado de la suscripción
+# Estado, cancelación y reactivación de la suscripción
 
 `GET /v1/subscription` devuelve el estado actual de la suscripción del workspace en una llamada de solo lectura. Refleja la pantalla de Planes para un cliente o un agente: plan, estado, intervalo de cobro, período, límites, uso, saldo de la billetera, tarjeta guardada, cambio de plan programado y estado de atraso o suspensión, sin ids del proveedor ni detalles internos de facturación.
 
 <Note>
   Esta ruta nunca crea ni cambia nada. Un workspace sin fila de suscripción recibe los valores predeterminados del **FREE** y no se escribe nada. La respuesta lleva `Cache-Control: no-store`.
 </Note>
+
+Dos rutas administran una **suscripción de tarjeta**: `POST /v1/subscription/cancel` la cancela al final del período pagado, en dos pasos (una vista previa con token y luego la confirmación), y `DELETE /v1/subscription/cancel` la reactiva antes de que termine el período.
 
 ## Endpoint
 
@@ -151,7 +153,261 @@ Cuando el workspace no tiene fila de suscripción:
 
 La respuesta omite deliberadamente ids del proveedor, detalles internos de facturación, el precio almacenado del plan, precios negociados por tenant y datos de catálogo o cotización. Para leer precios de planes, si la billetera puede pagarlos y la cotización de un cambio, usa [GET /v1/subscription/plan-options](/es/api/plan-from-wallet).
 
-## Errores
+## Cancelar la suscripción
+
+`POST https://pilotstatus.com.br/v1/subscription/cancel` cancela la suscripción de tarjeta del workspace **al final del período pagado**. La suscripción no se renueva y el workspace conserva el plan y el acceso hasta `currentPeriodEnd`; después pasa a FREE.
+
+<Warning>
+  **Nunca confirmes sin el OK explícito de la persona.** La primera llamada no cambia nada. Devuelve una vista previa y un `confirmToken` de un solo uso; muestra la vista previa a la persona y envía el token solo después de que diga que sí. Un agente nunca debe confirmar por su cuenta ni enviar `confirmToken` en la primera llamada.
+</Warning>
+
+### Campos de la solicitud
+
+| Campo | Tipo | Obligatorio | Descripción |
+| --- | --- | --- | --- |
+| `reason` | string | No | Motivo en texto libre, sin espacios en los extremos, de 1 a 500 caracteres. Se registra en el evento de facturación de la cancelación como `requestedReason` y nunca se escribe en los logs simples. |
+| `confirmToken` | string | En la llamada de confirmación | Token devuelto por la primera llamada. Omítelo en la primera llamada. |
+
+Cualquier otro campo recibe `400 UNKNOWN_FIELDS`; un `reason` que no es string, que queda vacío después de quitar los espacios o que supera 500 caracteres, o un `confirmToken` vacío, recibe `400 VALIDATION_FAILED` con `details.fields`.
+
+### 1. Pide la vista previa (no cambia nada)
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST "https://pilotstatus.com.br/v1/subscription/cancel" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_workspace_tu_clave" \
+  -d '{ "reason": "Too expensive" }'
+```
+
+```json Response (409)
+{
+  "code": "CONFIRMATION_REQUIRED",
+  "error": "Confirm this cancellation: repeat the same call with confirmToken | Confirme este cancelamento: repita a mesma chamada com confirmToken",
+  "preview": {
+    "action": "cancel_subscription",
+    "plan": "PREMIUM",
+    "currentPeriodEnd": "2027-01-12T12:00:00.000Z",
+    "cancelAtPeriodEnd": true,
+    "reason": "Too expensive"
+  },
+  "confirmToken": "pct1.…",
+  "expiresInSeconds": 300
+}
+```
+
+</CodeGroup>
+
+- Muestra la `preview` a la persona tal cual y espera un sí explícito.
+- El token es de un solo uso, vale por 300 segundos y está ligado a la acción, al workspace, a la clave de API y al mismo cuerpo (`reason`). Un motivo distinto recibe `409 CONFIRMATION_TOKEN_MISMATCH`; el token de otra clave recibe `403 CONFIRMATION_TOKEN_INVALID`.
+- Sin `reason`, la vista previa no tiene el campo `reason`. Un cuerpo vacío (`{}` o sin cuerpo) significa sin motivo.
+- Nada se cancela y no se escribe ningún evento de facturación en esta llamada.
+
+### 2. Confirma (solo después del OK)
+
+Repite el **mismo cuerpo** más `confirmToken`:
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST "https://pilotstatus.com.br/v1/subscription/cancel" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_workspace_tu_clave" \
+  -d '{ "reason": "Too expensive", "confirmToken": "pct1.…" }'
+```
+
+```json Response (200)
+{
+  "canceled": true,
+  "plan": "PREMIUM",
+  "currentPeriodEnd": "2027-01-12T12:00:00.000Z",
+  "cancelAtPeriodEnd": true
+}
+```
+
+</CodeGroup>
+
+El token se consume, la suscripción queda marcada para cancelarse al final del período pagado (`cancel_at_period_end`) y pasa a `CANCELLED`, y se escribe un evento de facturación `SUBSCRIPTION_CANCELED` con el motivo opcional. El plan sigue activo hasta `currentPeriodEnd` y no se renueva. Una segunda confirmación con el mismo token recibe `409 CONFIRMATION_TOKEN_USED`; un token vencido recibe `410 CONFIRMATION_TOKEN_EXPIRED`. Si la suscripción cambió de estado después de la vista previa (por ejemplo, ya estaba cancelada), el token se consume y la llamada responde `409 ALREADY_CANCELLED`.
+
+## Reactivar una suscripción cancelada
+
+`DELETE https://pilotstatus.com.br/v1/subscription/cancel` deshace una cancelación antes de que termine el período pagado.
+
+- Sin cuerpo y sin token de confirmación: deshace una cancelación.
+- Solo se puede reactivar una suscripción marcada como `CANCELLED`; de lo contrario, **409 `NOT_CANCELLED`**.
+- Borra `cancel_at_period_end`, vuelve el estado a `ACTIVE` y escribe un evento de facturación `SUBSCRIPTION_ACTIVATED`. La suscripción vuelve a renovarse al final del período.
+
+<CodeGroup>
+
+```bash cURL
+curl -X DELETE "https://pilotstatus.com.br/v1/subscription/cancel" \
+  -H "x-api-key: ps_workspace_tu_clave"
+```
+
+```json Response (200)
+{
+  "reactivated": true,
+  "plan": "PREMIUM",
+  "status": "ACTIVE",
+  "currentPeriodEnd": "2027-01-12T12:00:00.000Z",
+  "cancelAtPeriodEnd": false
+}
+```
+
+</CodeGroup>
+
+## Solo suscripciones Stripe
+
+Estas rutas aceptan solo una suscripción creada en el **checkout con tarjeta** (Stripe):
+
+- Un plan pagado con **Pix** o desde la **billetera** (sin suscripción de Stripe) recibe **400 `NOT_STRIPE_SUBSCRIPTION`**. No cambia nada.
+- Un workspace en **FREE** no tiene suscripción para cancelar o reactivar: **400 `FREE_PLAN_NOT_CANCELABLE`**.
+- Un workspace sin fila de suscripción recibe **404 `NO_SUBSCRIPTION`**.
+- El panel también muestra **Cancel Plan** y **Reactivate Plan** solo para suscripciones con tarjeta. Para un plan con billetera o Pix, elige otro plan en el panel, o programa un plan pago inferior con [`POST /v1/subscription/plan/downgrade`](/es/api/plan-from-wallet) (ver [Paga tu plan con la billetera](/es/api/plan-from-wallet)).
+
+## Requisitos para cancelar o reactivar
+
+- **Una credencial de workspace:** una [clave de workspace](/es/concepts/key-types#workspace-keys), o una [conexión OAuth/MCP](/es/integrations/mcp-server) para todo el workspace. Una clave de número, o una concesión por número, recibe **403 `NUMBER_SCOPE_NOT_ALLOWED`**. Una clave de cuenta nunca tiene `billing:write`, así que recibe **403 `BILLING_WRITE_NOT_ENABLED`**.
+- **Rol `billing:manage`:** solo el **Dueño** del workspace. Con clave de cuenta o token OAuth/MCP, cualquier otro rol recibe **403 `PERMISSION_DENIED`**. Una clave de workspace debe haber sido creada por el dueño del workspace; de lo contrario, **403 `OWNER_KEY_REQUIRED`**.
+- **El permiso `billing:write` de la clave:** **desactivado en todas las claves**; el dueño del workspace lo activa por clave en **Claves de API**. Sin él: **403 `BILLING_WRITE_NOT_ENABLED`**. Una conexión OAuth/MCP debe haber permitido pagos en la pantalla de autorización; si no lo hizo, vuelve a conectar y permite pagos.
+- **Operaciones sensibles permitidas en la clave (solo cancelar):** `POST /v1/subscription/cancel` es una operación sensible (destructiva). Una clave con la política de operaciones destructivas **bloqueada** recibe **403 `DESTRUCTIVE_OPERATIONS_BLOCKED`** y no cambia nada; permite las operaciones destructivas en esa clave en **Claves de API** para cancelar. `DELETE` (reactivar) es la acción que deshace y no la bloquea la política.
+- **Límites:** 10 llamadas por minuto y 50 por día por workspace (**429 `RATE_LIMITED`** con `retryAfterSeconds` y el encabezado `Retry-After`), compartidos con las otras escrituras de facturación de `/v1`.
+
+## Cancelar y reactivar desde los clientes
+
+<CodeGroup>
+
+```bash cURL
+# 1. vista previa: no cambia nada
+curl -X POST "https://pilotstatus.com.br/v1/subscription/cancel" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_workspace_tu_clave" \
+  -d '{ "reason": "Too expensive" }'
+
+# 2. confirma, solo después del OK explícito de la persona, con el mismo cuerpo + token
+curl -X POST "https://pilotstatus.com.br/v1/subscription/cancel" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_workspace_tu_clave" \
+  -d '{ "reason": "Too expensive", "confirmToken": "pct1.…" }'
+
+# reactiva antes de que termine el período (sin cuerpo, sin token)
+curl -X DELETE "https://pilotstatus.com.br/v1/subscription/cancel" \
+  -H "x-api-key: ps_workspace_tu_clave"
+```
+
+```typescript Node
+import { PilotStatusClient } from "@pilot-status/sdk";
+
+const client = new PilotStatusClient({ apiKey: process.env.PILOT_STATUS_API_KEY! });
+
+// 1. vista previa: no cambia nada (devuelve el cuerpo 409 CONFIRMATION_REQUIRED)
+const preview = await client.subscription.cancel({ reason: "Too expensive" });
+
+if ("confirmToken" in preview) {
+  // 2. solo después del OK explícito de la persona, repite el mismo cuerpo + token
+  const canceled = await client.subscription.cancel({
+    reason: "Too expensive",
+    confirmToken: preview.confirmToken,
+  });
+}
+
+// Reactiva antes de que termine el período (DELETE, sin token)
+await client.subscription.reactivate();
+```
+
+```python Python
+import os
+from pilot_status import PilotStatusClient
+
+client = PilotStatusClient(api_key=os.environ["PILOT_STATUS_API_KEY"])
+
+# 1. vista previa: no cambia nada (devuelve el cuerpo 409 CONFIRMATION_REQUIRED)
+preview = client.subscription.cancel(reason="Too expensive")
+
+if preview.get("code") == "CONFIRMATION_REQUIRED":
+    # 2. solo después del OK explícito de la persona, repite el mismo reason + token
+    canceled = client.subscription.cancel(
+        reason="Too expensive",
+        confirm_token=preview["confirmToken"],
+    )
+
+# Reactiva antes de que termine el período (DELETE, sin token)
+client.subscription.reactivate()
+```
+
+```bash CLI
+# 1. vista previa: la imprime y sale con código 3; no cambia nada
+pilot-status run subscription_cancel --json '{"reason":"Too expensive"}'
+
+# 2. después del OK explícito, ejecuta el mismo comando con --yes
+pilot-status run subscription_cancel --json '{"reason":"Too expensive"}' --yes
+
+# Reactiva antes de que termine el período (DELETE, sin --yes)
+pilot-status run subscription_reactivate
+```
+
+</CodeGroup>
+
+| Cliente | Cancelar | Reactivar |
+| --- | --- | --- |
+| SDK de Node | `client.subscription.cancel({ reason?, confirmToken? })` | `client.subscription.reactivate()` |
+| SDK de Python | `client.subscription.cancel(reason=..., confirm_token=...)` | `client.subscription.reactivate()` |
+| MCP | `subscription_cancel` (confirmación exigida por el servidor: muestra `confirmation_text` tal cual y luego pasa `confirm_token`) | `subscription_reactivate` |
+| n8n | **Subscription** → **Cancel Subscription (Preview)**, luego **Cancel Subscription (Confirm)** | **Subscription** → **Reactivate Subscription** |
+| Skill / CLI | `pilot-status run subscription_cancel --json '{"reason":"Too expensive"}'`, luego el mismo comando con `--yes` | `pilot-status run subscription_reactivate` |
+
+## Errores al cancelar o reactivar
+
+Decide por `code`. Los errores de token de confirmación y `CONFIRMATION_STORE_UNAVAILABLE` aplican solo a `POST`; `DELETE` no tiene token de confirmación.
+
+| Estado | `code` | Cuándo | Campos extra |
+| --- | --- | --- | --- |
+| 400 | `VALIDATION_FAILED` | `reason` no es string, queda vacío después de quitar los espacios o supera 500 caracteres; `confirmToken` vacío o no es string | `details.fields` |
+| 400 | `UNKNOWN_FIELDS` | Un campo fuera de `reason` y `confirmToken` | `unknownFields` |
+| 400 | `INVALID_BODY` | El cuerpo no es JSON válido | |
+| 400 | `FREE_PLAN_NOT_CANCELABLE` | El plan del workspace es FREE; no hay suscripción para cancelar o reactivar | |
+| 400 | `NOT_STRIPE_SUBSCRIPTION` | La suscripción no se creó en el checkout con tarjeta (Stripe); los planes con billetera y Pix no se pueden cancelar ni reactivar mediante la API | |
+| 401 | ninguno | Credencial ausente o inválida | |
+| 403 | `NUMBER_SCOPE_NOT_ALLOWED` | Clave de número o concesión por número. Usa una credencial de workspace | |
+| 403 | `PERMISSION_DENIED` | Clave de cuenta o token OAuth/MCP cuyo rol no es Dueño (`billing:manage`) | |
+| 403 | `OWNER_KEY_REQUIRED` | Clave de workspace creada por alguien que no es el dueño del workspace | |
+| 403 | `BILLING_WRITE_NOT_ENABLED` | El permiso `billing:write` de la clave está desactivado (clave de API o de cuenta), o la conexión OAuth/MCP no permitió pagos en la pantalla de autorización | |
+| 403 | `DESTRUCTIVE_OPERATIONS_BLOCKED` | Solo `POST`: la política de operaciones destructivas de la clave está bloqueada; permite las operaciones destructivas en la clave. `DELETE` no se bloquea | `operation` |
+| 403 | `CONFIRMATION_TOKEN_INVALID` | Solo `POST`: el token no es válido para esta clave de API | |
+| 404 | `NO_SUBSCRIPTION` | El workspace no tiene fila de suscripción | |
+| 409 | `CONFIRMATION_REQUIRED` | `POST` primera llamada sin `confirmToken`: la vista previa; nada cambió | `preview`, `confirmToken`, `expiresInSeconds` |
+| 409 | `ALREADY_CANCELLED` | Solo `POST`: la suscripción ya está cancelada | |
+| 409 | `NOT_CANCELLED` | Solo `DELETE`: la suscripción no está cancelada | |
+| 409 | `CONFIRMATION_TOKEN_USED` | Solo `POST`: el token ya se usó | |
+| 409 | `CONFIRMATION_TOKEN_MISMATCH` | Solo `POST`: el token se emitió para otro cuerpo (por ejemplo, otro `reason`) | |
+| 410 | `CONFIRMATION_TOKEN_EXPIRED` | Solo `POST`: más de 300 segundos desde la vista previa | |
+| 429 | `RATE_LIMITED` | 10/min o 50/día por workspace, compartido con las otras escrituras de facturación de `/v1` | `retryAfterSeconds` (también en el encabezado `Retry-After`) |
+| 500 | `INTERNAL_ERROR` | Fallo inesperado | |
+| 503 | `CONFIRMATION_STORE_UNAVAILABLE` | Solo `POST`: no se pudo verificar la confirmación; nada cambió y el token no se usó; vuelve a intentar en un momento | |
+
+Mensajes exactos:
+
+```json
+{ "error": "Confirm this cancellation: repeat the same call with confirmToken | Confirme este cancelamento: repita a mesma chamada com confirmToken", "code": "CONFIRMATION_REQUIRED", "preview": { "action": "cancel_subscription", "plan": "PREMIUM", "currentPeriodEnd": "2027-01-12T12:00:00.000Z", "cancelAtPeriodEnd": true, "reason": "Too expensive" }, "confirmToken": "pct1.…", "expiresInSeconds": 300 }
+{ "error": "No subscription found | Nenhuma assinatura encontrada", "code": "NO_SUBSCRIPTION" }
+{ "error": "A FREE plan has no subscription to cancel or reactivate | Um plano FREE não tem assinatura para cancelar ou reativar", "code": "FREE_PLAN_NOT_CANCELABLE" }
+{ "error": "Only Stripe subscriptions can be cancelled or reactivated through the API | Apenas assinaturas Stripe podem ser canceladas ou reativadas pela API", "code": "NOT_STRIPE_SUBSCRIPTION" }
+{ "error": "This API key does not have the billing:write permission; the workspace owner must turn it on | Esta chave de API não tem a permissão billing:write; o dono do workspace precisa ativá-la", "code": "BILLING_WRITE_NOT_ENABLED" }
+{ "error": "This connection was not allowed to change billing; reconnect and allow payments on the consent screen | Esta conexão não recebeu permissão para alterar a cobrança; conecte de novo e permita pagamentos na tela de autorização", "code": "BILLING_WRITE_NOT_ENABLED" }
+{ "error": "Only an API key created by the workspace owner can do this. | Só uma API key criada pelo dono do workspace pode fazer isso.", "code": "OWNER_KEY_REQUIRED" }
+{ "error": "Subscription is already cancelled | A assinatura já está cancelada", "code": "ALREADY_CANCELLED" }
+{ "error": "Subscription is not cancelled | A assinatura não está cancelada", "code": "NOT_CANCELLED" }
+{ "error": "This confirmToken was already used; call again without it for a new preview | Este confirmToken já foi usado; chame de novo sem ele para uma nova prévia", "code": "CONFIRMATION_TOKEN_USED" }
+{ "error": "The confirmToken was issued for a different request; repeat exactly the body of the preview call | O confirmToken foi emitido para outra requisição; repita exatamente o corpo da chamada de prévia", "code": "CONFIRMATION_TOKEN_MISMATCH" }
+{ "error": "The confirmToken expired; call again without it to get a new preview | O confirmToken expirou; chame de novo sem ele para receber uma nova prévia", "code": "CONFIRMATION_TOKEN_EXPIRED" }
+{ "error": "The confirmToken is not valid for this API key | O confirmToken não é válido para esta chave de API", "code": "CONFIRMATION_TOKEN_INVALID" }
+{ "error": "The confirmation could not be verified right now; nothing was charged and the token was not used, retry in a moment | Não foi possível verificar a confirmação agora; nada foi cobrado e o token não foi usado, tente de novo em instantes", "code": "CONFIRMATION_STORE_UNAVAILABLE" }
+{ "error": "Too many billing requests; try again in a moment | Muitas requisições de cobrança; tente de novo em instantes", "code": "RATE_LIMITED", "retryAfterSeconds": 42 }
+{ "error": "Internal server error | Erro interno do servidor", "code": "INTERNAL_ERROR" }
+```
+
+## Errores de GET /v1/subscription
 
 | Estado | `code` | Cuándo |
 | --- | --- | --- |
@@ -165,3 +421,4 @@ La respuesta omite deliberadamente ids del proveedor, detalles internos de factu
 - [Paga tu plan con la billetera](/es/api/plan-from-wallet): precios, opciones y cotización (`GET /v1/subscription/plan-options`), y la compra del plan o la baja en dos pasos.
 - [Números extra](/es/api/extra-numbers): compra de cupos de números extra y On Demand.
 - [Billetera y tarjeta](/es/api/wallet-and-card): saldo de la billetera y tarjeta guardada.
+- [Planes y paquetes](/es/dashboard/plans): la pantalla de Planes, donde el dueño también puede cancelar o reactivar una suscripción con tarjeta.
