@@ -49836,15 +49836,15 @@
     },
     "/v1/subscription/plan": {
       "post": {
-        "summary": "Pagar un plan con la billetera (confirmación en dos pasos)",
-        "description": "Contrata (o mejora a) un plan pagado con el **saldo de la billetera**. El dinero solo se mueve después de una confirmación explícita:\n\n1. Llama sin `confirmToken`. No se cobra nada. La respuesta es **409 `CONFIRMATION_REQUIRED`** con un `preview` (importe, moneda, saldo de la billetera después, inicio y fin del período, límite de gasto restante hoy) y un `confirmToken` válido por 300 segundos.\n2. Muestra la vista previa a la persona dueña del dinero y espera un OK explícito.\n3. Repite **el mismo cuerpo** más `confirmToken`. El plan se paga y la respuesta es 200.\n\nNunca envíes el token sin el OK explícito de la persona. La API nunca acepta datos de tarjeta.\n\nRequisitos: rol `billing:plan:pay_wallet` (**Dueño o Admin**); el permiso `billing:write` activado en la clave (desactivado por defecto en todas las claves); la función habilitada para el workspace. Límite: 10 llamadas por minuto y 50 por día por workspace. Cada clave tiene un límite diario de gasto de la billetera.\n\n**Requiere una clave de workspace (tenant).**",
+        "summary": "Pagar o cambiar un plan (billetera, tarjeta o Pix)",
+        "description": "Paga o cambia el plan del workspace con el **saldo de la billetera**, una **tarjeta** o **Pix** (`method: \"wallet\" | \"card\" | \"pix\"`).\n\n**`wallet`** contrata (o mejora a) un plan pagado con el **saldo de la billetera**. El dinero solo se mueve después de una confirmación explícita:\n\n1. Llama sin `confirmToken`. No se cobra nada. La respuesta es **409 `CONFIRMATION_REQUIRED`** con una `preview` (importe, moneda, saldo de la billetera después, inicio y fin del período, límite de gasto restante hoy) y un `confirmToken` válido por 300 segundos.\n2. Muestra la vista previa a la persona dueña del dinero y espera un OK explícito.\n3. Repite **el mismo cuerpo** más `confirmToken`. El plan queda pagado y la respuesta es 200.\n\n**`card`** nunca acepta datos de tarjeta. Sin una suscripción de tarjeta activa responde 200 con una `checkoutUrl` alojada para que la persona la abra y pague; no se cobra nada hasta que pague allí, y el workspace necesita un correo de facturación registrado (`400 NO_BILLING_EMAIL`). Con una suscripción de tarjeta activa mejora el plan en el sitio con prorrateo inmediato: la primera llamada devuelve **409 `CONFIRMATION_REQUIRED`** con vista previa `action: \"upgrade_plan\"` (`chargedNow: \"prorated\"`) y un `confirmToken`; repite el mismo cuerpo más el token después del OK explícito de la persona. Un tier inferior se rechaza con `409 DOWNGRADE_NOT_ALLOWED` (prográmalo con `POST /v1/subscription/plan/downgrade`); el mismo tier o plan se rechaza con `409 SAME_PLAN`.\n\n**`pix`** (solo workspaces en BRL; si no, `400 PIX_NOT_ELIGIBLE`) responde 200 con `pix: { transactionId, copyPaste, qrCode, expiresAt }` para que una persona pague; no necesita token porque una persona paga. Una suscripción de tarjeta activa rechaza Pix con `409 PLAN_CHANGE_REQUIRED` (usa `method: \"card\"`).\n\nNunca envíes un token sin el OK explícito de la persona. La API nunca acepta datos de tarjeta.\n\nPermisos: `wallet` necesita el rol `billing:plan:pay_wallet` (**Dueño o Admin**) y la función `plan_from_wallet` habilitada para el workspace; `card` y `pix` necesitan el rol `billing:manage` (**solo Dueño**). Todo método necesita una clave con alcance de tenant, el permiso `billing:write` activado en la clave (desactivado por defecto en todas las claves; una conexión OAuth debe haber permitido pagos en la pantalla de autorización) y operaciones destructivas permitidas en la clave. Límite: 10 llamadas por minuto y 50 por día por workspace, compartido con las rutas de baja. La billetera también tiene un límite diario de gasto de la billetera por clave.\n\n**Requiere una clave con alcance de tenant.**",
         "tags": [
           "Subscription"
         ],
         "operationId": "post_subscription_plan",
         "requestBody": {
           "required": true,
-          "description": "Envía `confirmToken` solo en la segunda llamada, después de que la persona aprobó la vista previa.",
+          "description": "Envía `confirmToken` solo en la segunda llamada de la compra con billetera o de la mejora con tarjeta, después de que la persona aprobó la vista previa. El checkout de tarjeta alojado y Pix no necesitan token.",
           "content": {
             "application/json": {
               "schema": {
@@ -49875,8 +49875,11 @@
                   "method": {
                     "type": "string",
                     "enum": [
-                      "wallet"
-                    ]
+                      "wallet",
+                      "card",
+                      "pix"
+                    ],
+                    "description": "Método de pago: `wallet` (saldo, confirmación en dos pasos), `card` (checkout alojado o mejora en el sitio en una suscripción de tarjeta activa) o `pix` (solo workspaces en BRL)."
                   },
                   "confirmToken": {
                     "type": "string",
@@ -49901,6 +49904,39 @@
                     "method": "wallet",
                     "confirmToken": "pct1.eyJ0IjoxfQ.c2ln.MjAyNi0xMi0xMlQxNTowNDowNS4wMDBa"
                   }
+                },
+                "card_checkout": {
+                  "summary": "card: hosted checkout",
+                  "value": {
+                    "plan": "BASIC",
+                    "interval": "month",
+                    "method": "card"
+                  }
+                },
+                "card_upgrade_preview": {
+                  "summary": "card upgrade: preview",
+                  "value": {
+                    "plan": "PREMIUM",
+                    "interval": "month",
+                    "method": "card"
+                  }
+                },
+                "card_upgrade_confirm": {
+                  "summary": "card upgrade: confirm",
+                  "value": {
+                    "plan": "PREMIUM",
+                    "interval": "month",
+                    "method": "card",
+                    "confirmToken": "pct1.eyJ0IjoxfQ.c2ln.MjAyNi0xMi0xMlQxNTowNDowNS4wMDBa"
+                  }
+                },
+                "pix": {
+                  "summary": "pix: checkout",
+                  "value": {
+                    "plan": "BASIC",
+                    "interval": "month",
+                    "method": "pix"
+                  }
                 }
               }
             }
@@ -49908,71 +49944,309 @@
         },
         "responses": {
           "200": {
-            "description": "Plan pagado. `idempotentReplay: true` cuando el token ya se usó en esta misma compra, concluida.",
+            "description": "Plan pagado, cambiado o checkout emitido. La billetera responde la forma de compra con billetera (`idempotentReplay: true` cuando el token ya se usó en esta misma compra concluida). La tarjeta sin una suscripción de tarjeta activa responde `{ method: \"card\", plan, interval, amount, currency, checkoutUrl }` con una página de checkout alojada. Una mejora de tarjeta confirmada en una suscripción de tarjeta activa responde `{ plan, interval, paidWith: \"card\", changed: true, scheduled: false, currentPeriodEnd, scheduledPaidExtraNumbers? }`. Pix (solo BRL) responde `{ method: \"pix\", plan, interval, amount, currency, pix: { transactionId, copyPaste, qrCode, expiresAt } }`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "plan": {
-                      "type": "string",
-                      "enum": [
-                        "STARTER",
-                        "BASIC",
-                        "PREMIUM",
-                        "ENTERPRISE"
-                      ]
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "plan",
+                        "interval",
+                        "paidWith",
+                        "amountPaid",
+                        "currency",
+                        "walletBalanceAfter",
+                        "currentPeriodEnd",
+                        "idempotentReplay"
+                      ],
+                      "properties": {
+                        "plan": {
+                          "type": "string",
+                          "enum": [
+                            "STARTER",
+                            "BASIC",
+                            "PREMIUM",
+                            "ENTERPRISE"
+                          ]
+                        },
+                        "interval": {
+                          "type": "string",
+                          "enum": [
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "paidWith": {
+                          "type": "string",
+                          "enum": [
+                            "wallet"
+                          ]
+                        },
+                        "amountPaid": {
+                          "type": "string",
+                          "description": "Importe decimal como string, con dos decimales.",
+                          "example": "99.90"
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "walletBalanceAfter": {
+                          "type": "string",
+                          "description": "Importe decimal como string, con dos decimales.",
+                          "example": "99.90"
+                        },
+                        "currentPeriodEnd": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "idempotentReplay": {
+                          "type": "boolean"
+                        }
+                      }
                     },
-                    "interval": {
-                      "type": "string",
-                      "enum": [
-                        "month",
-                        "year"
-                      ]
+                    {
+                      "type": "object",
+                      "required": [
+                        "method",
+                        "plan",
+                        "interval",
+                        "amount",
+                        "currency",
+                        "checkoutUrl"
+                      ],
+                      "properties": {
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "card"
+                          ]
+                        },
+                        "plan": {
+                          "type": "string",
+                          "enum": [
+                            "STARTER",
+                            "BASIC",
+                            "PREMIUM",
+                            "ENTERPRISE"
+                          ]
+                        },
+                        "interval": {
+                          "type": "string",
+                          "enum": [
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "amount": {
+                          "type": "string",
+                          "description": "Importe decimal como string, con dos decimales.",
+                          "example": "99.90"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "enum": [
+                            "BRL",
+                            "USD"
+                          ]
+                        },
+                        "checkoutUrl": {
+                          "type": "string",
+                          "format": "uri",
+                          "description": "URL de la página de checkout alojada para que la persona la abra y pague; los datos de tarjeta nunca pasan por la API."
+                        }
+                      }
                     },
-                    "paidWith": {
-                      "type": "string",
-                      "enum": [
-                        "wallet"
-                      ]
+                    {
+                      "type": "object",
+                      "required": [
+                        "plan",
+                        "interval",
+                        "paidWith",
+                        "changed",
+                        "scheduled",
+                        "currentPeriodEnd"
+                      ],
+                      "properties": {
+                        "plan": {
+                          "type": "string",
+                          "enum": [
+                            "STARTER",
+                            "BASIC",
+                            "PREMIUM",
+                            "ENTERPRISE"
+                          ]
+                        },
+                        "interval": {
+                          "type": "string",
+                          "enum": [
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "paidWith": {
+                          "type": "string",
+                          "enum": [
+                            "card"
+                          ]
+                        },
+                        "changed": {
+                          "type": "boolean",
+                          "enum": [
+                            true
+                          ]
+                        },
+                        "scheduled": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
+                        },
+                        "currentPeriodEnd": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "scheduledPaidExtraNumbers": {
+                          "type": "integer",
+                          "description": "Presente cuando la mejora también programa una reducción de números extra pagos: el nuevo objetivo de números extra pagos."
+                        }
+                      }
                     },
-                    "amountPaid": {
-                      "type": "string",
-                      "description": "Importe decimal como string, con dos decimales.",
-                      "example": "99.90"
-                    },
-                    "currency": {
-                      "type": "string"
-                    },
-                    "walletBalanceAfter": {
-                      "type": "string",
-                      "description": "Importe decimal como string, con dos decimales.",
-                      "example": "99.90"
-                    },
-                    "currentPeriodEnd": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "idempotentReplay": {
-                      "type": "boolean"
+                    {
+                      "type": "object",
+                      "required": [
+                        "method",
+                        "plan",
+                        "interval",
+                        "amount",
+                        "currency",
+                        "pix"
+                      ],
+                      "properties": {
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "pix"
+                          ]
+                        },
+                        "plan": {
+                          "type": "string",
+                          "enum": [
+                            "STARTER",
+                            "BASIC",
+                            "PREMIUM",
+                            "ENTERPRISE"
+                          ]
+                        },
+                        "interval": {
+                          "type": "string",
+                          "enum": [
+                            "month",
+                            "year"
+                          ]
+                        },
+                        "amount": {
+                          "type": "string",
+                          "description": "Importe decimal como string, con dos decimales.",
+                          "example": "99.90"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "enum": [
+                            "BRL"
+                          ]
+                        },
+                        "pix": {
+                          "type": "object",
+                          "required": [
+                            "transactionId",
+                            "copyPaste",
+                            "qrCode",
+                            "expiresAt"
+                          ],
+                          "properties": {
+                            "transactionId": {
+                              "type": "string"
+                            },
+                            "copyPaste": {
+                              "type": "string"
+                            },
+                            "qrCode": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "Imagen del código QR como URI data:image/png;base64, o null cuando no hay imagen."
+                            },
+                            "expiresAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "examples": {
+                  "wallet": {
+                    "summary": "wallet purchase",
+                    "value": {
+                      "plan": "BASIC",
+                      "interval": "month",
+                      "paidWith": "wallet",
+                      "amountPaid": "99.90",
+                      "currency": "BRL",
+                      "walletBalanceAfter": "900.10",
+                      "currentPeriodEnd": "2027-01-12T15:04:05.000Z",
+                      "idempotentReplay": false
+                    }
+                  },
+                  "card_checkout": {
+                    "summary": "card: hosted checkout",
+                    "value": {
+                      "method": "card",
+                      "plan": "BASIC",
+                      "interval": "month",
+                      "amount": "99.90",
+                      "currency": "BRL",
+                      "checkoutUrl": "https://checkout.stripe.com/c/pay/cs_live_..."
+                    }
+                  },
+                  "card_upgrade": {
+                    "summary": "card: upgrade confirmed",
+                    "value": {
+                      "plan": "PREMIUM",
+                      "interval": "month",
+                      "paidWith": "card",
+                      "changed": true,
+                      "scheduled": false,
+                      "currentPeriodEnd": "2027-01-12T15:04:05.000Z"
+                    }
+                  },
+                  "pix": {
+                    "summary": "pix: checkout",
+                    "value": {
+                      "method": "pix",
+                      "plan": "BASIC",
+                      "interval": "month",
+                      "amount": "99.90",
+                      "currency": "BRL",
+                      "pix": {
+                        "transactionId": "pix_123",
+                        "copyPaste": "00020126...",
+                        "qrCode": "data:image/png;base64,...",
+                        "expiresAt": "2026-12-16T16:04:05.000Z"
+                      }
                     }
                   }
-                },
-                "example": {
-                  "plan": "BASIC",
-                  "interval": "month",
-                  "paidWith": "wallet",
-                  "amountPaid": "99.90",
-                  "currency": "BRL",
-                  "walletBalanceAfter": "900.10",
-                  "currentPeriodEnd": "2027-01-12T15:04:05.000Z",
-                  "idempotentReplay": false
                 }
               }
             }
           },
           "400": {
-            "description": "Cuerpo inválido",
+            "description": "Cuerpo o campos inválidos, campos desconocidos, correo de facturación ausente en el checkout de tarjeta, o Pix en un workspace que no cobra en BRL",
             "content": {
               "application/json": {
                 "schema": {
@@ -50039,6 +50313,20 @@
                     "value": {
                       "error": "The request body is not valid JSON | O corpo da requisição não é um JSON válido",
                       "code": "INVALID_BODY"
+                    }
+                  },
+                  "NO_BILLING_EMAIL": {
+                    "summary": "NO_BILLING_EMAIL",
+                    "value": {
+                      "error": "This workspace has no billing e-mail on file. | Este workspace não tem e-mail de cobrança cadastrado.",
+                      "code": "NO_BILLING_EMAIL"
+                    }
+                  },
+                  "PIX_NOT_ELIGIBLE": {
+                    "summary": "PIX_NOT_ELIGIBLE",
+                    "value": {
+                      "error": "Pix is available only for BRL workspaces (this one bills in USD). | Pix está disponível apenas para workspaces em BRL (este cobra em USD).",
+                      "code": "PIX_NOT_ELIGIBLE"
                     }
                   }
                 }
@@ -50141,7 +50429,7 @@
             }
           },
           "403": {
-            "description": "Rechazo por permiso, opt-in de la clave, función, alcance o límite de gasto, o un token no válido para esta clave",
+            "description": "Rechazo por permiso, rol (`billing:plan:pay_wallet` para billetera, `billing:manage` para tarjeta y Pix), opt-in `billing:write` de la clave, función, alcance o límite de gasto, operaciones destructivas bloqueadas, o un token no válido para esta clave",
             "content": {
               "application/json": {
                 "schema": {
@@ -50257,13 +50545,20 @@
                       "code": "DESTRUCTIVE_OPERATIONS_BLOCKED",
                       "operation": "POST /v1/subscription/plan"
                     }
+                  },
+                  "PERMISSION_DENIED_BILLING_MANAGE": {
+                    "summary": "PERMISSION_DENIED_BILLING_MANAGE",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (billing:manage).",
+                      "code": "PERMISSION_DENIED"
+                    }
                   }
                 }
               }
             }
           },
           "409": {
-            "description": "Confirmación necesaria (vista previa + token), o compra/token rechazado",
+            "description": "Confirmación necesaria (vista previa + token para una compra con billetera o una mejora con tarjeta), o cambio de plan/token rechazado: mismo plan/tier, baja, Pix con una suscripción de tarjeta activa, o errores de token",
             "content": {
               "application/json": {
                 "schema": {
@@ -50314,6 +50609,15 @@
                       "enum": [
                         "period_end"
                       ]
+                    },
+                    "preview": {
+                      "type": "object"
+                    },
+                    "confirmToken": {
+                      "type": "string"
+                    },
+                    "expiresInSeconds": {
+                      "type": "integer"
                     }
                   }
                 },
@@ -50377,6 +50681,42 @@
                     "value": {
                       "error": "The confirmToken was issued for a different request; repeat exactly the body of the preview call | O confirmToken foi emitido para outra requisição; repita exatamente o corpo da chamada de prévia",
                       "code": "CONFIRMATION_TOKEN_MISMATCH"
+                    }
+                  },
+                  "CONFIRMATION_REQUIRED_UPGRADE": {
+                    "summary": "CONFIRMATION_REQUIRED (card upgrade)",
+                    "value": {
+                      "code": "CONFIRMATION_REQUIRED",
+                      "error": "Confirm this plan upgrade: repeat the same call with confirmToken | Confirme esta mudança de plano: repita a mesma chamada com confirmToken",
+                      "preview": {
+                        "action": "upgrade_plan",
+                        "currentPlan": "BASIC",
+                        "plan": "PREMIUM",
+                        "interval": "month",
+                        "amount": "149.90",
+                        "currency": "BRL",
+                        "paidWith": "card",
+                        "chargedNow": "prorated",
+                        "currentPeriodEnd": "2027-01-12T15:04:05.000Z"
+                      },
+                      "confirmToken": "pct1.eyJ0IjoxfQ.c2ln.MjAyNi0xMi0xMlQxNTowNDowNS4wMDBa",
+                      "expiresInSeconds": 300
+                    }
+                  },
+                  "PLAN_CHANGE_REQUIRED": {
+                    "summary": "PLAN_CHANGE_REQUIRED",
+                    "value": {
+                      "error": "This workspace already has an active card subscription; change it with method \"card\" instead of starting a Pix checkout | Este workspace já tem uma assinatura ativa no cartão; altere-a com o método \"card\" em vez de iniciar um checkout Pix",
+                      "code": "PLAN_CHANGE_REQUIRED"
+                    }
+                  },
+                  "DOWNGRADE_NOT_ALLOWED_CARD_PIX": {
+                    "summary": "DOWNGRADE_NOT_ALLOWED (card/Pix checkout)",
+                    "value": {
+                      "error": "A lower plan cannot be bought while the current paid period is active; use POST /v1/subscription/plan/downgrade to schedule it for the end of the period | Não é possível contratar um plano menor durante o período pago atual; use POST /v1/subscription/plan/downgrade para agendá-lo para o fim do período",
+                      "code": "DOWNGRADE_NOT_ALLOWED",
+                      "scheduleSupported": true,
+                      "availableAt": "period_end"
                     }
                   }
                 }
@@ -50502,7 +50842,66 @@
             }
           },
           "500": {
-            "description": "Error interno",
+            "description": "Error interno, o no se pudo crear la página de checkout alojada de tarjeta o el pago Pix",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "missing": {
+                      "type": "string"
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "planCurrency": {
+                      "type": "string"
+                    },
+                    "remaining": {
+                      "type": "string"
+                    },
+                    "unknownFields": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "details": {
+                      "type": "object"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "examples": {
+                  "INTERNAL_ERROR": {
+                    "summary": "INTERNAL_ERROR",
+                    "value": {
+                      "error": "Internal server error | Erro interno do servidor",
+                      "code": "INTERNAL_ERROR"
+                    }
+                  },
+                  "CHECKOUT_FAILED": {
+                    "summary": "CHECKOUT_FAILED",
+                    "value": {
+                      "error": "Failed to create the checkout session. | Não foi possível criar a sessão de pagamento.",
+                      "code": "CHECKOUT_FAILED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "El procesador de tarjeta rechazó la mejora en el sitio; consulta el plan actual antes de reintentar",
             "content": {
               "application/json": {
                 "schema": {
@@ -50542,8 +50941,8 @@
                   }
                 },
                 "example": {
-                  "error": "Internal server error | Erro interno do servidor",
-                  "code": "INTERNAL_ERROR"
+                  "error": "The plan upgrade could not be completed at the card processor; check the current plan before retrying | Não foi possível concluir a mudança de plano no processador de cartão; confira o plano atual antes de tentar de novo",
+                  "code": "PLAN_CHANGE_FAILED"
                 }
               }
             }
