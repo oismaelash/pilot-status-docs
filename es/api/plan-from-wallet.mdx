@@ -1,35 +1,36 @@
 ---
-title: "Paga tu plan con la billetera"
-sidebarTitle: "Plan con billetera"
-description: "Paga o mejora tu plan de Pilot Status con el saldo de la billetera mediante /v1/subscription/plan-options y /v1/subscription/plan, con confirmación en dos pasos."
+title: "Paga o cambia tu plan"
+sidebarTitle: "Checkout de plan"
+description: "Paga o cambia tu plan de Pilot Status con saldo de la billetera, tarjeta o Pix mediante /v1/subscription/plan-options y /v1/subscription/plan, con confirmación en dos pasos donde el dinero se mueve ahora."
 mode: "wide"
 ---
 
-# Paga tu plan con la billetera
+# Paga o cambia tu plan
 
-Dos rutas permiten que una integración o un agente de IA pague el plan del workspace con el **saldo de la billetera**:
+Dos rutas permiten que una app o un agente de IA pague o cambie el plan del workspace con el **saldo de la billetera**, una **tarjeta** o **Pix**:
 
 | Ruta | Qué hace | ¿Mueve dinero? |
 |---|---|---|
 | `GET /v1/subscription/plan-options` | Plan actual, saldo de la billetera y, para cada plan pago e intervalo, su precio y si la billetera puede pagarlo ahora | No |
-| `POST /v1/subscription/plan` | Contrata (o mejora a) un plan con la billetera, en dos pasos | Solo después de la segunda llamada, confirmada |
+| `POST /v1/subscription/plan` | Paga o cambia el plan con la billetera (dos pasos), tarjeta (checkout alojado o mejora en el sitio) o Pix | Billetera: solo después de la llamada confirmada. Tarjeta: en la página alojada, o en el momento en una mejora confirmada. Pix: cuando la persona paga el código |
 
 <Warning>
-  **Nunca muevas dinero sin el OK explícito de la persona.** La primera llamada solo devuelve una vista previa. Muéstrala a la persona dueña del dinero (importe, moneda, saldo después, período, límite de gasto restante hoy) y envía la confirmación solo después de que diga que sí. Un agente nunca debe confirmar por su cuenta, ni enviar `confirmToken` en la primera llamada.
+  **Nunca muevas dinero sin el OK explícito de la persona.** Para la billetera y para una mejora con tarjeta, la primera llamada solo devuelve una vista previa. Muéstrala a la persona dueña del dinero (importe, moneda, saldo después, período, límite de gasto restante hoy; en una mejora, el plan actual y el cargo prorrateado en la tarjeta guardada) y envía la confirmación solo después de que diga que sí. Un agente nunca debe confirmar por su cuenta, ni enviar `confirmToken` en la primera llamada. Un checkout de tarjeta alojado y un Pix no necesitan token porque una persona paga en la página alojada o en la app del banco.
 </Warning>
 
 <Note>
-  **Los datos de tarjeta nunca pasan por la API ni por un agente.** Estas rutas pagan solo con el saldo de la billetera. Para agregar saldo o guardar una tarjeta, la persona usa el panel. Consulta [Billetera y tarjeta por API](/es/api/wallet-and-card).
+  **Los datos de tarjeta nunca pasan por la API ni por un agente.** Un pago con tarjeta usa una página de checkout alojada o la tarjeta ya guardada en el workspace; Pix devuelve un código copia y pega y un QR. Para agregar saldo o guardar una tarjeta, la persona usa el panel. Consulta [Billetera y tarjeta por API](/es/api/wallet-and-card).
 </Note>
 
 ## Requisitos
 
 - **Una credencial de workspace:** una [clave de workspace](/es/concepts/key-types#workspace-keys), o una [clave de cuenta](/es/concepts/key-types#account-keys) con `x-workspace-id`. Una clave de número recibe **403 `NUMBER_SCOPE_NOT_ALLOWED`**.
-- **Rol:** leer las opciones requiere `billing:read`; pagar requiere `billing:plan:pay_wallet`. Ambos son **Dueño o Admin**. Un rol inferior recibe **403 `PERMISSION_DENIED`**.
-- **El permiso `billing:write` de la clave** (solo para pagar). Viene **desactivado en todas las claves**; el dueño del workspace lo activa por clave en **Claves de API**. Sin él: **403 `BILLING_WRITE_NOT_ENABLED`**. Una conexión OAuth/MCP debe haber permitido pagos en la pantalla de autorización.
-- **Operaciones sensibles permitidas en la clave** (solo para pagar). Comprar un plan cuenta como operación sensible (destructiva): una clave con la política de operaciones destructivas **bloqueada** recibe **403 `DESTRUCTIVE_OPERATIONS_BLOCKED`** y no se cobra nada. Permite las operaciones destructivas en esa clave en **Claves de API** para que pueda comprar un plan.
-- **La función habilitada para el workspace.** Si no: **403 `FEATURE_DISABLED`**.
-- **Límites (pagar):** 10 llamadas por minuto y 50 por día por workspace (**429 `RATE_LIMITED`**), y un **límite diario de gasto de la billetera por clave** (**403 `WALLET_SPEND_LIMIT_REACHED`**). El dueño puede aumentarlo en la configuración de la clave.
+- **Rol por método:** la billetera requiere `billing:plan:pay_wallet` (**Dueño o Admin**); `card` y `pix` requieren `billing:manage` (**solo Dueño**). Leer las opciones requiere `billing:read` (**Dueño o Admin**). Un rol inferior recibe **403 `PERMISSION_DENIED`**. Consulta [Permisos por método](#permisos-por-método).
+- **El permiso `billing:write` de la clave** (todos los métodos). Viene **desactivado en todas las claves**; el dueño del workspace lo activa por clave en **Claves de API**. Sin él: **403 `BILLING_WRITE_NOT_ENABLED`**. Una conexión OAuth/MCP debe haber permitido pagos en la pantalla de autorización.
+- **Operaciones sensibles permitidas en la clave** (todos los métodos). Pagar o cambiar un plan cuenta como operación sensible (destructiva): una clave con la política de operaciones destructivas **bloqueada** recibe **403 `DESTRUCTIVE_OPERATIONS_BLOCKED`** y no se cobra nada. Permite las operaciones destructivas en esa clave en **Claves de API** para que pueda pagar o cambiar el plan.
+- **La función `plan_from_wallet` habilitada para el workspace** (solo billetera). Si no: **403 `FEATURE_DISABLED`**.
+- **Límites (todos los métodos):** 10 llamadas por minuto y 50 por día por workspace (**429 `RATE_LIMITED`**), compartidos por `POST /v1/subscription/plan` y las rutas de baja. La billetera también tiene un **límite diario de gasto de la billetera por clave** (**403 `WALLET_SPEND_LIMIT_REACHED`**). El dueño puede aumentarlo en la configuración de la clave.
+- **Un correo de facturación registrado** (solo checkout de tarjeta alojado). Si no: **400 `NO_BILLING_EMAIL`**. Pix no lo necesita.
 
 ## 1. Consulta las opciones
 
@@ -63,7 +64,7 @@ curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
   -d '{ "plan": "BASIC", "interval": "month", "method": "wallet" }'
 ```
 
-El cuerpo acepta solo `plan`, `interval`, `method` (siempre `"wallet"`) y `confirmToken`. La respuesta es **409**:
+El cuerpo acepta solo `plan`, `interval`, `method` (`"wallet"`, `"card"` o `"pix"`) y el `confirmToken` opcional. Los campos desconocidos reciben **400 `UNKNOWN_FIELDS`**. Con `"wallet"`, la respuesta de la primera llamada es **409**:
 
 ```json
 {
@@ -114,6 +115,175 @@ curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
 
 El token sirve una vez, solo para la misma clave, workspace y cuerpo. Si reenvías un token cuya compra ya se completó, recibes el mismo `200` con `idempotentReplay: true` y no se cobra nada de nuevo.
 
+## Paga o cambia un plan con tarjeta
+
+`method: "card"` nunca acepta datos de tarjeta. Hay dos caminos, según si el workspace ya tiene o no una suscripción de tarjeta activa.
+
+### Suscripción nueva: checkout alojado
+
+Sin una suscripción de tarjeta activa, la llamada devuelve una URL de checkout alojada:
+
+```bash
+curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
+  -H "x-api-key: ps_..." -H "content-type: application/json" \
+  -d '{ "plan": "BASIC", "interval": "month", "method": "card" }'
+```
+
+```json
+{
+  "method": "card",
+  "plan": "BASIC",
+  "interval": "month",
+  "amount": "99.90",
+  "currency": "BRL",
+  "checkoutUrl": "https://checkout.stripe.com/c/pay/cs_..."
+}
+```
+
+Abre `checkoutUrl` en el navegador de la persona que paga. **No se cobra nada hasta que la persona paga en esa página**, y los datos de la tarjeta nunca pasan por la API. El workspace necesita un correo de facturación registrado: sin él la respuesta es **400 `NO_BILLING_EMAIL`**. Si la página de checkout no se puede crear la respuesta es **500 `CHECKOUT_FAILED`**.
+
+Un plan inferior durante el período pago actual se rechaza con **409 `DOWNGRADE_NOT_ALLOWED`** (`scheduleSupported: true`, `availableAt: "period_end"`); prográmalo con `POST /v1/subscription/plan/downgrade`. El mismo plan e intervalo se rechaza con **409 `SAME_PLAN`**.
+
+### Suscripción de tarjeta activa: mejora en el sitio (vista previa y confirmación)
+
+Cuando el workspace ya tiene una suscripción de tarjeta activa, un plan superior se mejora en el sitio y la tarjeta guardada recibe el cargo prorrateado **ahora**. Son dos pasos, como en la billetera:
+
+1. Llama sin `confirmToken`. No se cobra nada. La respuesta es **409 `CONFIRMATION_REQUIRED`** con la vista previa, un `confirmToken` válido por 300 segundos y `expiresInSeconds`:
+
+```bash
+curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
+  -H "x-api-key: ps_..." -H "content-type: application/json" \
+  -d '{ "plan": "PREMIUM", "interval": "month", "method": "card" }'
+```
+
+```json
+{
+  "code": "CONFIRMATION_REQUIRED",
+  "error": "Confirm this plan upgrade: repeat the same call with confirmToken | Confirme esta mudança de plano: repita a mesma chamada com confirmToken",
+  "preview": {
+    "action": "upgrade_plan",
+    "currentPlan": "BASIC",
+    "plan": "PREMIUM",
+    "interval": "month",
+    "amount": "149.90",
+    "currency": "BRL",
+    "paidWith": "card",
+    "chargedNow": "prorated",
+    "currentPeriodEnd": "2027-01-12T15:04:05.000Z"
+  },
+  "confirmToken": "pct1.…",
+  "expiresInSeconds": 300
+}
+```
+
+2. Muestra la vista previa a la persona y espera un sí explícito. Repite **exactamente el mismo cuerpo** más el `confirmToken` dentro de 300 segundos:
+
+```bash
+curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
+  -H "x-api-key: ps_..." -H "content-type: application/json" \
+  -d '{ "plan": "PREMIUM", "interval": "month", "method": "card", "confirmToken": "pct1.…" }'
+```
+
+```json
+{
+  "plan": "PREMIUM",
+  "interval": "month",
+  "paidWith": "card",
+  "changed": true,
+  "scheduled": false,
+  "currentPeriodEnd": "2027-01-12T15:04:05.000Z"
+}
+```
+
+`scheduledPaidExtraNumbers` aparece cuando la mejora también programa una reducción de números extra pagos. `preview.amount` es el precio del plan nuevo; el cargo que corre ahora es la diferencia prorrateada en la tarjeta guardada. Si el procesador de tarjeta rechaza el cambio la respuesta es **502 `PLAN_CHANGE_FAILED`**: consulta `GET /v1/subscription` antes de reintentar. Un plan en el mismo tier se rechaza con **409 `SAME_PLAN`**; un tier inferior con **409 `DOWNGRADE_NOT_ALLOWED`** (`scheduleSupported: true`, `availableAt: "period_end"`), y ese lo programas con `POST /v1/subscription/plan/downgrade`. Un token reutilizado devuelve **409 `CONFIRMATION_TOKEN_USED`**; a diferencia de la billetera, una mejora con tarjeta no se reproduce.
+
+## Paga un plan con Pix
+
+`method: "pix"` está disponible solo para workspaces en **BRL**. Un workspace que cobra en otra moneda recibe **400 `PIX_NOT_ELIGIBLE`**. Sin suscripción de tarjeta activa, la llamada crea el pago Pix y devuelve el código, el QR y el vencimiento:
+
+```bash
+curl -X POST https://pilotstatus.com.br/v1/subscription/plan \
+  -H "x-api-key: ps_..." -H "content-type: application/json" \
+  -d '{ "plan": "BASIC", "interval": "month", "method": "pix" }'
+```
+
+```json
+{
+  "method": "pix",
+  "plan": "BASIC",
+  "interval": "month",
+  "amount": "99.90",
+  "currency": "BRL",
+  "pix": {
+    "transactionId": "pix_...",
+    "copyPaste": "00020126...",
+    "qrCode": "data:image/png;base64,...",
+    "expiresAt": "2026-12-16T16:04:05.000Z"
+  }
+}
+```
+
+Muestra `pix.copyPaste` y/o `pix.qrCode` (`null` cuando no hay imagen) a la persona que paga. Una persona lo paga en la app del banco, así que **no hay token de confirmación y la llamada no cobra nada**. Si el Pix no se puede crear la respuesta es **500 `CHECKOUT_FAILED`**.
+
+Un workspace con suscripción de tarjeta activa no puede iniciar un checkout Pix: la respuesta es **409 `PLAN_CHANGE_REQUIRED`**, y el cambio de plan va por `method: "card"`. Para un workspace pago sin suscripción de tarjeta activa, un plan inferior se rechaza con **409 `DOWNGRADE_NOT_ALLOWED`** y el mismo plan e intervalo con **409 `SAME_PLAN`**, igual que el checkout de tarjeta.
+
+## Permisos por método
+
+| Método | Rol | Permiso en la clave | Feature flag | Límite de gasto de la billetera |
+|---|---|---|---|---|
+| `wallet` | `billing:plan:pay_wallet` (Dueño o Admin) | `billing:write` | `plan_from_wallet` | Sí, diario por clave |
+| `card` | `billing:manage` (solo Dueño) | `billing:write` | Ninguna | No |
+| `pix` | `billing:manage` (solo Dueño) | `billing:write` | Ninguna | No |
+
+Todo método requiere una clave con alcance de workspace, `billing:write` activado en la clave, operaciones destructivas permitidas en la clave y un cupo en el límite compartido `v1_billing_write` (10 por minuto y 50 por día por workspace). Una conexión OAuth o MCP también debe haber permitido pagos en la pantalla de autorización. Un rol inferior recibe **403 `PERMISSION_DENIED`**; una clave sin `billing:write`, o una conexión OAuth que no permitió pagos, recibe **403 `BILLING_WRITE_NOT_ENABLED`**.
+
+## En los SDKs y la CLI
+
+El SDK de Node y el SDK de Python `subscription.subscribe()` reciben el mismo `method` (`"wallet"`, `"card"` o `"pix"`) y devuelven las mismas formas.
+
+```ts
+// SDK de Node: checkout de tarjeta alojado (no se cobra nada hasta que la persona paga)
+const card = await client.subscription.subscribe({ plan: "BASIC", interval: "month", method: "card" });
+if ("checkoutUrl" in card) console.log(card.checkoutUrl);
+
+// SDK de Node: mejora con tarjeta en el sitio, vista previa y luego confirmación con el OK de la persona
+const preview = await client.subscription.subscribe({ plan: "PREMIUM", interval: "month", method: "card" });
+if ("confirmToken" in preview && preview.preview.action === "upgrade_plan") {
+  const done = await client.subscription.subscribe({
+    plan: "PREMIUM", interval: "month", method: "card", confirmToken: preview.confirmToken,
+  });
+}
+
+// SDK de Node: Pix (solo BRL)
+const pix = await client.subscription.subscribe({ plan: "BASIC", interval: "month", method: "pix" });
+if ("pix" in pix) console.log(pix.pix.copyPaste, pix.pix.qrCode);
+```
+
+```python
+# SDK de Python
+card = client.subscription.subscribe(plan="BASIC", interval="month", method="card")
+if "checkoutUrl" in card:
+    print(card["checkoutUrl"])
+
+upgrade = client.subscription.subscribe(plan="PREMIUM", interval="month", method="card")
+if "confirmToken" in upgrade and upgrade["preview"]["action"] == "upgrade_plan":
+    done = client.subscription.subscribe(
+        plan="PREMIUM", interval="month", method="card", confirm_token=upgrade["confirmToken"]
+    )
+
+pix = client.subscription.subscribe(plan="BASIC", interval="month", method="pix")
+print(pix["pix"]["copyPaste"], pix["pix"]["qrCode"])
+```
+
+```bash
+# CLI: indica exactamente uno de --wallet, --card o --pix (--yes omite la pregunta y/N)
+pilot-status plan subscribe BASIC --interval month --card
+pilot-status plan subscribe PREMIUM --interval month --card --yes
+pilot-status plan subscribe BASIC --interval month --pix
+```
+
+La herramienta MCP `subscription_plan_subscribe` y el campo **Payment Method** del nodo de n8n aceptan los mismos tres métodos. Los datos de tarjeta nunca pasan por ningún cliente.
+
 ## Programa un downgrade (fin del período pagado)
 
 Un plan **inferior** no se puede comprar durante el período pagado (`409 DOWNGRADE_NOT_ALLOWED` en `POST /v1/subscription/plan`). Prográmalo: entra en vigor al final del período y **no se cobra nada ahora**. Mismos dos pasos (vista previa con `confirmToken`, luego el mismo cuerpo con el token), mismo permiso `billing:write` de la clave; el rol es `billing:manage` (Dueño). Muestra la vista previa a la persona y envía el token solo después de un OK explícito.
@@ -156,24 +326,29 @@ Cada `error` es `"English | Português"` (inglés y portugués); decide por `cod
 | 400 | `VALIDATION_FAILED` | `plan`, `interval`, `method` o `confirmToken` inválido | `details.fields` |
 | 400 | `UNKNOWN_FIELDS` | Un campo fuera de los cuatro aceptados | `unknownFields` |
 | 400 | `INVALID_BODY` | El cuerpo no es JSON válido | |
+| 400 | `NO_BILLING_EMAIL` | Checkout de tarjeta alojado y el workspace no tiene correo de facturación registrado | |
+| 400 | `PIX_NOT_ELIGIBLE` | `method: "pix"` en un workspace que no cobra en BRL | |
 | 402 | `INSUFFICIENT_FUNDS` | El saldo de la billetera no cubre el plan | `missing`, `currency` |
 | 403 | `NUMBER_SCOPE_NOT_ALLOWED` | Clave de número | |
-| 403 | `PERMISSION_DENIED` | Rol inferior a Dueño/Admin | |
+| 403 | `PERMISSION_DENIED` | Rol inferior al que exige el método (Dueño o Admin para billetera; solo Dueño para tarjeta y Pix) | |
 | 403 | `DESTRUCTIVE_OPERATIONS_BLOCKED` | La clave bloquea operaciones sensibles; permítelas en la clave | |
 | 403 | `BILLING_WRITE_NOT_ENABLED` | La clave (o conexión) no tiene permiso para gastar | |
-| 403 | `FEATURE_DISABLED` | No habilitado para este workspace | |
-| 403 | `WALLET_SPEND_LIMIT_REACHED` | Se alcanzó el límite diario de gasto de la billetera de la clave | `remaining`, `currency` |
+| 403 | `FEATURE_DISABLED` | Solo billetera: no habilitado para este workspace | |
+| 403 | `WALLET_SPEND_LIMIT_REACHED` | Solo billetera: se alcanzó el límite diario de gasto de la billetera de la clave | `remaining`, `currency` |
 | 403 | `CONFIRMATION_TOKEN_INVALID` | El token no es válido para esta clave de API | |
-| 409 | `CONFIRMATION_REQUIRED` | Primera llamada: la vista previa (ver arriba) | `preview`, `confirmToken`, `expiresInSeconds` |
-| 409 | `WALLET_CURRENCY_MISMATCH` | La moneda de la billetera difiere de la del plan | `walletCurrency` (o `null`), `planCurrency` |
-| 409 | `DOWNGRADE_NOT_ALLOWED` | Un plan inferior durante el período pago actual | `scheduleSupported: false`, `availableAt: "period_end"` |
-| 409 | `SAME_PLAN` | Este plan e intervalo ya están activos | |
+| 409 | `CONFIRMATION_REQUIRED` | Primera llamada de la compra con billetera o de una mejora con tarjeta: la vista previa (ver arriba) | `preview`, `confirmToken`, `expiresInSeconds` |
+| 409 | `WALLET_CURRENCY_MISMATCH` | Solo billetera: la moneda de la billetera difiere de la del plan | `walletCurrency` (o `null`), `planCurrency` |
+| 409 | `DOWNGRADE_NOT_ALLOWED` | Un plan inferior durante el período pago actual; usa `POST /v1/subscription/plan/downgrade` | `scheduleSupported` (`false` en billetera, `true` en tarjeta y Pix), `availableAt: "period_end"` |
+| 409 | `SAME_PLAN` | Este plan e intervalo ya están activos (en una suscripción de tarjeta activa, cualquier plan en el tier actual) | |
+| 409 | `PLAN_CHANGE_REQUIRED` | Pix en un workspace con suscripción de tarjeta activa; usa `method: "card"` | |
 | 409 | `CONFIRMATION_TOKEN_USED` | El token ya se usó | |
 | 409 | `CONFIRMATION_TOKEN_MISMATCH` | El token se emitió para otro cuerpo | |
 | 410 | `CONFIRMATION_TOKEN_EXPIRED` | Más de 300 segundos desde la vista previa | |
-| 429 | `RATE_LIMITED` | 10/min o 50/día por workspace | `retryAfterSeconds` (también en el header `Retry-After`) |
+| 429 | `RATE_LIMITED` | 10/min o 50/día por workspace, compartidos con las rutas de baja | `retryAfterSeconds` (también en el header `Retry-After`) |
+| 500 | `CHECKOUT_FAILED` | No se pudo crear la página de checkout alojada de tarjeta o el pago Pix | |
+| 502 | `PLAN_CHANGE_FAILED` | El procesador de tarjeta rechazó la mejora en el sitio; consulta el plan actual antes de reintentar | |
 | 503 | `CONFIRMATION_STORE_UNAVAILABLE` | No se pudo verificar la confirmación; no se cobró nada y el token no se usó | |
-| 503 | `TRY_AGAIN` | Otra compra con esta clave de API está en curso; no se cobró nada, inténtalo de nuevo en un momento | |
+| 503 | `TRY_AGAIN` | Solo billetera: otra compra con esta clave de API está en curso; no se cobró nada, inténtalo de nuevo en un momento | |
 
 Mensajes exactos:
 
@@ -193,6 +368,11 @@ Mensajes exactos:
 { "error": "The confirmation could not be verified right now; nothing was charged and the token was not used, retry in a moment | Não foi possível verificar a confirmação agora; nada foi cobrado e o token não foi usado, tente de novo em instantes", "code": "CONFIRMATION_STORE_UNAVAILABLE" }
 { "error": "Another purchase with this API key is in progress; nothing was charged, retry in a moment | Outra compra com esta chave de API está em andamento; nada foi cobrado, tente de novo em instantes", "code": "TRY_AGAIN" }
 { "error": "Too many billing requests; try again in a moment | Muitas requisições de cobrança; tente de novo em instantes", "code": "RATE_LIMITED", "retryAfterSeconds": 42 }
+{ "error": "Pix is available only for BRL workspaces (this one bills in USD). | Pix está disponível apenas para workspaces em BRL (este cobra em USD).", "code": "PIX_NOT_ELIGIBLE" }
+{ "error": "This workspace has no billing e-mail on file. | Este workspace não tem e-mail de cobrança cadastrado.", "code": "NO_BILLING_EMAIL" }
+{ "error": "This workspace already has an active card subscription; change it with method \"card\" instead of starting a Pix checkout | Este workspace já tem uma assinatura ativa no cartão; altere-a com o método \"card\" em vez de iniciar um checkout Pix", "code": "PLAN_CHANGE_REQUIRED" }
+{ "error": "Failed to create the checkout session. | Não foi possível criar a sessão de pagamento.", "code": "CHECKOUT_FAILED" }
+{ "error": "The plan upgrade could not be completed at the card processor; check the current plan before retrying | Não foi possível concluir a mudança de plano no processador de cartão; confira o plano atual antes de tentar de novo", "code": "PLAN_CHANGE_FAILED" }
 ```
 
 Pruébalo en el Playground: [opciones de plan](/es/playground/subscription/list-plans-you-can-pay-with-the-wallet) · [pagar un plan](/es/playground/subscription/pay-a-plan-with-the-wallet).

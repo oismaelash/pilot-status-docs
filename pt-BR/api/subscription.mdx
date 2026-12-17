@@ -24,6 +24,16 @@ Duas rotas gerenciam uma **assinatura de cartão**: `POST /v1/subscription/cance
 - **Uma credencial de workspace:** uma [chave de workspace](/pt-BR/concepts/key-types#workspace-keys), ou uma [chave de conta](/pt-BR/concepts/key-types#account-keys) com `x-workspace-id`. Uma chave de número, ou um token OAuth/MCP limitado a números específicos, recebe **403 `NUMBER_SCOPE_NOT_ALLOWED`**.
 - **Permissão `billing:read`:** com chave de conta ou token OAuth/MCP, o papel no workspace precisa ser **Dono ou Admin**. AGENT e ANALYST recebem **403 `PERMISSION_DENIED`**. Uma chave de workspace não tem usuário, então nenhum papel se aplica a ela.
 
+## Pague ou mude o plano
+
+`GET /v1/subscription` só lê. Para pagar ou mudar o plano, use `POST /v1/subscription/plan` com `{ plan, interval, method, confirmToken? }`:
+
+- `method: "wallet"` compra ou faz upgrade com o saldo da carteira em duas etapas (prévia e depois confirmação com o token); papel `billing:plan:pay_wallet` (Dono ou Admin) e o recurso habilitado para o workspace.
+- `method: "card"` devolve uma URL de checkout hospedada para uma assinatura nova, ou faz upgrade no lugar de uma assinatura de cartão ativa com prévia e cobrança proporcional confirmada; papel `billing:manage` (só Dono).
+- `method: "pix"` (só workspaces em BRL) devolve o código copia e cola, o QR e a validade para uma pessoa pagar; papel `billing:manage` (só Dono).
+
+Todo método exige uma chave com escopo de workspace e a permissão `billing:write` ligada. Um plano menor durante o período pago é agendado com `POST /v1/subscription/plan/downgrade` (e cancelado com `DELETE /v1/subscription/plan/downgrade`). Veja [Pague ou mude um plano](/pt-BR/api/plan-from-wallet) para os fluxos completos, as prévias e os códigos de erro.
+
 ## Exemplo
 
 ```bash
@@ -137,7 +147,7 @@ Uma renovação que falha pode suspender o envio no workspace. Em renovações p
 | `interval` | string | Intervalo de cobrança do novo plano: `month` ou `year`. |
 | `effectiveAt` | string | Instante em ISO 8601 em que a mudança passa a valer, no fim do período pago atual. |
 
-Para agendar ou cancelar um downgrade, veja [Pague seu plano com a carteira](/pt-BR/api/plan-from-wallet).
+Para agendar ou cancelar um downgrade, veja [Pague ou mude um plano](/pt-BR/api/plan-from-wallet).
 
 ### FREE sem linha de assinatura
 
@@ -418,7 +428,7 @@ Mensagens exatas:
 
 ## Relacionados
 
-- [Pague seu plano com a carteira](/pt-BR/api/plan-from-wallet): preços, opções e cotação (`GET /v1/subscription/plan-options`), e a compra do plano ou o downgrade em duas etapas.
+- [Pague ou mude um plano](/pt-BR/api/plan-from-wallet): preços, opções e cotação (`GET /v1/subscription/plan-options`), pagamento com carteira, cartão ou Pix (`POST /v1/subscription/plan`), e agendamento ou cancelamento de downgrade (`POST`/`DELETE /v1/subscription/plan/downgrade`).
 - [Números extras](/pt-BR/api/extra-numbers): compra de vagas de números extras e On Demand.
 - [Carteira e cartão](/pt-BR/api/wallet-and-card): saldo da carteira e cartão salvo.
 - [Planos e pacotes](/pt-BR/dashboard/plans): a tela de Planos, onde o dono também pode cancelar ou reativar uma assinatura de cartão.
