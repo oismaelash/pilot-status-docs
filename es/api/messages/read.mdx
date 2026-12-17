@@ -11,10 +11,14 @@ mode: "wide"
 POST https://pilotstatus.com.br/v1/messages/read
 ```
 
-Envía una **confirmación de lectura** de WhatsApp (doble palomita azul) para el **último mensaje entrante** de la conversación con `to`, marcando ese mensaje y todos los anteriores como leídos **sin enviar un mensaje**.
+Envía una **confirmación de lectura** de WhatsApp (doble palomita azul) para el **último mensaje entrante** de la conversación con `to` o `conversationId`, marcando ese mensaje y todos los anteriores como leídos **sin enviar un mensaje**.
 
 <Note>
   Mejor esfuerzo: la solicitud se acepta (`200`) incluso cuando no hay nada que confirmar. Revisa el campo `acked` en la respuesta.
+</Note>
+
+<Note>
+  Envía `to` o `conversationId` (exactamente uno de los dos). Marcar como leído también pone en cero el contador de no leídos de la conversación, como al abrirla en el panel, y [`GET /v1/messages/unread`](/es/api/messages/unread) deja de contarla.
 </Note>
 
 ## Encabezados
@@ -26,8 +30,12 @@ Envía una **confirmación de lectura** de WhatsApp (doble palomita azul) para e
 
 ## Cuerpo
 
-<ParamField body="to" type="string" required>
-  Teléfono de destino en **E.164** o solo dígitos (por ejemplo, `+5511999999999` o `5511999999999`): el contacto cuyos mensajes entrantes quieres marcar como leídos.
+<ParamField body="to" type="string">
+  Teléfono de destino en **E.164** o solo dígitos (por ejemplo, `+5511999999999` o `5511999999999`): el contacto cuyos mensajes entrantes quieres marcar como leídos. Envía este o `conversationId`.
+</ParamField>
+
+<ParamField body="conversationId" type="string">
+  Id de la conversación, de [`GET /v1/conversations`](/es/api/conversations) o [`GET /v1/messages/unread`](/es/api/messages/unread). Útil para un contacto cuyo teléfono no tienes. Envía este o `to`.
 </ParamField>
 
 ## Ejemplo
@@ -37,6 +45,15 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/read" \
   -H "Content-Type: application/json" \
   -H "x-api-key: ps_your_key_here" \
   -d '{ "to": "5511999999999" }'
+```
+
+Para marcar una conversación por su id:
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/messages/read" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_tu_clave_aqui" \
+  -d '{ "conversationId": "cm4conv0000000000000000000" }'
 ```
 
 ## Respuesta (200)
@@ -67,12 +84,13 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/read" \
 
 | Estado | Significado |
 | --- | --- |
-| `400` | Cuerpo que no es JSON válido, incluido el vacío (`code: INVALID_BODY`, consulta [Cuerpo JSON malformado](/es/api/overview#cuerpo-json-mal-formado)), falta `to`, o la clave no está vinculada a un número (`code: NUMBER_NOT_FOUND`) |
+| `400` | Cuerpo que no es JSON válido, incluido el vacío (`code: INVALID_BODY`, consulta [Cuerpo JSON malformado](/es/api/overview#cuerpo-json-mal-formado)), un campo con tipo inválido en la validación (ver abajo), o la clave no está vinculada a un número (`code: NUMBER_NOT_FOUND`) |
 | `400` | `to` que no se normaliza a un número de teléfono (`code: INVALID_DESTINATION`) |
+| `400` | `to` y `conversationId` juntos, o ninguno de los dos (`code: INVALID_TARGET`) |
 | `401` | Credencial ausente o inválida (`{"error": "Invalid API key"}`) |
 | `403` | `TENANT_SCOPE_NOT_ALLOWED`: una clave de toda la cuenta sin `x-whatsapp-number-id`; `PERMISSION_DENIED`: token OAuth/MCP o clave de cuenta cuyo rol no tiene `chat:read` |
-| `404` | No hay conversación con `to` (`code: CONVERSATION_NOT_FOUND`), o el número de la clave ya no existe (`code: NUMBER_NOT_FOUND`) |
+| `404` | No hay conversación con `to`, o un `conversationId` fuera del número de la clave (`code: CONVERSATION_NOT_FOUND`), o el número de la clave ya no existe (`code: NUMBER_NOT_FOUND`) |
 
-La ausencia de `to` devuelve `400 {"error": "Validation failed", "details": {…}}`, sin `code`.
+Un campo con tipo inválido (por ejemplo, `to` vacío) devuelve `400 {"error": "Validation failed", "details": {…}}`, sin `code`. Enviar `to` y `conversationId` juntos, o ninguno, devuelve `400 INVALID_TARGET`.
 
 Pruébalo en el Playground: [Marcar como leído](/es/playground/messages/mark-as-read).
