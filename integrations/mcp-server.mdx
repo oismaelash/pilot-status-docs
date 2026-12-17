@@ -111,7 +111,7 @@ Then point your client at the local URL, as in [Connect your client](#connect-yo
 
 The key can come from the process (`PILOT_STATUS_API_KEY`) or from each request's `x-api-key` header, which wins over the variable. It calls `https://pilotstatus.com.br` (`PILOT_STATUS_API_URL` changes it) and serves the same 206 tools as the hosted connector; Code Mode (`/code`) is not available self-hosted. A self-hosted server also reads `PILOT_STATUS_API_KEY` from its environment and, for an account key, `PILOT_STATUS_WORKSPACE_ID`. That variable applies only to the key set in `PILOT_STATUS_API_KEY`, never to a key a connection sends in its own `x-api-key` header: send `x-workspace-id` with that one instead.
 
-## Available tools (206)
+## Available tools (202)
 
 One line per tool, with its required arguments and who may call it: [MCP tool reference](/integrations/mcp-tools).
 
@@ -119,6 +119,7 @@ One line per tool, with its required arguments and who may call it: [MCP tool re
 | --- | --- |
 | Messaging | `messages_send`, `message_get`, `messages_list`, `messages_history`, `messages_cancel`, `messages_group`, `messages_unread`, `messages_unread_counts`, `messages_mark_read`, `messages_typing`, `messages_react`, `messages_unreact`, `messages_delete`, `messages_resend`, `service_window_get`, `conversations_list`, `messages_search`, `inbox_poll` |
 | Ad referrals (CTWA) | `referrals_list`, `referrals_summary` |
+| Referral link | `referral_link_get`, `referral_link_update` |
 | Meta Lead Ads leads | `leads_list`, `leads_get` |
 | Meta ads configuration | `ads_accounts_list`, `ads_accounts_link`, `ads_accounts_unlink`, `ads_summary` |
 | Meta Lead Ads Pages and forms | `lead_pages_list`, `lead_pages_link`, `lead_pages_update`, `lead_pages_unlink`, `lead_pages_resync`, `lead_forms_list`, `lead_forms_update` |
@@ -129,7 +130,7 @@ One line per tool, with its required arguments and who may call it: [MCP tool re
 | Channels | `newsletters_list` |
 | Contacts and chats | `contacts_list`, `contacts_get`, `contacts_picture`, `contacts_block`, `contacts_unblock`, `chats_archive`, `chats_unarchive` |
 | Stories | `stories_send`, `story_get`, `story_delete` |
-| Numbers | `numbers_list`, `numbers_get`, `numbers_create`, `numbers_status`, `numbers_connect`, `numbers_pairing_code`, `numbers_delete`, `numbers_restore`, `numbers_purge`, `numbers_logout`, `numbers_meta_create`, `numbers_pay`, `numbers_remote_pairing`, `numbers_check`, `numbers_settings_update`, `numbers_me`, `numbers_wait_connected` |
+| Numbers | `numbers_list`, `numbers_get`, `numbers_create`, `numbers_status`, `numbers_connect`, `numbers_pairing_code`, `numbers_delete`, `numbers_restore`, `numbers_purge`, `numbers_logout`, `numbers_meta_create`, `numbers_pay`, `numbers_remote_pairing`, `numbers_check`, `numbers_settings_update`, `numbers_cloud_api_register`, `numbers_me`, `numbers_wait_connected` |
 | Templates | `templates_list`, `templates_get`, `templates_insights`, `templates_create`, `templates_update`, `templates_submit`, `templates_sync`, `templates_delete` |
 | Flows | `flows_list`, `flows_create`, `flows_update`, `flows_json_upload`, `flows_json_get`, `flows_preview`, `flows_publish`, `flows_deprecate`, `flows_delete`, `flows_responses_list`, `flows_traces_list`, `flows_endpoint_key_get`, `flows_endpoint_key_rotate`, `flows_endpoint_get`, `flows_endpoint_set`, `flows_endpoint_register`, `flows_meta_sync` |
 | Voice calls | Meta and web: `call_initiate`, `calls_list`, `call_get`, `call_accept`, `call_reject`, `call_terminate`; Meta only: `call_settings_get`, `call_settings_update`, `call_enable`, `call_permission_get`, `call_permission_request`; Web (unofficial) only: `call_play`, `call_realtime_session` |
@@ -158,6 +159,7 @@ Notes:
 - Inbound media: on META numbers feed `media.id` to `media_get`; on unofficial API (QR code connection) numbers use `media.url` directly.
 - `numbers_delete` is a 30-day soft delete, undone with `numbers_restore`. `numbers_purge` deletes a number permanently and irreversibly; with an OAuth token only the workspace OWNER may call it.
 - `numbers_pay` pays the pending extra-number charge of one number and resumes sending from it (`POST /v1/numbers/{id}/pay`) — with funds available it charges on the spot. It needs a tenant-scoped key with `billing:manage`; with an OAuth token only the workspace OWNER has it.
+- `numbers_cloud_api_register` registers (or re-registers) an official Meta number on the Cloud API with its 6-digit two-step PIN (`POST /v1/numbers/{id}/cloud-api/register`). At most 5 attempts per number per hour, shared with the dashboard (429 + Retry-After).
 - `leads_list` and `leads_get` read the leads captured from Meta Lead Ads Instant Forms (Facebook/Instagram) on the Facebook Pages linked to the key's WhatsApp number, and need a number-scoped key. `leads_get` takes the Pilot Status lead `id` from `leads_list`, not Meta's `leadgenId`. `consentGiven` has three states: `true` (ticked the WhatsApp consent checkbox), `false` (left it unticked) and `null` (unknown — never a refusal nor consent). A redacted lead (`redacted: true`, e.g. a RELAY_ONLY number) still counts, with `fullName`, `email` and `phone` null. Both wrap the REST endpoints documented in [`GET /v1/leads`](/api/leads).
 - Meta ads and Lead Ads configuration: `ads_accounts_*`, `lead_pages_*` and `lead_forms_*` need the `integrations:manage` permission (workspace ADMIN or OWNER), reads included; `ads_summary` needs `analytics:read`, which every role holds, and carries no conversation content. There is no login step: access comes from partner sharing — the advertiser adds the Pilot Status business portfolio (`partnerBusinessId`) as a partner in Meta Business Manager. `ads_accounts_*` take an account-wide credential; the Lead Ads tools and `ads_summary` see the whole workspace with an account-wide credential and only the bound number with a number-scoped one. `lead_pages_unlink` ERASES every lead captured through the link and its form configurations (irreversible). With `autoSendEnabled: true`, `lead_forms_update` makes the platform message every new lead automatically, without a human. `ads_summary` returns `conversations` (distinct conversations) and `messages` separately, plus `leadCount` per ad, capped at 200 ads (`truncated`). They wrap the REST endpoints documented in [Ads](/api/ads) and [Lead Ads Pages](/api/lead-pages).
 - `webhooks_create` and `webhooks_update`: `"*"` subscribes to every event, `lead.received` included. See [`lead.received`](/api/webhooks/events#lead-payload).
