@@ -15,6 +15,31 @@ O que há de novo na plataforma Pilot Status — novidades de API, mudanças e c
   - **Nos clientes:** SDK Node e SDK Python `billing.wallet()` e `billing.transactions()`, as ferramentas MCP `billing_wallet_get` e `billing_wallet_transactions_list`, n8n **Billing** → **Get Wallet** e **List Wallet Transactions**, e a Skill/CLI (`pilot-status run billing_wallet_get` e `pilot-status run billing_wallet_transactions_list`).
 </Update>
 
+<Update label="2026-12-16" tags={["API","SDK","MCP","n8n","CLI"]}>
+  ## Pague ou mude um plano com cartão ou Pix em `POST /v1/subscription/plan`
+
+  - **Novo:** `POST /v1/subscription/plan` agora aceita `method: "card"` e `method: "pix"` além de `"wallet"`. `card` nunca recebe dados de cartão: sem assinatura de cartão ativa, devolve `200 { method, plan, interval, amount, currency, checkoutUrl }` para uma pessoa pagar na página hospedada (`400 NO_BILLING_EMAIL` quando o workspace não tem e-mail de cobrança); com assinatura de cartão ativa, faz upgrade do plano no lugar com cobrança proporcional imediata, então a primeira chamada devolve `409 CONFIRMATION_REQUIRED` com prévia `upgrade_plan` (`chargedNow: "prorated"`) e `confirmToken` (300 s) e o mesmo corpo mais o token devolve `200 { plan, interval, paidWith: "card", changed: true, scheduled: false, currentPeriodEnd }`. `pix` (só workspaces em BRL, senão `400 PIX_NOT_ELIGIBLE`) devolve `200` com `pix: { transactionId, copyPaste, qrCode, expiresAt }`; uma pessoa paga, então não precisa de token, e uma assinatura de cartão ativa recebe `409 PLAN_CHANGE_REQUIRED`. Um plano menor recebe `409 DOWNGRADE_NOT_ALLOWED` (agende com `POST /v1/subscription/plan/downgrade`) e o mesmo plano recebe `409 SAME_PLAN`; novos erros `500 CHECKOUT_FAILED` e `502 PLAN_CHANGE_FAILED`. `wallet` não muda. [Pague ou mude um plano](/pt-BR/api/plan-from-wallet)
+  - **Permissões por método:** `wallet` exige `billing:plan:pay_wallet` (Dono ou Admin); `card` e `pix` exigem `billing:manage` (só Dono). Todo método exige a permissão `billing:write` na chave (uma conexão OAuth/MCP precisa ter permitido pagamentos na tela de autorização), operações destrutivas liberadas na chave e divide o limite `v1_billing_write` de 10 chamadas/min e 50/dia por workspace.
+  - **Nos clientes:** SDK Node e SDK Python `subscription.subscribe()` aceitam `method: "card" | "pix"` (novos tipos de resultado `PlanCardCheckout`, `PlanPixCheckout`, `PlanUpgradeResult`), a ferramenta MCP `subscription_plan_subscribe` aceita `method: "wallet" | "card" | "pix"` (com o texto de confirmação `upgrade_plan`), o n8n ganha o campo **Payment Method** (`subscriptionPaymentMethod`) em **Subscribe (Preview)** e **Subscribe (Confirm)**, e a CLI aceita `--card` e `--pix` em `pilot-status plan subscribe`.
+  - **Reforço, sem e-mail de mudança incompatível:** `billing:write` + token de confirmação do servidor valem para estas rotas por decisão do dono (nenhum e-mail de mudança incompatível é enviado).
+</Update>
+
+<Update label="2026-12-16" tags={["Dashboard"]}>
+  ## Painel de aplicativos conectados
+
+  - **Novo:** o perfil do workspace agora tem a aba **Aplicativos conectados** (**Perfil** → **Aplicativos conectados**, `/workspace-profile?tab=aplicativos`; `/connected-apps` abre essa aba), com os apps e assistentes de IA conectados ao workspace, quem concedeu cada um, o acesso, quando foi concedido e o último uso. **Alterar acesso** troca um app entre o workspace inteiro e números específicos; **Revogar** encerra o acesso, e a próxima chamada dele recebe `401 OAUTH_GRANT_REVOKED`. Proprietário e Administrador veem e revogam todos os apps do workspace; os demais papéis gerenciam os apps que conectaram. [Aprovar um app](/pt-BR/dashboard/account-access)
+</Update>
+
+<Update label="2026-12-16" tags={["API","SDK","MCP","CLI"]}>
+  ## Cancele e reative uma assinatura no /v1
+
+  - **Novo:** `POST /v1/subscription/cancel` cancela a assinatura de cartão do workspace no fim do período pago: ela para de renovar e o período pago atual é mantido. A primeira chamada sem `confirmToken` não muda nada e responde `409 CONFIRMATION_REQUIRED` com uma `preview` (`action: "cancel_subscription"`, `plan`, `currentPeriodEnd`, `cancelAtPeriodEnd: true` e `reason` opcional) e um `confirmToken` de uso único válido por 300 segundos. Mostre a prévia à pessoa e repita o mesmo corpo (o mesmo `reason`) com `confirmToken` só depois do OK explícito dela. O `reason` opcional fica registrado no evento de cancelamento e nunca é gravado em logs simples. `200 { canceled: true, plan, currentPeriodEnd, cancelAtPeriodEnd: true }`.
+  - **Novo:** `DELETE /v1/subscription/cancel` reativa uma assinatura marcada como `CANCELLED` antes do fim do período. Sem corpo e sem token de confirmação: desfaz um cancelamento. `200 { reactivated: true, plan, status: "ACTIVE", currentPeriodEnd, cancelAtPeriodEnd: false }`.
+  - **Somente assinaturas Stripe:** apenas assinaturas criadas no checkout de cartão (Stripe) podem ser canceladas ou reativadas por estas rotas; planos pela carteira ou Pix recebem `400 NOT_STRIPE_SUBSCRIPTION`, FREE recebe `400 FREE_PLAN_NOT_CANCELABLE` e um workspace sem assinatura recebe `404 NO_SUBSCRIPTION`.
+  - **Permissões e limites:** credencial com escopo de tenant, papel `billing:manage` (Dono do workspace), a permissão `billing:write` da chave (desligada por padrão; conexões OAuth precisam permitir pagamentos na tela de autorização) e 10 chamadas/min e 50/dia por workspace. `POST` também exige operações destrutivas liberadas na chave (`403 DESTRUCTIVE_OPERATIONS_BLOCKED` caso contrário); `DELETE` é o desfazer e não é bloqueado. As rotas usam a confirmação do servidor e a mesma permissão `billing:write` das outras escritas de cobrança; sem mudança incompatível.
+  - **Nos clientes:** SDK Node e SDK Python `subscription.cancel(...)` e `subscription.reactivate()`; ferramentas MCP `subscription_cancel` (com confirmação do servidor) e `subscription_reactivate`; n8n **Subscription** → **Cancel Subscription (Preview)**, **Cancel Subscription (Confirm)** e **Reactivate Subscription**; Skill/CLI `pilot-status run subscription_cancel` e `pilot-status run subscription_reactivate`. [Estado da assinatura](/pt-BR/api/subscription)
+</Update>
+
 <Update label="2026-12-16" tags={["API","SDK","MCP","CLI"]}>
   ## Leia o estado completo da assinatura de um workspace
 
