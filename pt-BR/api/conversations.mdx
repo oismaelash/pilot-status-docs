@@ -34,6 +34,28 @@ Liste as conversas do número conectado, ordenadas pela atividade de mensagem ma
   Resultados por página (1–100).
 </ParamField>
 
+<ParamField query="archived" type="boolean">
+  `true` lista só as conversas arquivadas, `false` só as não arquivadas. Omita para não filtrar.
+</ParamField>
+
+<ParamField query="pinned" type="boolean">
+  `true` lista só as conversas fixadas, `false` só as não fixadas.
+</ParamField>
+
+<ParamField query="unread" type="boolean">
+  `true` lista só as conversas com mensagens não lidas, `false` só as sem nenhuma.
+</ParamField>
+
+<ParamField query="type" type="string">
+  `direct`, `group` ou `newsletter`: só conversas desse tipo.
+</ParamField>
+
+<ParamField query="search" type="string">
+  Nome do contato ou do grupo, ou telefone, de 2 a 100 caracteres.
+</ParamField>
+
+Sem nenhum desses cinco filtros a lista é a mesma de antes. Um valor inválido (por exemplo `archived=yes` ou `type=channel`) responde `400 INVALID_FILTER`.
+
 Tanto `startDate` quanto `endDate` são opcionais individualmente. Quando fornecidos, cada um deve ser uma string ISO 8601 válida e `startDate` não pode ser posterior a `endDate`; caso contrário, é retornado `400 INVALID_DATE_RANGE`.
 
 ## Efeito do modo PII
@@ -215,6 +237,7 @@ curl "https://pilotstatus.com.br/v1/conversations?startDate=2026-06-01T00:00:00Z
 ## Erros comuns
 
 - `400 INVALID_DATE_RANGE` — `startDate` ou `endDate` não é uma string ISO 8601 válida, ou `startDate > endDate`.
+- `400 INVALID_FILTER`: `archived`, `pinned` ou `unread` não é `true`/`false`, `type` não é `direct`/`group`/`newsletter`, ou `search` não tem de 2 a 100 caracteres.
 - `400 INVALID_PAGINATION` — `page × pageSize` acima de `10000`.
 - `400 NUMBER_NOT_FOUND` — a credencial não indica nenhum número de WhatsApp.
 - `401` — credencial ausente ou inválida (`{"error": "Invalid API key"}`).
@@ -222,3 +245,62 @@ curl "https://pilotstatus.com.br/v1/conversations?startDate=2026-06-01T00:00:00Z
 - `403 PERMISSION_DENIED` — token OAuth/MCP ou chave de conta cujo papel não tem `chat:read` (`ANALYST`).
 
 Teste no Playground: [Listar conversas](/pt-BR/playground/conversations/list-conversations).
+
+## PATCH /v1/conversations/{id}: organizar uma conversa
+
+`PATCH https://pilotstatus.com.br/v1/conversations/{id}`
+
+Arquive, fixe, marque como não lida, limpe ou apague uma conversa, as mesmas ações do chat no painel. `{id}` é o `id` da conversa em `GET /v1/conversations`.
+
+<Note>
+  Esse estado fica na **Pilot Status** e funciona igual em números oficiais e números QR. Ele não muda a conversa no celular do contato nem no seu. Para arquivar a conversa no celular de um número QR, use [`POST /v1/numbers/{id}/chats/{jid}/archive`](/pt-BR/api/numbers/archive-chat).
+
+  Mesma credencial da listagem: uma chave de número, ou uma chave da conta com `x-whatsapp-number-id`. Tokens OAuth/MCP e chaves da conta precisam de `messages:send`.
+</Note>
+
+### Corpo
+
+Envie **pelo menos um** destes booleanos:
+
+| Campo | `true` | `false` |
+| --- | --- | --- |
+| `archived` | Arquiva a conversa e a desafixa. | Volta para a lista principal. |
+| `pinned` | Fixa no topo. Até **3** por número. | Desafixa. |
+| `unread` | Marca como não lida (o contador fica em pelo menos 1). | Zera o contador. Nenhuma confirmação de leitura é enviada ao contato. |
+| `cleared` | Limpa a conversa na Pilot Status. | Desfaz a limpeza. |
+| `deleted` | Apaga a conversa na Pilot Status e a desafixa. | Desfaz a exclusão. |
+
+`archived: true` ou `deleted: true` junto com `pinned: true` é uma contradição e responde `400 INVALID_BODY`.
+
+<CodeGroup>
+
+```bash cURL
+curl -X PATCH "https://pilotstatus.com.br/v1/conversations/conv_abc123" \
+  -H "x-api-key: ps_sua_chave_aqui" \
+  -H "Content-Type: application/json" \
+  -d '{ "pinned": true }'
+```
+
+```json Resposta (200)
+{
+  "id": "conv_abc123",
+  "archivedAt": null,
+  "pinnedAt": "2026-12-17T12:00:00.000Z",
+  "clearedAt": null,
+  "deletedAt": null,
+  "unreadCount": 0
+}
+```
+
+</CodeGroup>
+
+Cada campo `...At` é o momento ISO 8601 do estado, ou `null` quando ele está desligado.
+
+### Erros
+
+- `400 INVALID_BODY`: nenhum campo enviado, um valor que não é booleano, ou um par contraditório. Um campo desconhecido responde `400` listando os aceitos.
+- `404 CONVERSATION_NOT_FOUND`: nenhuma conversa com esse `id` no número da chave.
+- `409 PIN_LIMIT_REACHED`: o número já tem 3 conversas fixadas. Desafixe uma antes.
+- `403 TENANT_SCOPE_NOT_ALLOWED` / `403 PERMISSION_DENIED`: mesmas regras de cima, com `messages:send`.
+
+Teste no Playground: [Organizar uma conversa](/pt-BR/playground/conversations/update-conversation).
