@@ -1,0 +1,127 @@
+---
+title: "POST /v1/numbers/{id}/cloud-api/register: Register a number on the Cloud API"
+sidebarTitle: "Register on the Cloud API"
+description: "POST /v1/numbers/{id}/cloud-api/register: Register or re-register an official Meta number on the WhatsApp Cloud API, with an optional two-step verification PIN."
+mode: "wide"
+---
+
+# Register a number on the Cloud API
+
+<Tip>
+  The `{id}` in `/v1/numbers/{id}` is the number's `id`: get it from [GET /v1/numbers](/api/numbers/list) or from the **Copy ID** button on the **Numbers** screen of the dashboard. The number's name or phone does not work there (`404`).
+</Tip>
+
+An official Meta number sends and receives through the WhatsApp Cloud API once it is **registered** there. `POST /v1/numbers/{id}/cloud-api/register` registers it, the same action as the **Register on the Cloud API** button on the [Numbers](/dashboard/numbers) screen.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/wa_abc/cloud-api/register" \
+  -H "x-api-key: ps_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"pin": "<your 6-digit PIN>"}'
+```
+
+Response:
+
+```json
+{
+  "status": "REGISTERED",
+  "message": "Number registered on the Cloud API.",
+  "metaCode": null
+}
+```
+
+<Note>
+  Requires `numbers:update`: with an OAuth / MCP token, the workspace **Owner** or an **Admin**. A number-scoped key acts only on the number it is bound to.
+</Note>
+
+## When to use it
+
+- When a Meta number is not registered on the Cloud API yet, for example when Meta refuses a settings change with error `141000`.
+- When the dashboard shows **Not registered on the Cloud API** on the number.
+- To apply a display name Meta approved: registering a connected number again is what puts the new name in use.
+
+## Request parameters
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | string | Yes | The WhatsApp number ID: the `id` returned by `GET /v1/numbers`. |
+
+### Body (optional)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `pin` | string | No | The number's 6-digit two-step verification PIN (not the code received by SMS). Send it when a previous call answered `PIN_MISMATCH`. Without it, Pilot Status uses the PIN it manages for the number, or sets a new one. |
+
+An empty body is fine. Surrounding spaces in `pin` are ignored.
+
+<Warning>
+  **Treat the PIN as a secret.** Keep it out of your own logs and source code. Pilot Status never writes it to its logs.
+</Warning>
+
+## Response
+
+### Success (200)
+
+Every attempt that reaches Meta answers `200` with the outcome in `status`. Branch on `status`:
+
+| `status` | Meaning | What to do |
+| --- | --- | --- |
+| `REGISTERED` | The number is registered on the Cloud API. | Nothing. |
+| `COEXISTENCE` | The number also lives in the WhatsApp Business app, so Meta does not register it on the Cloud API. Messaging keeps working. | Nothing for messaging. Features that need Cloud API registration, such as calling, require moving the number off the app first. |
+| `PIN_MISMATCH` | The number already has a two-step verification PIN that Pilot Status did not set. | Call again with `pin`. Don't know it? Turn off two-step verification in WhatsApp Manager and call again without `pin`. |
+| `NOT_VERIFIED` | The number must be verified with Meta first. | Finish the number's verification at Meta, then call again. |
+| `RATE_LIMITED` | Meta is blocking PIN attempts for this number for a while, usually after several wrong PINs. | Wait before trying again. |
+| `FAILED` | Any other refusal. `message` carries Meta's reason. | Fix what `message` says, then call again. |
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `status` | string | One of the values above. |
+| `message` | string | A sentence in English that explains the outcome. On `FAILED` it is Meta's own message. |
+| `metaCode` | number or `null` | Meta's error code behind the outcome. `null` on `REGISTERED`. |
+
+```json
+{
+  "status": "PIN_MISMATCH",
+  "message": "This number already has a two-step verification PIN we did not set. Send that PIN to register it.",
+  "metaCode": 133005
+}
+```
+
+### Attempt limit
+
+Each number allows **5 attempts per hour**, counted together with the dashboard's **Register on the Cloud API** button. Every attempt tries a PIN at Meta, and Meta locks a number after too many wrong PINs, so the limit protects the number. Over it, the call answers `429` without contacting Meta:
+
+```json
+{
+  "error": "Too many registration attempts for this number; try again later | Muitas tentativas de registro para este número; tente novamente mais tarde",
+  "code": "RATE_LIMITED",
+  "retryAfterSeconds": 1800
+}
+```
+
+The `Retry-After` header carries the same number of seconds as `retryAfterSeconds`.
+
+<Note>
+  `429 RATE_LIMITED` is this attempt limit. `200` with `status: "RATE_LIMITED"` is Meta blocking PIN attempts. Both mean "wait", but only the `429` tells you for how long.
+</Note>
+
+### Errors
+
+| Status | `code` | Meaning | What to do |
+| --- | --- | --- | --- |
+| `400` | `INVALID_PIN` | `pin` is not a string of exactly 6 digits. | Send the 6-digit PIN, or leave `pin` out. |
+| `400` | `INVALID_BODY` | The body is not valid JSON. | Send a JSON object, or no body. |
+| `404` | `NUMBER_NOT_FOUND` | No such number in this workspace, or the call used a key bound to another number. | Use the `id` from `GET /v1/numbers`, with a key that can act on that number. |
+| `422` | `FEATURE_NOT_SUPPORTED` | The number is a QR number. Only official (Meta) numbers are registered on the Cloud API. | Nothing: a QR number needs no registration. |
+| `429` | `RATE_LIMITED` | The number used its 5 attempts of the hour. | Wait `retryAfterSeconds`, then call again. |
+| `403` | `PERMISSION_DENIED` | OAuth / MCP token of a user whose role lacks `numbers:update` (Agent or Analyst). | Ask the workspace Owner or an Admin. |
+| `403` | `NUMBER_NOT_IN_GRANT` | The OAuth / MCP token was not granted access to that number. | Use a token granted that number. |
+| `401` | — | Invalid or missing API key. | |
+
+Error body: `{ "error": "<message>", "code": "<CODE>", … }`. The `400`, `404`, `422` and `429` messages are bilingual, `English | Português`.
+
+## Notes
+
+- The call never charges.
+- Every call that reaches the registration step counts toward the hourly limit, whatever its `status`. The `400`, `403`, `404` and `422` refusals do not.
+- A `COEXISTENCE` answer is recorded on the number, so the dashboard shows it as a coexistence number.

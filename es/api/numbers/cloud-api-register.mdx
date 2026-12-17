@@ -1,0 +1,127 @@
+---
+title: "POST /v1/numbers/{id}/cloud-api/register: Registrar un número en la Cloud API"
+sidebarTitle: "Registrar en la Cloud API"
+description: "POST /v1/numbers/{id}/cloud-api/register: Registra o vuelve a registrar un número oficial de Meta en la WhatsApp Cloud API, con el PIN de verificación en dos pasos opcional."
+mode: "wide"
+---
+
+# Registrar un número en la Cloud API
+
+<Tip>
+  El `{id}` en `/v1/numbers/{id}` es el `id` del número: obtenlo en [GET /v1/numbers](/es/api/numbers/list) o con el botón **Copiar ID** de la pantalla **Números** del panel. El nombre o el teléfono del número no sirven ahí (`404`).
+</Tip>
+
+Un número oficial de Meta envía y recibe a través de la WhatsApp Cloud API una vez que está **registrado** en ella. `POST /v1/numbers/{id}/cloud-api/register` lo registra, la misma acción del botón **Register on the Cloud API** de la pantalla [Números](/es/dashboard/numbers).
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/wa_abc/cloud-api/register" \
+  -H "x-api-key: ps_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"pin": "<tu PIN de 6 dígitos>"}'
+```
+
+Respuesta:
+
+```json
+{
+  "status": "REGISTERED",
+  "message": "Number registered on the Cloud API.",
+  "metaCode": null
+}
+```
+
+<Note>
+  Requiere `numbers:update`: con un token OAuth / MCP, el **Owner** del workspace o un **Admin**. Una clave de número solo actúa sobre el número al que está vinculada.
+</Note>
+
+## Cuándo usarlo
+
+- Cuando un número de Meta todavía no está registrado en la Cloud API, por ejemplo cuando Meta rechaza un cambio de configuración con el error `141000`.
+- Cuando el panel muestra **Not registered on the Cloud API** en el número.
+- Para aplicar un nombre visible que Meta aprobó: volver a registrar un número conectado es lo que pone en uso el nombre nuevo.
+
+## Parámetros de la solicitud
+
+| Parámetro | Tipo | Obligatorio | Descripción |
+| --- | --- | --- | --- |
+| `id` | string | Sí | El ID del número de WhatsApp: el `id` que devuelve `GET /v1/numbers`. |
+
+### Cuerpo (opcional)
+
+| Campo | Tipo | Obligatorio | Descripción |
+| --- | --- | --- | --- |
+| `pin` | string | No | El PIN de 6 dígitos de la verificación en dos pasos del número (no el código recibido por SMS). Envíalo cuando una llamada anterior respondió `PIN_MISMATCH`. Sin él, Pilot Status usa el PIN que gestiona para el número, o define uno nuevo. |
+
+Un cuerpo vacío también vale. Los espacios alrededor de `pin` se ignoran.
+
+<Warning>
+  **Trata el PIN como un secreto.** Mantenlo fuera de tus logs y de tu código fuente. Pilot Status nunca lo escribe en sus logs.
+</Warning>
+
+## Respuesta
+
+### Éxito (200)
+
+Todo intento que llega a Meta responde `200` con el resultado en `status`. Decide según `status`:
+
+| `status` | Significado | Qué hacer |
+| --- | --- | --- |
+| `REGISTERED` | El número está registrado en la Cloud API. | Nada. |
+| `COEXISTENCE` | El número también está en la app WhatsApp Business, así que Meta no lo registra en la Cloud API. Los mensajes siguen funcionando. | Nada para los mensajes. Las funciones que necesitan el registro en la Cloud API, como las llamadas, requieren antes sacar el número de la app. |
+| `PIN_MISMATCH` | El número ya tiene un PIN de verificación en dos pasos que Pilot Status no definió. | Llama de nuevo con `pin`. ¿No lo sabes? Desactiva la verificación en dos pasos en WhatsApp Manager y llama de nuevo sin `pin`. |
+| `NOT_VERIFIED` | El número debe verificarse primero con Meta. | Completa la verificación del número en Meta y llama de nuevo. |
+| `RATE_LIMITED` | Meta está bloqueando los intentos de PIN de este número por un tiempo, en general después de varios PINs incorrectos. | Espera antes de volver a intentarlo. |
+| `FAILED` | Cualquier otro rechazo. `message` trae el motivo de Meta. | Corrige lo que dice `message` y llama de nuevo. |
+
+| Campo | Tipo | Descripción |
+| --- | --- | --- |
+| `status` | string | Uno de los valores anteriores. |
+| `message` | string | Una frase en inglés que explica el resultado. En `FAILED` es el mensaje de la propia Meta. |
+| `metaCode` | number o `null` | El código de error de Meta detrás del resultado. `null` en `REGISTERED`. |
+
+```json
+{
+  "status": "PIN_MISMATCH",
+  "message": "This number already has a two-step verification PIN we did not set. Send that PIN to register it.",
+  "metaCode": 133005
+}
+```
+
+### Límite de intentos
+
+Cada número permite **5 intentos por hora**, contados junto con el botón **Register on the Cloud API** del panel. Cada intento prueba un PIN en Meta, y Meta bloquea el número después de demasiados PINs incorrectos, así que el límite protege el número. Por encima de él, la llamada responde `429` sin contactar a Meta:
+
+```json
+{
+  "error": "Too many registration attempts for this number; try again later | Muitas tentativas de registro para este número; tente novamente mais tarde",
+  "code": "RATE_LIMITED",
+  "retryAfterSeconds": 1800
+}
+```
+
+El encabezado `Retry-After` trae los mismos segundos que `retryAfterSeconds`.
+
+<Note>
+  `429 RATE_LIMITED` es este límite de intentos. `200` con `status: "RATE_LIMITED"` es Meta bloqueando los intentos de PIN. Los dos significan "espera", pero solo el `429` dice cuánto tiempo.
+</Note>
+
+### Errores
+
+| Status | `code` | Significado | Qué hacer |
+| --- | --- | --- | --- |
+| `400` | `INVALID_PIN` | `pin` no es una cadena de exactamente 6 dígitos. | Envía el PIN de 6 dígitos, u omite `pin`. |
+| `400` | `INVALID_BODY` | El cuerpo no es un JSON válido. | Envía un objeto JSON, o ningún cuerpo. |
+| `404` | `NUMBER_NOT_FOUND` | No existe ese número en el workspace, o se usó una clave de otro número. | Usa el `id` de `GET /v1/numbers`, con una clave que pueda actuar sobre ese número. |
+| `422` | `FEATURE_NOT_SUPPORTED` | El número es un número QR. Solo los números oficiales (Meta) se registran en la Cloud API. | Nada: un número QR no necesita registro. |
+| `429` | `RATE_LIMITED` | El número usó sus 5 intentos de la hora. | Espera `retryAfterSeconds` y llama de nuevo. |
+| `403` | `PERMISSION_DENIED` | Token OAuth / MCP de un usuario cuyo rol no tiene `numbers:update` (Agent o Analyst). | Pídelo al Owner del workspace o a un Admin. |
+| `403` | `NUMBER_NOT_IN_GRANT` | El token OAuth / MCP no recibió acceso a ese número. | Usa un token con acceso a ese número. |
+| `401` | — | API key inválida o ausente. | |
+
+Cuerpo de error: `{ "error": "<mensaje>", "code": "<CODE>", … }`. Los mensajes de `400`, `404`, `422` y `429` son bilingües, `English | Português`.
+
+## Notas
+
+- La llamada nunca cobra.
+- Toda llamada que llega al paso de registro cuenta para el límite de la hora, sea cual sea su `status`. Los rechazos `400`, `403`, `404` y `422` no cuentan.
+- Una respuesta `COEXISTENCE` queda registrada en el número, y el panel pasa a mostrarlo como número en coexistencia.

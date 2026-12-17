@@ -2734,6 +2734,256 @@
         }
       }
     },
+    "/v1/numbers/{id}/cloud-api/register": {
+      "post": {
+        "summary": "Registrar en la Cloud API",
+        "description": "Registra (o vuelve a registrar) un número oficial de Meta en la WhatsApp Cloud API, la misma acción de **Register on the Cloud API** en el panel. Úsalo cuando un número de Meta todavía no está registrado en la Cloud API (Meta rechaza los cambios de configuración con el error 141000), o para aplicar un nombre visible que Meta aprobó: volver a registrar un número conectado pone en uso el nombre nuevo. El cuerpo es opcional. Todo intento que llega a Meta responde 200 con el resultado en `status`. Como máximo 5 intentos por número por hora, compartidos con el botón del panel: por encima, 429 RATE_LIMITED con `retryAfterSeconds` y el encabezado `Retry-After`. Los números QR responden 422 FEATURE_NOT_SUPPORTED. Nunca cobra. Trata el PIN como un secreto: Pilot Status nunca lo escribe en sus logs.\n\n**Requiere `numbers:update`** (Owner o Admin con un token OAuth / MCP). Una clave de número solo actúa sobre el número al que está vinculada.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "post_numbers_id_cloud_api_register",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "El `id` de GET /v1/numbers, no el nombre ni el teléfono del número.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cm0numberid000000000000000"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "Opcional. Envía `{}` o ningún cuerpo para usar el PIN que Pilot Status gestiona para el número (o uno nuevo que define).",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pin": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$",
+                    "description": "El PIN de 6 dígitos de la verificación en dos pasos del número, no el código recibido por SMS. Envíalo cuando la respuesta anterior fue `PIN_MISMATCH`. Los espacios alrededor se ignoran."
+                  }
+                }
+              },
+              "examples": {
+                "empty": {
+                  "summary": "Without a body",
+                  "value": {}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El intento llegó a Meta. `REGISTERED`: el número está registrado. `COEXISTENCE`: el número también está en la app WhatsApp Business, así que Meta no lo registra; los mensajes siguen funcionando. `PIN_MISMATCH`: el número tiene un PIN que Pilot Status no definió; llama de nuevo con `pin`. `NOT_VERIFIED`: verifica primero el número con Meta. `RATE_LIMITED`: Meta está bloqueando los intentos de PIN por un tiempo. `FAILED`: cualquier otro rechazo; `message` trae el motivo de Meta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "message",
+                    "metaCode"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "REGISTERED",
+                        "COEXISTENCE",
+                        "PIN_MISMATCH",
+                        "NOT_VERIFIED",
+                        "RATE_LIMITED",
+                        "FAILED"
+                      ],
+                      "description": "Resultado del intento."
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "Una frase en inglés que explica el resultado. En `FAILED` es el mensaje de la propia Meta."
+                    },
+                    "metaCode": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "El código de error de Meta detrás del resultado. `null` en `REGISTERED`."
+                    }
+                  }
+                },
+                "examples": {
+                  "registered": {
+                    "summary": "REGISTERED",
+                    "value": {
+                      "status": "REGISTERED",
+                      "message": "Number registered on the Cloud API.",
+                      "metaCode": null
+                    }
+                  },
+                  "pinMismatch": {
+                    "summary": "PIN_MISMATCH",
+                    "value": {
+                      "status": "PIN_MISMATCH",
+                      "message": "This number already has a two-step verification PIN we did not set. Send that PIN to register it.",
+                      "metaCode": 133005
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_PIN`: `pin` no es una cadena de exactamente 6 dígitos. `INVALID_BODY`: el cuerpo no es un JSON válido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "pin must be exactly 6 digits | pin deve ter exatamente 6 dígitos",
+                  "code": "INVALID_PIN"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Encabezado `x-api-key` ausente o inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`: el rol del token OAuth / MCP no tiene `numbers:update` (Agent o Analyst). `NUMBER_NOT_IN_GRANT`: el token no recibió acceso a ese número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (numbers:update).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND`: no existe ese número en el workspace, o se usó una clave de otro número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found. Use the `id` from GET /v1/numbers, not the number's name or phone | Número não encontrado. Use o `id` de GET /v1/numbers, não o nome nem o telefone do número",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`FEATURE_NOT_SUPPORTED`: el número es un número QR. Solo los números oficiales (Meta) se registran en la Cloud API.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Only official (Meta) numbers can be registered on the Cloud API | Só números oficiais (Meta) podem ser registrados na Cloud API",
+                  "code": "FEATURE_NOT_SUPPORTED"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED`: el número usó sus 5 intentos de la hora (compartidos con el panel). No se envió nada a Meta. Espera `retryAfterSeconds` (también en el encabezado `Retry-After`).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "Segundos hasta que se permita el próximo intento."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer",
+                      "description": "Segundos hasta que se permita el próximo intento."
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many registration attempts for this number; try again later | Muitas tentativas de registro para este número; tente novamente mais tarde",
+                  "code": "RATE_LIMITED",
+                  "retryAfterSeconds": 1800
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/numbers/{id}/status": {
       "get": {
         "summary": "Estado de conexión del número",
