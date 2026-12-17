@@ -1,0 +1,43 @@
+---
+title: "Which message status to trust"
+sidebarTitle: "Message status fields"
+description: "Use the status field of GET /v1/messages/{id} as the source of truth, understand why timestamps and webhook order can differ, and know the webhook retry schedule."
+---
+
+A message you send moves through statuses. This guide shows which field to rely on and how webhooks and the read endpoint fit together.
+
+## The field to rely on
+
+Read `status` from [`GET /v1/messages/{id}`](/api/messages/status). Its values are:
+
+| `status` | Meaning |
+|---|---|
+| `QUEUED` | Accepted and waiting to be sent |
+| `SENT` | Handed to WhatsApp |
+| `DELIVERED` | Reached the recipient's device |
+| `READ` | Opened by the recipient |
+| `FAILED` | Could not be delivered; see `errorCode` |
+| `CANCELED` | Canceled before sending |
+
+`status` only moves forward: `QUEUED` → `SENT` → `DELIVERED` → `READ`. A message that is already `DELIVERED` or `READ` never goes back to `FAILED`.
+
+## Why other fields can look different
+
+- **Timestamps.** `sentAt`, `deliveredAt` and `readAt` record when each step was reported. A step can be skipped (for example, `READ` can arrive without a separate `DELIVERED` report), so one of them may be `null` even when `status` is further ahead. Trust `status` for the current state and use the timestamps as extra detail.
+- **`errorCode` and `errorMessage`.** Use `errorCode` to classify failures in code. `errorMessage` is human text and can change.
+- **`metaPricing`.** It shows how Meta billed the message, not its delivery state. It is `null` until Meta reports it, and always `null` for QR numbers.
+
+## Webhook vs read endpoint
+
+Webhooks push each change as it happens: `message.sent`, `message.delivered`, `message.read` and `message.failed` (see [webhook events](/api/webhooks/events)).
+
+Because a webhook can be retried, events can reach you out of order. Handle them like this:
+
+1. Store the status only if it moves forward, following the order above.
+2. When an event is missing or you are unsure, call `GET /v1/messages/{id}` and use its `status`.
+
+When you read a QR-number message that is still `QUEUED` or `SENT`, the endpoint also checks the latest state live before answering. For official numbers, the status comes from the events Meta sends.
+
+## Webhook retry schedule
+
+If your endpoint does not accept a delivery, it is tried again after 10 s, 30 s, 2 min, 5 min, 10 min, 20 min and 30 min. That is 8 attempts in total over about 67 minutes, so a short restart or deploy on your side does not lose events. This schedule is the current default and may change.
