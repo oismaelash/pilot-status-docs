@@ -13,6 +13,8 @@ Every charge of a workspace — numbers, plan, phone lines — comes out of its 
 | --- | --- | --- |
 | `POST` | `/v1/billing/checkout` | Wallet top-up by **Pix** or by **hosted Stripe Checkout**, or a hosted page to **save a card**. |
 | `GET` | `/v1/billing/topups/{id}` | Status of a top-up order: `pending`, `paid`, `expired` or `failed`. |
+| `GET` | `/v1/billing/wallet` | Read the prepaid wallet balance, currency and the workspace's referral credits. |
+| `GET` | `/v1/billing/wallet/transactions` | Read the wallet ledger, newest first, with cursor pagination. |
 | `POST` | `/v1/billing/card/setup-intent` | Starts a card save on **your own page** with Stripe Elements. |
 | `POST` | `/v1/billing/card/setup-intent/{id}/sync` | Makes the confirmed card the workspace's saved card right away. |
 | `POST` | `/v1/billing/payment-intents` | Starts a card top-up on **your own page** with Stripe Elements. |
@@ -33,6 +35,222 @@ Every charge of a workspace — numbers, plan, phone lines — comes out of its 
 <Warning>
   ⚠️ Breaking: `intent` is now required on checkout (except `purpose: "add_card"`). Add `"intent": "credits"` (or `phone_line`, `plan`, `extra_number`) to every top-up.
 </Warning>
+
+## Wallet balance and ledger
+
+Two read-only endpoints read the workspace's prepaid wallet: the current balance with the workspace's own referral credits, and the wallet ledger newest first. They need a tenant-scoped credential with `billing:read`: a number key or a per-number grant gets **403 `NUMBER_SCOPE_NOT_ALLOWED`**, and a lower role gets **403 `PERMISSION_DENIED`**.
+
+Neither endpoint creates or changes anything. A workspace without a wallet row reads `balance: "0.00"` in its billing currency, and no wallet row is created. The responses carry `Cache-Control: no-store`.
+
+The balance is also available from [`GET /v1/subscription`](/api/subscription) as `walletBalance` and `walletCurrency`. To add balance, use [`POST /v1/billing/checkout`](#top-up-with-pix) (Pix or a hosted card page).
+
+### Read the balance and referral credits
+
+`GET https://pilotstatus.com.br/v1/billing/wallet`
+
+```bash
+curl "https://pilotstatus.com.br/v1/billing/wallet" \
+  -H "x-api-key: ps_workspace_your_key"
+```
+
+```json Response (200)
+{
+  "balance": "42.50",
+  "currency": "BRL",
+  "referralCredits": [
+    {
+      "amount": "20.00",
+      "currency": "BRL",
+      "status": "HELD",
+      "releaseAt": "2027-01-13T00:00:00.000Z",
+      "releasedAt": null,
+      "reversedAt": null,
+      "createdAt": "2026-12-14T00:00:00.000Z"
+    },
+    {
+      "amount": "10.00",
+      "currency": "BRL",
+      "status": "RELEASED",
+      "releaseAt": "2026-12-10T00:00:00.000Z",
+      "releasedAt": "2026-12-10T12:00:00.000Z",
+      "reversedAt": null,
+      "createdAt": "2026-12-01T00:00:00.000Z"
+    }
+  ]
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `balance` | Prepaid wallet balance as a string with two decimals, for example `"42.50"`. Reads `"0.00"` when the workspace has no wallet row. |
+| `currency` | Wallet currency: `BRL` or `USD`. When the workspace has no wallet row, it is the workspace's billing currency. |
+| `referralCredits` | The workspace's own referral wallet credits, newest first (up to 20). See the fields and statuses below. |
+
+### Referral credits
+
+Each item in `referralCredits` is a credit granted to this workspace for joining through a referral. It is wallet money of this workspace, not a commission paid to a referrer, so it appears here even when the workspace does not use the referrals page.
+
+| Field | Description |
+| --- | --- |
+| `amount` | Credit amount as a string with two decimals. |
+| `currency` | Currency of the credit. |
+| `status` | `HELD`, `RELEASED` or `REVERSED`. |
+| `releaseAt` | ISO 8601 instant when a `HELD` credit enters the wallet balance. |
+| `releasedAt` | ISO 8601 instant when the credit was released, or `null`. |
+| `reversedAt` | ISO 8601 instant when the credit was reversed, or `null`. |
+| `createdAt` | ISO 8601 instant when the credit was created. |
+
+- `HELD`: still in the hold period. It does not count in `balance` yet; it enters the balance at `releaseAt`.
+- `RELEASED`: credited to the wallet. `releasedAt` records when; the credit also appears in the ledger as `REFERRAL_CREDIT`.
+- `REVERSED`: taken back. `reversedAt` records when; a released credit taken back appears in the ledger as `REFERRAL_REVERSAL`.
+
+### Read the wallet ledger
+
+`GET https://pilotstatus.com.br/v1/billing/wallet/transactions`
+
+The ledger comes newest first. Query parameters:
+
+| Query parameter | Description |
+| --- | --- |
+| `limit` | Page size: an integer from 1 to 100 (default 50). Any other value answers **400 `INVALID_QUERY`** (`limit must be an integer between 1 and 100`). |
+| `cursor` | Opaque cursor: the `nextCursor` of the previous response, unchanged. An invalid value answers **400 `INVALID_CURSOR`** (`Invalid cursor: pass the nextCursor value of a previous response unchanged`). |
+| `product` | Optional filter: `WHATSAPP` or `PHONE_LINES`. Omit it for all products. Any other value answers **400 `INVALID_QUERY`** (`product must be WHATSAPP or PHONE_LINES`). Rows stored without a product are WhatsApp: they match `WHATSAPP` and are returned as `product: "WHATSAPP"`. |
+
+| Field | Description |
+| --- | --- |
+| `transactions` | Array of ledger entries, newest first. |
+| `type` | Entry type: see the table below. |
+| `amount` | Signed amount as a string with two decimals: negative debits the wallet, positive credits it. |
+| `currency` | Wallet currency. |
+| `balanceAfter` | Wallet balance right after this entry, as a string with two decimals. |
+| `product` | `WHATSAPP` or `PHONE_LINES`. |
+| `createdAt` | ISO 8601 instant of the entry. |
+| `nextCursor` | Opaque cursor for the next page, or `null` on the last page. |
+
+| `type` | Meaning |
+| --- | --- |
+| `TOPUP` | Wallet top-up credited. |
+| `MONTHLY_DEBIT` | Recurring monthly charge debited from the wallet. |
+| `PURCHASE_DEBIT` | One-off purchase debited from the wallet. |
+| `REFUND` | Amount returned to the wallet. |
+| `ADMIN_ADJUST` | Manual adjustment made by the platform. |
+| `REFERRAL_CREDIT` | Released referral wallet credit added to the wallet. |
+| `REFERRAL_REVERSAL` | Referral credit taken back from the wallet. |
+
+The response includes only the public ledger fields. It omits ledger row ids, payment references, cycle ids and metadata. The cursor is opaque: send it back unchanged; do not build or edit it.
+
+### Page through the ledger
+
+Call the first page with `limit=2`:
+
+```bash
+curl "https://pilotstatus.com.br/v1/billing/wallet/transactions?limit=2" \
+  -H "x-api-key: ps_workspace_your_key"
+```
+
+```json Response (200)
+{
+  "transactions": [
+    {
+      "type": "REFERRAL_CREDIT",
+      "amount": "20.00",
+      "currency": "BRL",
+      "balanceAfter": "70.00",
+      "product": "WHATSAPP",
+      "createdAt": "2026-12-16T11:00:00.000Z"
+    },
+    {
+      "type": "PURCHASE_DEBIT",
+      "amount": "-20.00",
+      "currency": "BRL",
+      "balanceAfter": "50.00",
+      "product": "PHONE_LINES",
+      "createdAt": "2026-12-16T10:00:00.000Z"
+    }
+  ],
+  "nextCursor": "MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGN0X2V4YW1wbGVfMg"
+}
+```
+
+Take `nextCursor` and pass it unchanged as `cursor` on the next call:
+
+```bash
+curl "https://pilotstatus.com.br/v1/billing/wallet/transactions?limit=2&cursor=MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGN0X2V4YW1wbGVfMg" \
+  -H "x-api-key: ps_workspace_your_key"
+```
+
+```json Response (200)
+{
+  "transactions": [
+    {
+      "type": "MONTHLY_DEBIT",
+      "amount": "-30.00",
+      "currency": "BRL",
+      "balanceAfter": "70.00",
+      "product": "WHATSAPP",
+      "createdAt": "2026-12-15T10:00:00.000Z"
+    },
+    {
+      "type": "TOPUP",
+      "amount": "100.00",
+      "currency": "BRL",
+      "balanceAfter": "100.00",
+      "product": "WHATSAPP",
+      "createdAt": "2026-12-14T10:00:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+`nextCursor` is `null` when there is no further page. The cursor is opaque: send it back unchanged, never build or edit one.
+
+### In the SDKs and CLI
+
+<CodeGroup>
+
+```bash cURL
+curl "https://pilotstatus.com.br/v1/billing/wallet" \
+  -H "x-api-key: ps_workspace_your_key"
+
+curl "https://pilotstatus.com.br/v1/billing/wallet/transactions?limit=2&product=PHONE_LINES" \
+  -H "x-api-key: ps_workspace_your_key"
+```
+
+```typescript Node SDK
+import { PilotStatusClient } from "@pilot-status/sdk";
+
+const client = new PilotStatusClient({ apiKey: process.env.PILOT_STATUS_API_KEY! });
+const wallet = await client.billing.wallet();
+const page = await client.billing.transactions({ limit: 2, product: "PHONE_LINES" });
+```
+
+```python Python SDK
+import os
+from pilot_status import PilotStatusClient
+
+client = PilotStatusClient(api_key=os.environ["PILOT_STATUS_API_KEY"])
+wallet = client.billing.wallet()
+page = client.billing.transactions(limit=2, product="PHONE_LINES")
+```
+
+```bash CLI
+pilot-status run billing_wallet_get
+pilot-status run billing_wallet_transactions_list --json '{"limit":2,"product":"PHONE_LINES"}'
+```
+
+</CodeGroup>
+
+### Errors
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `INVALID_QUERY` | `limit` is not an integer from 1 to 100, or `product` is not `WHATSAPP` or `PHONE_LINES`. |
+| `400` | `INVALID_CURSOR` | `cursor` is not a `nextCursor` from a previous response, passed unchanged. |
+| `401` | none | Missing, invalid or revoked credential. |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | The credential is number-scoped or limited to specific numbers. Use a workspace key. |
+| `403` | `PERMISSION_DENIED` | With an account key or OAuth/MCP token, the role is below Admin and lacks `billing:read`. |
+| `500` | `INTERNAL_ERROR` | Unexpected failure. |
 
 ## Top up with Pix
 
@@ -307,12 +525,15 @@ Errors carry a `code` and an `error` message given as `English | Português` —
 | `400` | `AMOUNT_TOO_SMALL` | `payment-intents` | Below Stripe's minimum card charge. |
 | `400` | `IDEMPOTENCY_KEY_INVALID` | `payment-intents` | Key longer than 255 characters or with control characters. |
 | `400` | `INVALID_SETUP_INTENT_ID` / `INVALID_PAYMENT_INTENT_ID` | `…/sync` | The id is not a `seti_…` / `pi_…`. |
+| `400` | `INVALID_QUERY` | `wallet/transactions` | `limit` is not an integer from 1 to 100, or `product` is not `WHATSAPP` or `PHONE_LINES`. |
+| `400` | `INVALID_CURSOR` | `wallet/transactions` | `cursor` is not a `nextCursor` from a previous response, passed unchanged. |
 | `403` | `NUMBER_SCOPE_NOT_ALLOWED` | all | A number key, or a token limited to some numbers. |
 | `403` | `PERMISSION_DENIED` | all | The user's role does not allow it. |
 | `404` | `TOPUP_NOT_FOUND` | `topups/{id}` | No top-up order with that id in this workspace. |
 | `404` | `SETUP_INTENT_NOT_FOUND` / `PAYMENT_INTENT_NOT_FOUND` | `…/sync` | Not an intent we created for this workspace. |
 | `409` | `IDEMPOTENCY_KEY_REUSED` / `IDEMPOTENCY_KEY_IN_USE` | `payment-intents` | See [Idempotency-Key](#idempotency-key). |
 | `500` | `CHECKOUT_FAILED` / `TOPUP_READ_FAILED` / `BILLING_REQUEST_FAILED` | — | Unexpected failure. |
+| `500` | `INTERNAL_ERROR` | `wallet`, `wallet/transactions` | Unexpected failure. |
 | `503` | `PAYMENTS_NOT_CONFIGURED` | Elements | Card payments are not available right now. |
 
 The authentication errors (`401`, `400 WORKSPACE_ID_REQUIRED`, `403 WORKSPACE_MEMBERSHIP_REQUIRED`) are described in [Key types](/concepts/key-types#errors).

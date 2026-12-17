@@ -13,6 +13,8 @@ Todo cargo de un workspace (números, plan, líneas telefónicas) sale primero d
 | --- | --- | --- |
 | `POST` | `/v1/billing/checkout` | Recarga de la billetera por **Pix** o por **Stripe Checkout alojado**, o una página alojada para **guardar una tarjeta**. |
 | `GET` | `/v1/billing/topups/{id}` | Estado de una orden de recarga: `pending`, `paid`, `expired` o `failed`. |
+| `GET` | `/v1/billing/wallet` | Lee el saldo de la billetera prepaga, la moneda y los créditos de referido del workspace. |
+| `GET` | `/v1/billing/wallet/transactions` | Lee el extracto de la billetera, del más nuevo al más antiguo, con paginación por cursor. |
 | `POST` | `/v1/billing/card/setup-intent` | Inicia el guardado de una tarjeta en **tu propia página** con Stripe Elements. |
 | `POST` | `/v1/billing/card/setup-intent/{id}/sync` | Convierte de inmediato la tarjeta confirmada en la tarjeta guardada del workspace. |
 | `POST` | `/v1/billing/payment-intents` | Inicia una recarga con tarjeta en **tu propia página** con Stripe Elements. |
@@ -33,6 +35,222 @@ Todo cargo de un workspace (números, plan, líneas telefónicas) sale primero d
 <Warning>
   ⚠️ Cambio incompatible: `intent` ahora es obligatorio en el checkout (excepto `purpose: "add_card"`). Agrega `"intent": "credits"` (o `phone_line`, `plan`, `extra_number`) a cada recarga.
 </Warning>
+
+## Saldo y extracto de la billetera
+
+Estos dos endpoints de solo lectura leen la billetera prepaga del workspace: el saldo actual con los créditos de referido del propio workspace, y el extracto de la billetera del más nuevo al más antiguo. Necesitan una credencial con alcance de tenant y `billing:read`: una clave de número o una concesión por número recibe **403 `NUMBER_SCOPE_NOT_ALLOWED`**, y un rol inferior recibe **403 `PERMISSION_DENIED`**.
+
+Ninguno de los dos endpoints crea ni cambia nada. Un workspace sin fila de billetera lee `balance: "0.00"` en su moneda de facturación, y no se crea ninguna fila de billetera. Las respuestas llevan `Cache-Control: no-store`.
+
+El saldo también está disponible en [`GET /v1/subscription`](/es/api/subscription) como `walletBalance` y `walletCurrency`. Para agregar saldo, usa [`POST /v1/billing/checkout`](#recargar-con-pix) (Pix o una página de tarjeta alojada).
+
+### Leer el saldo y los créditos de referido
+
+`GET https://pilotstatus.com.br/v1/billing/wallet`
+
+```bash
+curl "https://pilotstatus.com.br/v1/billing/wallet" \
+  -H "x-api-key: ps_workspace_your_key"
+```
+
+```json Response (200)
+{
+  "balance": "42.50",
+  "currency": "BRL",
+  "referralCredits": [
+    {
+      "amount": "20.00",
+      "currency": "BRL",
+      "status": "HELD",
+      "releaseAt": "2027-01-13T00:00:00.000Z",
+      "releasedAt": null,
+      "reversedAt": null,
+      "createdAt": "2026-12-14T00:00:00.000Z"
+    },
+    {
+      "amount": "10.00",
+      "currency": "BRL",
+      "status": "RELEASED",
+      "releaseAt": "2026-12-10T00:00:00.000Z",
+      "releasedAt": "2026-12-10T12:00:00.000Z",
+      "reversedAt": null,
+      "createdAt": "2026-12-01T00:00:00.000Z"
+    }
+  ]
+}
+```
+
+| Campo | Descripción |
+| --- | --- |
+| `balance` | Saldo de la billetera prepaga como string con dos decimales, por ejemplo `"42.50"`. Lee `"0.00"` cuando el workspace no tiene fila de billetera. |
+| `currency` | Moneda de la billetera: `BRL` o `USD`. Cuando el workspace no tiene fila de billetera, es la moneda de facturación del workspace. |
+| `referralCredits` | Los créditos de referido del propio workspace en la billetera, del más nuevo al más antiguo (hasta 20). Consulta los campos y estados abajo. |
+
+### Créditos de referido
+
+Cada elemento de `referralCredits` es un crédito otorgado a este workspace por haber llegado mediante un referido. Es dinero de la billetera de este workspace, no una comisión pagada a quien refiere, así que aparece aquí aunque el workspace no use la página de referidos.
+
+| Campo | Descripción |
+| --- | --- |
+| `amount` | Importe del crédito como string con dos decimales. |
+| `currency` | Moneda del crédito. |
+| `status` | `HELD`, `RELEASED` o `REVERSED`. |
+| `releaseAt` | Instante ISO 8601 en que un crédito `HELD` entra en el saldo de la billetera. |
+| `releasedAt` | Instante ISO 8601 en que el crédito se liberó, o `null`. |
+| `reversedAt` | Instante ISO 8601 en que el crédito se revirtió, o `null`. |
+| `createdAt` | Instante ISO 8601 en que se creó el crédito. |
+
+- `HELD`: sigue en el período de retención. Todavía no cuenta en `balance`; entra en el saldo en `releaseAt`.
+- `RELEASED`: acreditado en la billetera. `releasedAt` registra cuándo; el crédito también aparece en el extracto como `REFERRAL_CREDIT`.
+- `REVERSED`: retirado. `reversedAt` registra cuándo; un crédito liberado y retirado aparece en el extracto como `REFERRAL_REVERSAL`.
+
+### Leer el extracto de la billetera
+
+`GET https://pilotstatus.com.br/v1/billing/wallet/transactions`
+
+El extracto va del más nuevo al más antiguo. Parámetros de consulta:
+
+| Parámetro | Descripción |
+| --- | --- |
+| `limit` | Tamaño de página: un entero de 1 a 100 (por defecto 50). Cualquier otro valor responde **400 `INVALID_QUERY`** (`limit must be an integer between 1 and 100`). |
+| `cursor` | Cursor opaco: el `nextCursor` de la respuesta anterior, sin cambios. Un valor inválido responde **400 `INVALID_CURSOR`** (`Invalid cursor: pass the nextCursor value of a previous response unchanged`). |
+| `product` | Filtro opcional: `WHATSAPP` o `PHONE_LINES`. Omítelo para todos los productos. Cualquier otro valor responde **400 `INVALID_QUERY`** (`product must be WHATSAPP or PHONE_LINES`). Las filas guardadas sin producto son de WhatsApp: coinciden con `WHATSAPP` y vuelven como `product: "WHATSAPP"`. |
+
+| Campo | Descripción |
+| --- | --- |
+| `transactions` | Lista de entradas del extracto, del más nuevo al más antiguo. |
+| `type` | Tipo de entrada: consulta la tabla de abajo. |
+| `amount` | Importe con signo como string con dos decimales: negativo debita la billetera, positivo la acredita. |
+| `currency` | Moneda de la billetera. |
+| `balanceAfter` | Saldo de la billetera justo después de esta entrada, como string con dos decimales. |
+| `product` | `WHATSAPP` o `PHONE_LINES`. |
+| `createdAt` | Instante ISO 8601 de la entrada. |
+| `nextCursor` | Cursor opaco de la página siguiente, o `null` en la última página. |
+
+| `type` | Significado |
+| --- | --- |
+| `TOPUP` | Recarga de la billetera acreditada. |
+| `MONTHLY_DEBIT` | Cargo mensual recurrente debitado de la billetera. |
+| `PURCHASE_DEBIT` | Compra única debitada de la billetera. |
+| `REFUND` | Importe devuelto a la billetera. |
+| `ADMIN_ADJUST` | Ajuste manual hecho por la plataforma. |
+| `REFERRAL_CREDIT` | Crédito de referido liberado, agregado a la billetera. |
+| `REFERRAL_REVERSAL` | Crédito de referido retirado de la billetera. |
+
+La respuesta trae solo los campos públicos del extracto. Omite ids de fila del extracto, referencias de pago, ids de ciclo y metadatos. El cursor es opaco: envíalo de vuelta sin cambios; no lo armes ni lo edites.
+
+### Paginar el extracto
+
+Llama a la primera página con `limit=2`:
+
+```bash
+curl "https://pilotstatus.com.br/v1/billing/wallet/transactions?limit=2" \
+  -H "x-api-key: ps_workspace_your_key"
+```
+
+```json Response (200)
+{
+  "transactions": [
+    {
+      "type": "REFERRAL_CREDIT",
+      "amount": "20.00",
+      "currency": "BRL",
+      "balanceAfter": "70.00",
+      "product": "WHATSAPP",
+      "createdAt": "2026-12-16T11:00:00.000Z"
+    },
+    {
+      "type": "PURCHASE_DEBIT",
+      "amount": "-20.00",
+      "currency": "BRL",
+      "balanceAfter": "50.00",
+      "product": "PHONE_LINES",
+      "createdAt": "2026-12-16T10:00:00.000Z"
+    }
+  ],
+  "nextCursor": "MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGN0X2V4YW1wbGVfMg"
+}
+```
+
+Guarda `nextCursor` y envíalo sin cambios como `cursor` en la llamada siguiente:
+
+```bash
+curl "https://pilotstatus.com.br/v1/billing/wallet/transactions?limit=2&cursor=MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGN0X2V4YW1wbGVfMg" \
+  -H "x-api-key: ps_workspace_your_key"
+```
+
+```json Response (200)
+{
+  "transactions": [
+    {
+      "type": "MONTHLY_DEBIT",
+      "amount": "-30.00",
+      "currency": "BRL",
+      "balanceAfter": "70.00",
+      "product": "WHATSAPP",
+      "createdAt": "2026-12-15T10:00:00.000Z"
+    },
+    {
+      "type": "TOPUP",
+      "amount": "100.00",
+      "currency": "BRL",
+      "balanceAfter": "100.00",
+      "product": "WHATSAPP",
+      "createdAt": "2026-12-14T10:00:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+`nextCursor` es `null` cuando no hay una página siguiente. El cursor es opaco: envíalo de vuelta sin cambios, nunca lo armes ni lo edites.
+
+### En los SDKs y la CLI
+
+<CodeGroup>
+
+```bash cURL
+curl "https://pilotstatus.com.br/v1/billing/wallet" \
+  -H "x-api-key: ps_workspace_your_key"
+
+curl "https://pilotstatus.com.br/v1/billing/wallet/transactions?limit=2&product=PHONE_LINES" \
+  -H "x-api-key: ps_workspace_your_key"
+```
+
+```typescript SDK de Node
+import { PilotStatusClient } from "@pilot-status/sdk";
+
+const client = new PilotStatusClient({ apiKey: process.env.PILOT_STATUS_API_KEY! });
+const wallet = await client.billing.wallet();
+const page = await client.billing.transactions({ limit: 2, product: "PHONE_LINES" });
+```
+
+```python SDK de Python
+import os
+from pilot_status import PilotStatusClient
+
+client = PilotStatusClient(api_key=os.environ["PILOT_STATUS_API_KEY"])
+wallet = client.billing.wallet()
+page = client.billing.transactions(limit=2, product="PHONE_LINES")
+```
+
+```bash CLI
+pilot-status run billing_wallet_get
+pilot-status run billing_wallet_transactions_list --json '{"limit":2,"product":"PHONE_LINES"}'
+```
+
+</CodeGroup>
+
+### Errores
+
+| Estado | `code` | Cuándo |
+| --- | --- | --- |
+| `400` | `INVALID_QUERY` | `limit` no es un entero de 1 a 100, o `product` no es `WHATSAPP` ni `PHONE_LINES`. |
+| `400` | `INVALID_CURSOR` | `cursor` no es un `nextCursor` de una respuesta anterior, enviado sin cambios. |
+| `401` | ninguno | Credencial faltante, inválida o revocada. |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | La credencial tiene alcance de número o está limitada a números específicos. Usa una clave de workspace. |
+| `403` | `PERMISSION_DENIED` | Con clave de cuenta o token OAuth/MCP, el rol está por debajo de Admin y no tiene `billing:read`. |
+| `500` | `INTERNAL_ERROR` | Falla inesperada. |
 
 ## Recargar con Pix
 
@@ -307,12 +525,15 @@ Los errores llevan un `code` y un mensaje `error` con el formato `English | Port
 | `400` | `AMOUNT_TOO_SMALL` | `payment-intents` | Por debajo del cargo mínimo con tarjeta de Stripe. |
 | `400` | `IDEMPOTENCY_KEY_INVALID` | `payment-intents` | Clave de más de 255 caracteres o con caracteres de control. |
 | `400` | `INVALID_SETUP_INTENT_ID` / `INVALID_PAYMENT_INTENT_ID` | `…/sync` | El id no es `seti_…` / `pi_…`. |
+| `400` | `INVALID_QUERY` | `wallet/transactions` | `limit` no es un entero de 1 a 100, o `product` no es `WHATSAPP` ni `PHONE_LINES`. |
+| `400` | `INVALID_CURSOR` | `wallet/transactions` | `cursor` no es un `nextCursor` de una respuesta anterior, enviado sin cambios. |
 | `403` | `NUMBER_SCOPE_NOT_ALLOWED` | todos | Una clave de número, o un token limitado a algunos números. |
 | `403` | `PERMISSION_DENIED` | todos | El rol del usuario no lo permite. |
 | `404` | `TOPUP_NOT_FOUND` | `topups/{id}` | No hay ninguna orden de recarga con ese id en este workspace. |
 | `404` | `SETUP_INTENT_NOT_FOUND` / `PAYMENT_INTENT_NOT_FOUND` | `…/sync` | No es un intent que hayamos creado para este workspace. |
 | `409` | `IDEMPOTENCY_KEY_REUSED` / `IDEMPOTENCY_KEY_IN_USE` | `payment-intents` | Consulta [Idempotency-Key](#idempotency-key). |
 | `500` | `CHECKOUT_FAILED` / `TOPUP_READ_FAILED` / `BILLING_REQUEST_FAILED` | — | Falla inesperada. |
+| `500` | `INTERNAL_ERROR` | `wallet`, `wallet/transactions` | Falla inesperada. |
 | `503` | `PAYMENTS_NOT_CONFIGURED` | Elements | Los pagos con tarjeta no están disponibles en este momento. |
 
 Los errores de autenticación (`401`, `400 WORKSPACE_ID_REQUIRED`, `403 WORKSPACE_MEMBERSHIP_REQUIRED`) se describen en [Tipos de clave](/es/concepts/key-types#errores).
