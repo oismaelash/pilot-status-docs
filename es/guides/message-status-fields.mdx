@@ -1,0 +1,43 @@
+---
+title: "En qué estado de mensaje confiar"
+sidebarTitle: "Campos de estado"
+description: "Usa el campo status de GET /v1/messages/{id} como fuente de verdad, entiende por qué las marcas de tiempo y el orden de los webhooks pueden diferir y conoce el calendario de reintentos del webhook."
+---
+
+Un mensaje enviado pasa por varios estados. Esta guía muestra en qué campo confiar y cómo se complementan los webhooks y el endpoint de lectura.
+
+## El campo en el que confiar
+
+Lee `status` en [`GET /v1/messages/{id}`](/es/api/messages/status). Sus valores son:
+
+| `status` | Significado |
+|---|---|
+| `QUEUED` | Aceptado y en espera de envío |
+| `SENT` | Entregado a WhatsApp |
+| `DELIVERED` | Llegó al dispositivo del destinatario |
+| `READ` | Abierto por el destinatario |
+| `FAILED` | No se pudo entregar; revisa `errorCode` |
+| `CANCELED` | Cancelado antes del envío |
+
+`status` solo avanza: `QUEUED` → `SENT` → `DELIVERED` → `READ`. Un mensaje que ya está en `DELIVERED` o `READ` nunca vuelve a `FAILED`.
+
+## Por qué otros campos pueden verse distintos
+
+- **Marcas de tiempo.** `sentAt`, `deliveredAt` y `readAt` registran cuándo se informó cada paso. Un paso puede saltarse (por ejemplo, `READ` puede llegar sin un aviso separado de `DELIVERED`), así que uno de ellos puede ser `null` aunque `status` esté más adelante. Confía en `status` para el estado actual y usa las marcas de tiempo como detalle adicional.
+- **`errorCode` y `errorMessage`.** Usa `errorCode` para clasificar fallos en tu código. `errorMessage` es texto para personas y puede cambiar.
+- **`metaPricing`.** Muestra cómo Meta cobró el mensaje, no su estado de entrega. Es `null` hasta que Meta lo informa, y siempre `null` en números QR.
+
+## Webhook o endpoint de lectura
+
+Los webhooks avisan cada cambio en el momento: `message.sent`, `message.delivered`, `message.read` y `message.failed` (consulta [eventos de webhook](/es/api/webhooks/events)).
+
+Como un webhook puede reintentarse, los eventos pueden llegar fuera de orden. Manéjalos así:
+
+1. Guarda el estado solo si avanza, siguiendo el orden anterior.
+2. Si falta un evento o tienes dudas, llama a `GET /v1/messages/{id}` y usa su `status`.
+
+Al leer un mensaje de un número QR que sigue en `QUEUED` o `SENT`, el endpoint también consulta el estado más reciente antes de responder. En números oficiales, el estado proviene de los eventos que envía Meta.
+
+## Calendario de reintentos del webhook
+
+Si tu endpoint no acepta una entrega, se intenta de nuevo después de 10 s, 30 s, 2 min, 5 min, 10 min, 20 min y 30 min. Son 8 intentos en total en unos 67 minutos, así que un reinicio o deploy breve de tu lado no pierde eventos. Este calendario es el valor actual y puede cambiar.

@@ -1,0 +1,56 @@
+---
+title: "Sending limits and pacing"
+sidebarTitle: "Sending limits"
+description: "How Pilot Status paces outgoing messages on QR and official numbers, how a number ramps up after reconnecting, and when a queued message expires."
+---
+
+Pilot Status paces outgoing messages for you. You send as fast as your system needs; each number drains its own queue at a pace that keeps it healthy. This page explains that pace so you can plan campaigns and timeouts.
+
+<Note>
+The values below are the current defaults. They may change as we tune pacing, so treat them as planning figures, not fixed contracts.
+</Note>
+
+## QR numbers
+
+Messages from a [QR number](/guides/unofficial-numbers) leave one at a time, with a random pause of **5 to 9 seconds** between them. That works out to roughly **6 to 12 messages per minute** per number. The varied gap makes your number behave like a person typing, which is what keeps it in good standing with WhatsApp.
+
+A few sends skip that pause and go out first: one-time codes (OTP) and template tests.
+
+**Marketing messages** have an extra ceiling on QR numbers: at most **30 marketing messages per minute** per number. If you queue more, the rest wait for the next minute; nothing is dropped.
+
+## Official numbers
+
+[Official numbers](/concepts/official-vs-unofficial) do not get the random pause: Meta applies its own limits and does not penalize steady sending. Each official number has a ceiling of **300 messages per minute**. Above that, messages wait in the queue for the next minute.
+
+## After reconnecting
+
+When a number comes back after being disconnected, messages may have piled up while it was offline. Instead of releasing them all at once, Pilot Status ramps the number up for **30 minutes**, for every message category:
+
+| Time since reconnecting | Minimum gap between messages | About |
+| --- | --- | --- |
+| First 10 minutes | 30 seconds | 2 per minute |
+| Minutes 10 to 30 | 10 seconds | 6 per minute |
+| After 30 minutes | normal pacing | see above |
+
+A freshly paired number is the one WhatsApp watches most closely, so this ramp protects it. If you reconnect a number with a large backlog, expect the queue to take a while to drain.
+
+## Expiry of queued sends
+
+Every message can carry a deadline, `deliverUntil`. A message still waiting when its deadline passes is not sent: it becomes `FAILED` with error code `MESSAGE_EXPIRED` (see [Log Error Codes](/api/messages/log-error-codes)). This stops a stale reminder or an old code from arriving hours late.
+
+If you do not set `deliverUntil`, Pilot Status picks one by message type:
+
+| Message | Default deadline |
+| --- | --- |
+| Authentication (OTP) template | 2 minutes |
+| Utility template | 1 hour |
+| Marketing template | 4 hours |
+| Free-form message | 15 minutes |
+
+The deadline counts from the moment the message is due to go out: now, or the scheduled `deliverAt` time if you set one. Set your own `deliverUntil` on [Send message](/api/messages/send) when your message stays useful for longer (or shorter) than the default.
+
+## Planning a large send
+
+- Estimate time from the pace above: on a QR number, 1,000 messages take well over an hour.
+- Spread big campaigns over several numbers or over time instead of one burst.
+- Set `deliverUntil` to the last moment the message still makes sense, and watch for `MESSAGE_EXPIRED` in your [webhooks](/concepts/webhooks).
