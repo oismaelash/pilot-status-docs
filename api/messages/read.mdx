@@ -11,10 +11,14 @@ mode: "wide"
 POST https://pilotstatus.com.br/v1/messages/read
 ```
 
-Sends a WhatsApp **read receipt** (double blue tick) for the **last inbound message** of the conversation with `to` — marking that message and every earlier one as read **without sending a message**.
+Sends a WhatsApp **read receipt** (double blue tick) for the **last inbound message** of the conversation with `to` or `conversationId` — marking that message and every earlier one as read **without sending a message**.
 
 <Note>
   Best-effort: the request is accepted (`200`) even when there is nothing to confirm — check the `acked` field in the response.
+</Note>
+
+<Note>
+  Send `to` or `conversationId` (exactly one of the two). Marking as read also clears the conversation's unread count, just like opening it in the dashboard, so [`GET /v1/messages/unread`](/api/messages/unread) stops counting it.
 </Note>
 
 ## Headers
@@ -26,8 +30,12 @@ Sends a WhatsApp **read receipt** (double blue tick) for the **last inbound mess
 
 ## Body
 
-<ParamField body="to" type="string" required>
-  Destination phone in **E.164** or bare digits (e.g. `+5511999999999` or `5511999999999`) — the contact whose inbound messages to mark read.
+<ParamField body="to" type="string">
+  Destination phone in **E.164** or bare digits (e.g. `+5511999999999` or `5511999999999`) — the contact whose inbound messages to mark read. Send this or `conversationId`.
+</ParamField>
+
+<ParamField body="conversationId" type="string">
+  Conversation id, from [`GET /v1/conversations`](/api/conversations) or [`GET /v1/messages/unread`](/api/messages/unread). Useful for a contact whose phone you do not have. Send this or `to`.
 </ParamField>
 
 ## Example
@@ -37,6 +45,15 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/read" \
   -H "Content-Type: application/json" \
   -H "x-api-key: ps_your_key_here" \
   -d '{ "to": "5511999999999" }'
+```
+
+To mark a conversation by its id:
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/messages/read" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_key_here" \
+  -d '{ "conversationId": "cm4conv0000000000000000000" }'
 ```
 
 ## Response (200)
@@ -67,12 +84,13 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/read" \
 
 | Status | Meaning |
 | --- | --- |
-| `400` | Body that is not valid JSON, empty included (`code: INVALID_BODY` — see [Malformed JSON body](/api/overview#malformed-json-body)), missing `to`, or the key is not bound to a number (`code: NUMBER_NOT_FOUND`) |
+| `400` | Body that is not valid JSON, empty included (`code: INVALID_BODY` — see [Malformed JSON body](/api/overview#malformed-json-body)), a field that fails validation (see below), or the key is not bound to a number (`code: NUMBER_NOT_FOUND`) |
 | `400` | `to` that does not normalize to a phone number (`code: INVALID_DESTINATION`) |
+| `400` | Both `to` and `conversationId`, or neither (`code: INVALID_TARGET`) |
 | `401` | Missing/invalid credential (`{"error": "Invalid API key"}`) |
 | `403` | `TENANT_SCOPE_NOT_ALLOWED` — an account-wide key without `x-whatsapp-number-id`; `PERMISSION_DENIED` — OAuth/MCP token or account key whose role lacks `chat:read` |
-| `404` | No conversation with `to` (`code: CONVERSATION_NOT_FOUND`), or the key's number no longer exists (`code: NUMBER_NOT_FOUND`) |
+| `404` | No conversation with `to`, or a `conversationId` outside the key's number (`code: CONVERSATION_NOT_FOUND`), or the key's number no longer exists (`code: NUMBER_NOT_FOUND`) |
 
-Missing `to` is `400 {"error": "Validation failed", "details": {…}}`, without a `code`.
+A field of the wrong type (for example an empty `to`) is `400 {"error": "Validation failed", "details": {…}}`, without a `code`. Sending both `to` and `conversationId`, or neither, is `400 INVALID_TARGET`.
 
 Try it in the Playground: [Mark as read](/playground/messages/mark-as-read).
