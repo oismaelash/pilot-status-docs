@@ -1653,6 +1653,11 @@
                         "example": false
                       }
                     }
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "description": "Novo nome do número. Precisa ser um texto não vazio depois de remover os espaços (em branco responde 400 `INVALID_DISPLAY_NAME`). Renomeia o número do mesmo jeito que o painel; pode ir sozinho ou junto com os outros campos.",
+                    "example": "Support line"
                   }
                 }
               }
@@ -9244,7 +9249,7 @@
     "/v1/messages/read": {
       "post": {
         "summary": "Marcar como lida",
-        "description": "Envia confirmação de leitura (tique azul) da última mensagem recebida da conversa com `to`, sem enviar mensagem. Melhor esforço: 200 mesmo quando não há nada a confirmar — leia `acked` (e `reason` quando false: `NO_INBOUND_MESSAGE` ou `PII_RELAY_ONLY`).\n\n**Autenticação:** uma chave com escopo de número, ou uma chave da conta com o header `x-whatsapp-number-id` (senão 403 `TENANT_SCOPE_NOT_ALLOWED`). Tokens OAuth/MCP e chaves de conta também precisam de `chat:read` (AGENT, ADMIN ou OWNER).",
+        "description": "Envia confirmação de leitura (tique azul) da última mensagem recebida da conversa com `to`, sem enviar mensagem. Melhor esforço: 200 mesmo quando não há nada a confirmar — leia `acked` (e `reason` quando false: `NO_INBOUND_MESSAGE` ou `PII_RELAY_ONLY`). Envie exatamente um entre `to` e `conversationId` (de `GET /v1/conversations` ou `GET /v1/messages/unread`); os dois ou nenhum responde 400 `INVALID_TARGET`, e um `conversationId` fora do número da chave responde 404 `CONVERSATION_NOT_FOUND`. Marcar como lida também zera o contador de não lidas da conversa, como ao abrir a conversa no painel, e `GET /v1/messages/unread` deixa de contá-la.\n\n**Autenticação:** uma chave com escopo de número, ou uma chave da conta com o header `x-whatsapp-number-id` (senão 403 `TENANT_SCOPE_NOT_ALLOWED`). Tokens OAuth/MCP e chaves de conta também precisam de `chat:read` (AGENT, ADMIN ou OWNER).",
         "tags": [
           "Messages"
         ],
@@ -9258,13 +9263,15 @@
                 "properties": {
                   "to": {
                     "type": "string",
-                    "description": "Telefone do contato, E.164 ou só dígitos.",
+                    "description": "Telefone do contato, E.164 ou só dígitos. Exatamente um entre `to` e `conversationId`.",
                     "example": "5511999999999"
+                  },
+                  "conversationId": {
+                    "type": "string",
+                    "description": "Id da conversa, de `GET /v1/conversations` ou `GET /v1/messages/unread`. Exatamente um entre `to` e `conversationId`.",
+                    "example": "cm4conv0000000000000000000"
                   }
-                },
-                "required": [
-                  "to"
-                ]
+                }
               }
             }
           }
@@ -9331,7 +9338,7 @@
                         "formErrors": [],
                         "fieldErrors": {
                           "to": [
-                            "Required"
+                            "String must contain at least 1 character(s)"
                           ]
                         }
                       }
@@ -9356,6 +9363,13 @@
                     "value": {
                       "error": "The request body is not valid JSON | O corpo da requisição não é um JSON válido",
                       "code": "INVALID_BODY"
+                    }
+                  },
+                  "invalidTarget": {
+                    "summary": "INVALID_TARGET",
+                    "value": {
+                      "error": "Pass exactly one of to or conversationId | Informe exatamente um entre to e conversationId",
+                      "code": "INVALID_TARGET"
                     }
                   }
                 }
@@ -50404,7 +50418,7 @@
     "/v1/auth/chat-login/signup/complete": {
       "post": {
         "summary": "Login pelo chat: confirmar o segundo contato",
-        "description": "Público. Confere o código enviado por signup/contact. Depois de CHAT_LOGIN_SIGNUP_REQUIRED cria a conta; depois de CHAT_LOGIN_WHATSAPP_REQUIRED vincula o número de WhatsApp à conta existente. Retorna as chaves, ou um selectionToken e os workspaces para escolher (POST /v1/auth/chat-login/keys).",
+        "description": "Público. Confere o código enviado por signup/contact. Depois de CHAT_LOGIN_SIGNUP_REQUIRED cria a conta; depois de CHAT_LOGIN_WHATSAPP_REQUIRED vincula o número de WhatsApp à conta existente. Retorna as chaves, ou um selectionToken e os workspaces para escolher (POST /v1/auth/chat-login/keys). Quando a resposta traz `existingAccount: true`, o contato já pertencia a uma conta e a chamada entrou nela; nada novo foi criado.",
         "tags": [
           "Workspace"
         ],
@@ -50518,6 +50532,13 @@
                           }
                         }
                       }
+                    },
+                    "existingAccount": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ],
+                      "description": "Presente, sempre `true`, só quando o contato já pertencia a uma conta: você entrou nessa conta e nada novo foi criado. Ausente nos demais casos."
                     }
                   }
                 }

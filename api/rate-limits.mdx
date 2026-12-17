@@ -1,0 +1,46 @@
+---
+title: "Rate limits"
+sidebarTitle: "Rate limits"
+description: "Which Pilot Status API endpoints have request limits, what a 429 response looks like, and how to retry well."
+---
+
+Pilot Status sets request limits per endpoint, on the calls where a burst could cause harm (sending emails, charging a card, deleting messages). Sending messages is not limited by request count: your sends go into each number's queue and leave at the pace described in [Sending limits](/guides/sending-limits).
+
+<Note>
+The values below are the current defaults and may change. Build your client to read the `Retry-After` header instead of hard-coding these numbers.
+</Note>
+
+## Limits per endpoint
+
+| Endpoint | Limit | Counted per |
+| --- | --- | --- |
+| `POST /v1/messages/{id}/delete` | 60 per minute | number |
+| `POST /v1/webhooks/{id}/redeliver` | 10 per minute | workspace |
+| Plan and subscription changes (`POST /v1/subscription/plan`, `/v1/subscription/plan/downgrade`, `/v1/subscription/cancel`) | 10 per minute and 50 per day, shared | workspace |
+| `POST /v1/workspace/members` (invite) | 30 per hour per workspace, 3 per hour per invited email, 60 per hour per IP | see limit |
+| `POST /v1/workspace/members/{id}/resend` | 30 per hour per workspace, 3 per hour per invite, 60 per hour per IP | see limit |
+
+Invite limits are shared: a new invite and a resend count against the same workspace budget.
+
+## What a 429 looks like
+
+When you go over a limit, the API answers `429 Too Many Requests` with a `Retry-After` header (in seconds, at least `1`) and a JSON body:
+
+```json
+{
+  "error": "Too many billing requests; try again in a moment | Muitas requisições de cobrança; tente de novo em instantes",
+  "code": "RATE_LIMITED",
+  "retryAfterSeconds": 42
+}
+```
+
+Check `code` (`RATE_LIMITED`), not the `error` text: the message wording varies by endpoint. `retryAfterSeconds` in the body carries the same wait as the header.
+
+A few endpoints answer 429 for a reason other than request count, each with its own `code`. For example, `POST /v1/templates/sync` answers 429 with `Retry-After` while a sync of the same number is already running. Treat those the same way: wait, then try again.
+
+## Retrying well
+
+- **Wait for `Retry-After`.** Sleep at least that many seconds before the next attempt. Retrying sooner only spends more of the same window.
+- **Add a little jitter.** If several workers hit the limit together, a random extra second or two keeps them from all retrying at the same instant.
+- **Cap your retries.** After a few attempts, log and move on instead of looping.
+- **Spread daily work.** A day limit (like the 50 plan changes) does not reset with a short wait; if you hit it, try again the next day.

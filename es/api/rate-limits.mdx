@@ -1,0 +1,46 @@
+---
+title: "Límites de solicitudes"
+sidebarTitle: "Límites de solicitudes"
+description: "Qué endpoints de la API de Pilot Status tienen límite de solicitudes, cómo es una respuesta 429 y cómo reintentar bien."
+---
+
+Pilot Status define límites de solicitudes por endpoint, en las llamadas donde una ráfaga podría causar daño (enviar correos, cobrar una tarjeta, borrar mensajes). El envío de mensajes no está limitado por cantidad de solicitudes: tus envíos entran en la cola de cada número y salen al ritmo descrito en [Límites de envío](/es/guides/sending-limits).
+
+<Note>
+Los valores de abajo son los predeterminados actuales y pueden cambiar. Haz que tu cliente lea el encabezado `Retry-After` en lugar de fijar estos números en el código.
+</Note>
+
+## Límites por endpoint
+
+| Endpoint | Límite | Contado por |
+| --- | --- | --- |
+| `POST /v1/messages/{id}/delete` | 60 por minuto | número |
+| `POST /v1/webhooks/{id}/redeliver` | 10 por minuto | workspace |
+| Cambios de plan y suscripción (`POST /v1/subscription/plan`, `/v1/subscription/plan/downgrade`, `/v1/subscription/cancel`) | 10 por minuto y 50 por día, compartidos | workspace |
+| `POST /v1/workspace/members` (invitación) | 30 por hora por workspace, 3 por hora por correo invitado, 60 por hora por IP | ver límite |
+| `POST /v1/workspace/members/{id}/resend` | 30 por hora por workspace, 3 por hora por invitación, 60 por hora por IP | ver límite |
+
+Los límites de invitación son compartidos: una invitación nueva y un reenvío cuentan contra el mismo saldo del workspace.
+
+## Cómo es un 429
+
+Cuando superas un límite, la API responde `429 Too Many Requests` con el encabezado `Retry-After` (en segundos, como mínimo `1`) y un cuerpo JSON:
+
+```json
+{
+  "error": "Too many billing requests; try again in a moment | Muitas requisições de cobrança; tente de novo em instantes",
+  "code": "RATE_LIMITED",
+  "retryAfterSeconds": 42
+}
+```
+
+Revisa el `code` (`RATE_LIMITED`), no el texto de `error`: la redacción cambia según el endpoint. El `retryAfterSeconds` del cuerpo trae la misma espera que el encabezado.
+
+Algunos endpoints responden 429 por un motivo distinto a la cantidad de solicitudes, cada uno con su propio `code`. Por ejemplo, `POST /v1/templates/sync` responde 429 con `Retry-After` mientras ya corre una sincronización del mismo número. Trátalos igual: espera y vuelve a intentar.
+
+## Reintentar bien
+
+- **Respeta `Retry-After`.** Espera al menos esos segundos antes del siguiente intento. Reintentar antes solo consume más de la misma ventana.
+- **Agrega algo de aleatoriedad.** Si varios procesos llegan al límite juntos, uno o dos segundos extra al azar evitan que todos reintenten en el mismo instante.
+- **Limita los reintentos.** Tras algunos intentos, regístralo en el log y sigue adelante en lugar de quedarte en un bucle.
+- **Reparte el trabajo del día.** Un límite diario (como los 50 cambios de plan) no se reinicia con una espera corta; si lo alcanzas, intenta al día siguiente.

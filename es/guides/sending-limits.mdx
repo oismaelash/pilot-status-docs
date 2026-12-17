@@ -1,0 +1,56 @@
+---
+title: "Límites y ritmo de envío"
+sidebarTitle: "Límites de envío"
+description: "Cómo Pilot Status controla el ritmo de envío en números QR y oficiales, cómo un número vuelve de a poco tras reconectarse y cuándo expira un mensaje en cola."
+---
+
+Pilot Status controla el ritmo de los envíos por ti. Envías a la velocidad que tu sistema necesita; cada número vacía su propia cola a un ritmo que lo mantiene saludable. Esta página explica ese ritmo para que planifiques campañas y plazos.
+
+<Note>
+Los valores de abajo son los predeterminados actuales. Pueden cambiar a medida que ajustamos el ritmo, así que úsalos como referencia de planificación, no como valores fijos.
+</Note>
+
+## Números QR
+
+Los mensajes de un [número QR](/es/guides/unofficial-numbers) salen de a uno, con una pausa aleatoria de **5 a 9 segundos** entre ellos. Eso da unos **6 a 12 mensajes por minuto** por número. El intervalo variado hace que tu número se comporte como una persona escribiendo, y eso es lo que lo mantiene en buena situación con WhatsApp.
+
+Algunos envíos se saltan esa pausa y salen primero: códigos de un solo uso (OTP) y pruebas de plantilla.
+
+**Los mensajes de marketing** tienen un tope extra en números QR: como máximo **30 mensajes de marketing por minuto** por número. Si encolas más, el resto espera al minuto siguiente; nada se descarta.
+
+## Números oficiales
+
+Los [números oficiales](/es/concepts/official-vs-unofficial) no tienen la pausa aleatoria: Meta aplica sus propios límites y no penaliza el envío constante. Cada número oficial tiene un tope de **300 mensajes por minuto**. Por encima de eso, los mensajes esperan en la cola al minuto siguiente.
+
+## Después de reconectar
+
+Cuando un número vuelve tras estar desconectado, pueden haberse acumulado mensajes mientras estaba fuera. En lugar de liberarlos todos a la vez, Pilot Status acelera el número de a poco durante **30 minutos**, para cualquier categoría de mensaje:
+
+| Tiempo desde la reconexión | Intervalo mínimo entre mensajes | Aproximadamente |
+| --- | --- | --- |
+| Primeros 10 minutos | 30 segundos | 2 por minuto |
+| Minutos 10 a 30 | 10 segundos | 6 por minuto |
+| Después de 30 minutos | ritmo normal | ver arriba |
+
+Un número recién vinculado es el que WhatsApp observa con más atención, y esta rampa lo protege. Si reconectas un número con mucha cola, cuenta con que tardará un rato en vaciarse.
+
+## Expiración de envíos en cola
+
+Todo mensaje puede tener un plazo, `deliverUntil`. Un mensaje que sigue esperando cuando vence el plazo no se envía: pasa a `FAILED` con el código `MESSAGE_EXPIRED` (ver [Códigos de error del log](/es/api/messages/log-error-codes)). Así un recordatorio vencido o un código viejo no llega horas después.
+
+Si no defines `deliverUntil`, Pilot Status elige uno según el tipo de mensaje:
+
+| Mensaje | Plazo predeterminado |
+| --- | --- |
+| Plantilla de autenticación (OTP) | 2 minutos |
+| Plantilla de utilidad | 1 hora |
+| Plantilla de marketing | 4 horas |
+| Mensaje libre | 15 minutos |
+
+El plazo cuenta desde el momento en que el mensaje debía salir: ahora, o la hora programada en `deliverAt` si definiste una. Define tu propio `deliverUntil` en [Enviar mensaje](/es/api/messages/send) cuando el mensaje siga siendo útil por más (o menos) tiempo que el predeterminado.
+
+## Planificar un envío grande
+
+- Estima el tiempo con el ritmo de arriba: en un número QR, 1.000 mensajes tardan bastante más de una hora.
+- Reparte las campañas grandes entre varios números o a lo largo del tiempo, en lugar de un solo envío masivo.
+- Define `deliverUntil` como el último momento en que el mensaje aún tiene sentido y sigue `MESSAGE_EXPIRED` en tus [webhooks](/es/concepts/webhooks).
