@@ -1,0 +1,289 @@
+---
+title: "Phone line billing"
+sidebarTitle: "Billing"
+description: "Read what each phone line will cost next and who pays it, the history of every line charge and the wallet statement by product, and pay overdue lines or choose which of them to keep, with a two-step confirmation."
+mode: "wide"
+---
+
+# Phone line billing
+
+Five endpoints cover the money side of your phone lines: three reads and two writes that charge.
+
+| Endpoint | What it does | Permission |
+| --- | --- | --- |
+| [`GET /v1/phone-lines/billing/outlook`](#renewal-outlook) | Each open line's next renewal, who pays it, and whether the balance covers the next days. | `billing:read` |
+| [`GET /v1/phone-lines/billing/charges`](#line-charges) | Every charge of every line, newest first, paginated. | `billing:read` |
+| [`GET /v1/phone-lines/statement`](#wallet-statement-by-product) | The wallet statement with the product of each entry. | `billing:read` |
+| [`POST /v1/phone-lines/billing/retry`](#pay-overdue-lines) | Pay overdue lines now. | `phone_lines:purchase` + `billing:write` |
+| [`POST /v1/phone-lines/billing/keep`](#choose-which-lines-to-keep) | Keep some overdue lines and return the rest. | `phone_lines:purchase` + `billing:write` |
+
+<Note>
+  Every endpoint here takes a **tenant-scoped** credential only; a number key (or a per-number OAuth grant) gets `403 NUMBER_SCOPE_NOT_ALLOWED`. `billing:read` is held by the **Owner and Admins**. Money fields are **strings with 2 decimals**, in the `currency` that comes with them. The amounts in the examples below are placeholders: always read prices from the API. Responses carry `Cache-Control: no-store`.
+</Note>
+
+## Renewal outlook
+
+`GET https://pilotstatus.com.br/v1/phone-lines/billing/outlook` answers the question "will my lines renew?". No parameters.
+
+<CodeGroup>
+
+```bash cURL
+curl "https://pilotstatus.com.br/v1/phone-lines/billing/outlook" \
+  -H "x-api-key: ps_your_tenant_scoped_key"
+```
+
+```json Response (200)
+{
+  "balance": "50.00",
+  "currency": "BRL",
+  "hasCard": false,
+  "lookahead": { "days": 7, "lineCount": 2, "total": "60.00", "covered": 1, "short": true },
+  "lines": [
+    {
+      "id": "cmg5k2l1n0001pl8example9x",
+      "name": "Support SP",
+      "display": "(11) 4863-7200",
+      "status": "ACTIVE",
+      "price": "30.00",
+      "currency": "BRL",
+      "currentPeriodEnd": "2026-12-20T14:03:11.000Z",
+      "cancelAtPeriodEnd": false,
+      "amountDue": null,
+      "nextRenewalPayer": "WALLET"
+    }
+  ]
+}
+```
+
+</CodeGroup>
+
+| Field | Meaning |
+| --- | --- |
+| `balance`, `currency` | The prepaid wallet balance and its currency. |
+| `hasCard` | Whether the workspace has a saved card. Renewals fall back to it when the balance is not enough. |
+| `lookahead.days` | The window looked at, in days from now. |
+| `lookahead.lineCount`, `lookahead.total` | How many renewals fall in that window and what they add up to. |
+| `lookahead.covered` | How many of those renewals the balance pays, taken in date order. |
+| `lookahead.short` | `true` when the balance does not pay every renewal in the window **and** there is no saved card. Top up before the first `currentPeriodEnd` to keep the lines. |
+| `lines[]` | Open lines (`ACTIVE`, `PAYMENT_PENDING`, `SUSPENDED`): first the ones that will renew, by next renewal date, then the rest. Each has `id`, `name`, `display`, `status`, `price`, `currency`, `currentPeriodEnd`, `cancelAtPeriodEnd`, `amountDue` (what paying an overdue line now costs, otherwise `null`) and `nextRenewalPayer`. |
+| `nextRenewalPayer` | `WALLET`, `CARD`, `WALLET_AND_CARD` (the balance pays part and the card the rest) or `UNCOVERED`. `null` for a line that will not renew: an overdue line (pay it with [retry](#pay-overdue-lines)) or one cancelled at period end. |
+
+## Line charges
+
+`GET https://pilotstatus.com.br/v1/phone-lines/billing/charges` lists every charge of every line of the workspace (purchase and renewals, in any status), newest first.
+
+| Query | Rules |
+| --- | --- |
+| `limit` | 1 to 50, default 20. Any other value is `400 INVALID_QUERY`. |
+| `cursor` | The `nextCursor` of the previous page, unchanged. An invalid value is `400 INVALID_CURSOR`. |
+
+<CodeGroup>
+
+```bash cURL
+curl "https://pilotstatus.com.br/v1/phone-lines/billing/charges?limit=20" \
+  -H "x-api-key: ps_your_tenant_scoped_key"
+```
+
+```json Response (200)
+{
+  "charges": [
+    {
+      "lineId": "cmg5k2l1n0001pl8example9x",
+      "lineName": "Support SP",
+      "lineDisplay": "(11) 4863-7200",
+      "periodStart": "2026-11-01T14:03:11.000Z",
+      "periodEnd": "2026-12-01T14:03:11.000Z",
+      "amount": "30.00",
+      "currency": "BRL",
+      "status": "PAID",
+      "attempts": 1,
+      "failureReason": null,
+      "nextRetryAt": null,
+      "paidAt": "2026-11-01T15:00:02.000Z",
+      "createdAt": "2026-11-01T15:00:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</CodeGroup>
+
+`status` is `PENDING`, `PAID`, `FAILED` or `REFUNDED`. `failureReason` is a machine code for the last failed attempt (for example `INSUFFICIENT_CREDITS` or `NO_CARD`), otherwise `null`. `lineName` equals `lineDisplay` when the line has no name. `nextCursor` is `null` on the last page.
+
+## Wallet statement by product
+
+`GET https://pilotstatus.com.br/v1/phone-lines/statement` returns the wallet statement newest first, with the product of each entry, the same list as **Wallet → Statement** in the dashboard.
+
+| Query | Rules |
+| --- | --- |
+| `limit` | 1 to 500, default 100. Any other value is `400 INVALID_QUERY`. |
+
+```json Response (200)
+{
+  "entries": [
+    {
+      "type": "MONTHLY_DEBIT",
+      "product": "PHONE_LINES",
+      "amount": "-30.00",
+      "balanceAfter": "20.00",
+      "currency": "BRL",
+      "reason": null,
+      "createdAt": "2026-11-01T15:00:02.000Z"
+    }
+  ]
+}
+```
+
+`product` is `WHATSAPP` or `PHONE_LINES`. `reason` is a machine code when the entry has one, otherwise `null`. For cursor pagination and a product filter on the same ledger, see [`GET /v1/billing/wallet/transactions`](/api/wallet-and-card#wallet-balance-and-ledger).
+
+## Two-step confirmation
+
+The two writes below charge the wallet or the card, so each one runs in two calls:
+
+<Steps>
+  <Step title="Preview">
+    Send the body without `confirmToken`. Nothing is charged. The answer is `409 CONFIRMATION_REQUIRED` with a `preview` of what would happen, a single-use `confirmToken` and `expiresInSeconds` (300).
+  </Step>
+  <Step title="Confirm">
+    Send **the same body** plus `confirmToken`. The token is bound to the action, the body, the workspace and the key: change any of them and it is refused.
+  </Step>
+</Steps>
+
+When there is nothing to pay, the first call already answers `200 { "results": [] }`, with no token.
+
+Requirements for both writes:
+
+- **Workspace Owner** (`phone_lines:purchase`).
+- The key's **`billing:write`** permission, off on every key until the Owner turns it on under **API Keys**. An OAuth / MCP connection needs payments allowed on the consent screen. Without it: `403 BILLING_WRITE_NOT_ENABLED`.
+- A rate limit shared with the other billing writes: 10 per minute and 50 per day per workspace. Over it: `429 RATE_LIMITED` with `retryAfterSeconds` and a `Retry-After` header.
+
+## Pay overdue lines
+
+`POST https://pilotstatus.com.br/v1/phone-lines/billing/retry` charges the overdue lines (`PAYMENT_PENDING`, `SUSPENDED`) now: the wallet first, then the saved card for what is missing. It is the API version of **Pay … now** and **Pay for all**. Top up the wallet first when it is short.
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `lineId` | string, optional | Pay only this line. Omit to pay every overdue line. |
+| `confirmToken` | string, optional | The token from the preview. |
+
+<CodeGroup>
+
+```bash cURL (preview)
+curl -X POST "https://pilotstatus.com.br/v1/phone-lines/billing/retry" \
+  -H "x-api-key: ps_your_tenant_scoped_key" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+```json Response (409)
+{
+  "code": "CONFIRMATION_REQUIRED",
+  "error": "Confirm this charge: repeat the same call with confirmToken | Confirme esta cobrança: repita a mesma chamada com confirmToken",
+  "preview": {
+    "action": "retry_phone_line_charges",
+    "lines": [
+      { "id": "cmg5k2l1n0001pl8example9x", "name": "Support SP", "display": "(11) 4863-7200", "status": "SUSPENDED", "amountDue": "30.00", "currency": "BRL" }
+    ],
+    "total": "30.00",
+    "currency": "BRL"
+  },
+  "confirmToken": "pct1.example",
+  "expiresInSeconds": 300
+}
+```
+
+```bash cURL (confirm)
+curl -X POST "https://pilotstatus.com.br/v1/phone-lines/billing/retry" \
+  -H "x-api-key: ps_your_tenant_scoped_key" \
+  -H "Content-Type: application/json" \
+  -d '{ "confirmToken": "pct1.example" }'
+```
+
+```json Response (200)
+{
+  "results": [{ "lineId": "cmg5k2l1n0001pl8example9x", "outcome": "renewed" }]
+}
+```
+
+</CodeGroup>
+
+Each `outcome` is `renewed` (paid, the line is `ACTIVE` again), `failed` (the charge did not go through; top up or save a card and try again) or `skipped` (nothing was charged on this call: the line was no longer overdue, or a charge of it is already under way or scheduled). A `lineId` that is not a line of the workspace answers `404 LINE_NOT_FOUND`.
+
+## Choose which lines to keep
+
+`POST https://pilotstatus.com.br/v1/phone-lines/billing/keep` is the API version of **Choose which lines to keep**: every overdue line you **list** is charged now, and every overdue line you **do not list** is returned to the carrier now.
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `lineIds` | string array, required | Up to 100 ids, each an overdue line (`PAYMENT_PENDING` or `SUSPENDED`) of the workspace. An empty list keeps none, so it returns them all. |
+| `confirmToken` | string, optional | The token from the preview. |
+
+<Warning>
+  **A return cannot be undone.** The number stops being yours, there is no guarantee it can be bought back, and the line's code history is deleted. Read `preview.returned` before you confirm: those are the lines that will be returned. See [Cancel a line](/api/phone-lines/cancel).
+</Warning>
+
+<CodeGroup>
+
+```bash cURL (preview)
+curl -X POST "https://pilotstatus.com.br/v1/phone-lines/billing/keep" \
+  -H "x-api-key: ps_your_tenant_scoped_key" \
+  -H "Content-Type: application/json" \
+  -d '{ "lineIds": ["cmg5k2l1n0001pl8example9x"] }'
+```
+
+```json Response (409)
+{
+  "code": "CONFIRMATION_REQUIRED",
+  "error": "Confirm this charge: repeat the same call with confirmToken | Confirme esta cobrança: repita a mesma chamada com confirmToken",
+  "preview": {
+    "action": "keep_phone_lines",
+    "keep": [
+      { "id": "cmg5k2l1n0001pl8example9x", "name": "Support SP", "display": "(11) 4863-7200", "status": "SUSPENDED", "amountDue": "30.00", "currency": "BRL" }
+    ],
+    "returned": [
+      { "id": "cmg7p4q2r0003pl8example2z", "name": "(21) 3003-1000", "display": "(21) 3003-1000", "status": "PAYMENT_PENDING", "amountDue": "30.00", "currency": "BRL" }
+    ],
+    "total": "30.00",
+    "currency": "BRL",
+    "returnIsIrreversible": true
+  },
+  "confirmToken": "pct1.example",
+  "expiresInSeconds": 300
+}
+```
+
+```json Response (200, after confirming)
+{
+  "results": [
+    { "lineId": "cmg5k2l1n0001pl8example9x", "outcome": "renewed" },
+    { "lineId": "cmg7p4q2r0003pl8example2z", "outcome": "returned" }
+  ]
+}
+```
+
+</CodeGroup>
+
+Each `outcome` is `renewed`, `failed` (the charge did not go through; the line stays overdue), `returned` or `return_failed` (the carrier did not confirm the return; the line stays as it was, try again later). The ids are compared as a set, so their order and repeats do not matter.
+
+## Errors
+
+| Status | `code` | Endpoint | Meaning |
+| --- | --- | --- | --- |
+| `400` | `INVALID_QUERY` | statement, charges | `limit` out of range. |
+| `400` | `INVALID_CURSOR` | charges | `cursor` is not a `nextCursor` from this endpoint. |
+| `400` | `VALIDATION_FAILED` | retry, keep | `lineIds`, `lineId` or `confirmToken` has the wrong type; `fields` names it. |
+| `400` | `UNKNOWN_FIELDS` | retry, keep | A field the endpoint does not accept. |
+| `400` | `INVALID_SELECTION` | keep | A listed id is not an overdue line of this workspace. |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | all | Number-scoped key. Use the tenant-scoped key. |
+| `403` | `PERMISSION_DENIED` | all | Reads: role below Admin. Writes: not the workspace Owner. |
+| `403` | `BILLING_WRITE_NOT_ENABLED` | retry, keep | The key (or OAuth connection) has no `billing:write`. |
+| `403` | `CONFIRMATION_TOKEN_INVALID` | retry, keep | The token is not valid for this key. |
+| `404` | `LINE_NOT_FOUND` | retry | `lineId` is not a line of the workspace. |
+| `409` | `CONFIRMATION_REQUIRED` | retry, keep | First call: read `preview`, then confirm with `confirmToken`. |
+| `409` | `CONFIRMATION_TOKEN_USED` | retry, keep | The token was already used. Call again without it for a new preview. |
+| `409` | `CONFIRMATION_TOKEN_MISMATCH` | retry, keep | The body differs from the preview call. Repeat it exactly. |
+| `410` | `CONFIRMATION_TOKEN_EXPIRED` | retry, keep | More than 300 seconds passed. Call again without it. |
+| `429` | `RATE_LIMITED` | retry, keep | Too many billing writes. Wait `retryAfterSeconds`. |
+| `503` | `CONFIRMATION_STORE_UNAVAILABLE` | retry, keep | The token could not be checked. Nothing was charged and the token is still valid: retry in a moment. |
+| `500` | `INTERNAL_ERROR` | all | Unexpected failure. |

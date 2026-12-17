@@ -1,0 +1,289 @@
+---
+title: "Facturación de líneas telefónicas"
+sidebarTitle: "Facturación"
+description: "Consulta cuánto costará la próxima renovación de cada línea y quién la paga, el historial de cada cargo de línea y el extracto de la billetera por producto, y paga líneas impagas o elige cuáles conservar, con confirmación en dos pasos."
+mode: "wide"
+---
+
+# Facturación de líneas telefónicas
+
+Cinco endpoints cubren el lado del dinero de tus líneas telefónicas: tres lecturas y dos escrituras que cobran.
+
+| Endpoint | Qué hace | Permiso |
+| --- | --- | --- |
+| [`GET /v1/phone-lines/billing/outlook`](#perspectiva-de-renovaciones) | La próxima renovación de cada línea abierta, quién la paga y si el saldo cubre los próximos días. | `billing:read` |
+| [`GET /v1/phone-lines/billing/charges`](#cargos-de-las-líneas) | Todos los cargos de todas las líneas, del más reciente al más antiguo, paginados. | `billing:read` |
+| [`GET /v1/phone-lines/statement`](#extracto-de-la-billetera-por-producto) | El extracto de la billetera con el producto de cada movimiento. | `billing:read` |
+| [`POST /v1/phone-lines/billing/retry`](#pagar-líneas-impagas) | Paga ahora las líneas impagas. | `phone_lines:purchase` + `billing:write` |
+| [`POST /v1/phone-lines/billing/keep`](#elegir-qué-líneas-conservar) | Conserva algunas líneas impagas y devuelve el resto. | `phone_lines:purchase` + `billing:write` |
+
+<Note>
+  Todos los endpoints de esta página aceptan solo una credencial **con alcance de tenant**; una clave de número (o un permiso OAuth por número) recibe `403 NUMBER_SCOPE_NOT_ALLOWED`. `billing:read` lo tienen el **Owner y los Admins**. Los campos de dinero son **strings con 2 decimales**, en la `currency` que los acompaña. Los montos de los ejemplos son marcadores: lee siempre los precios desde la API. Las respuestas llevan `Cache-Control: no-store`.
+</Note>
+
+## Perspectiva de renovaciones
+
+`GET https://pilotstatus.com.br/v1/phone-lines/billing/outlook` responde a la pregunta "¿se renovarán mis líneas?". Sin parámetros.
+
+<CodeGroup>
+
+```bash cURL
+curl "https://pilotstatus.com.br/v1/phone-lines/billing/outlook" \
+  -H "x-api-key: ps_your_tenant_scoped_key"
+```
+
+```json Respuesta (200)
+{
+  "balance": "50.00",
+  "currency": "BRL",
+  "hasCard": false,
+  "lookahead": { "days": 7, "lineCount": 2, "total": "60.00", "covered": 1, "short": true },
+  "lines": [
+    {
+      "id": "cmg5k2l1n0001pl8example9x",
+      "name": "Support SP",
+      "display": "(11) 4863-7200",
+      "status": "ACTIVE",
+      "price": "30.00",
+      "currency": "BRL",
+      "currentPeriodEnd": "2026-12-20T14:03:11.000Z",
+      "cancelAtPeriodEnd": false,
+      "amountDue": null,
+      "nextRenewalPayer": "WALLET"
+    }
+  ]
+}
+```
+
+</CodeGroup>
+
+| Campo | Significado |
+| --- | --- |
+| `balance`, `currency` | El saldo prepago de la billetera y su moneda. |
+| `hasCard` | Si el workspace tiene una tarjeta guardada. Las renovaciones recurren a ella cuando el saldo no alcanza. |
+| `lookahead.days` | La ventana consultada, en días a partir de ahora. |
+| `lookahead.lineCount`, `lookahead.total` | Cuántas renovaciones caen en esa ventana y a cuánto suman. |
+| `lookahead.covered` | Cuántas de esas renovaciones paga el saldo, tomadas en orden de fecha. |
+| `lookahead.short` | `true` cuando el saldo no paga todas las renovaciones de la ventana **y** no hay tarjeta guardada. Recarga antes del primer `currentPeriodEnd` para conservar las líneas. |
+| `lines[]` | Líneas abiertas (`ACTIVE`, `PAYMENT_PENDING`, `SUSPENDED`): primero las que se renovarán, por fecha de próxima renovación, y después el resto. Cada una tiene `id`, `name`, `display`, `status`, `price`, `currency`, `currentPeriodEnd`, `cancelAtPeriodEnd`, `amountDue` (lo que cuesta pagar ahora una línea impaga, en otro caso `null`) y `nextRenewalPayer`. |
+| `nextRenewalPayer` | `WALLET`, `CARD`, `WALLET_AND_CARD` (el saldo paga una parte y la tarjeta el resto) o `UNCOVERED`. `null` para una línea que no se renovará: una línea impaga (págala con [retry](#pagar-líneas-impagas)) o una cancelada al final del período. |
+
+## Cargos de las líneas
+
+`GET https://pilotstatus.com.br/v1/phone-lines/billing/charges` lista todos los cargos de todas las líneas del workspace (compra y renovaciones, en cualquier estado), del más reciente al más antiguo.
+
+| Query | Reglas |
+| --- | --- |
+| `limit` | De 1 a 50, por defecto 20. Cualquier otro valor es `400 INVALID_QUERY`. |
+| `cursor` | El `nextCursor` de la página anterior, sin cambios. Un valor inválido es `400 INVALID_CURSOR`. |
+
+<CodeGroup>
+
+```bash cURL
+curl "https://pilotstatus.com.br/v1/phone-lines/billing/charges?limit=20" \
+  -H "x-api-key: ps_your_tenant_scoped_key"
+```
+
+```json Respuesta (200)
+{
+  "charges": [
+    {
+      "lineId": "cmg5k2l1n0001pl8example9x",
+      "lineName": "Support SP",
+      "lineDisplay": "(11) 4863-7200",
+      "periodStart": "2026-11-01T14:03:11.000Z",
+      "periodEnd": "2026-12-01T14:03:11.000Z",
+      "amount": "30.00",
+      "currency": "BRL",
+      "status": "PAID",
+      "attempts": 1,
+      "failureReason": null,
+      "nextRetryAt": null,
+      "paidAt": "2026-11-01T15:00:02.000Z",
+      "createdAt": "2026-11-01T15:00:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+</CodeGroup>
+
+`status` es `PENDING`, `PAID`, `FAILED` o `REFUNDED`. `failureReason` es un código de máquina del último intento fallido (por ejemplo `INSUFFICIENT_CREDITS` o `NO_CARD`), en otro caso `null`. `lineName` es igual a `lineDisplay` cuando la línea no tiene nombre. `nextCursor` es `null` en la última página.
+
+## Extracto de la billetera por producto
+
+`GET https://pilotstatus.com.br/v1/phone-lines/statement` devuelve el extracto de la billetera del más reciente al más antiguo, con el producto de cada movimiento: es la misma lista que **Wallet → Statement** en el panel.
+
+| Query | Reglas |
+| --- | --- |
+| `limit` | De 1 a 500, por defecto 100. Cualquier otro valor es `400 INVALID_QUERY`. |
+
+```json Respuesta (200)
+{
+  "entries": [
+    {
+      "type": "MONTHLY_DEBIT",
+      "product": "PHONE_LINES",
+      "amount": "-30.00",
+      "balanceAfter": "20.00",
+      "currency": "BRL",
+      "reason": null,
+      "createdAt": "2026-11-01T15:00:02.000Z"
+    }
+  ]
+}
+```
+
+`product` es `WHATSAPP` o `PHONE_LINES`. `reason` es un código de máquina cuando el movimiento lo tiene, en otro caso `null`. Para paginación con cursor y un filtro por producto sobre el mismo libro mayor, consulta [`GET /v1/billing/wallet/transactions`](/es/api/wallet-and-card#saldo-y-extracto-de-la-billetera).
+
+## Confirmación en dos pasos
+
+Las dos escrituras de abajo cobran de la billetera o de la tarjeta, así que cada una se ejecuta en dos llamadas:
+
+<Steps>
+  <Step title="Vista previa">
+    Envía el cuerpo sin `confirmToken`. No se cobra nada. La respuesta es `409 CONFIRMATION_REQUIRED` con un `preview` de lo que ocurriría, un `confirmToken` de un solo uso y `expiresInSeconds` (300).
+  </Step>
+  <Step title="Confirmar">
+    Envía **el mismo cuerpo** más `confirmToken`. El token queda ligado a la acción, el cuerpo, el workspace y la clave: si cambias cualquiera de ellos, se rechaza.
+  </Step>
+</Steps>
+
+Cuando no hay nada que pagar, la primera llamada ya responde `200 { "results": [] }`, sin token.
+
+Requisitos para ambas escrituras:
+
+- **Owner del workspace** (`phone_lines:purchase`).
+- El permiso **`billing:write`** de la clave, desactivado en todas las claves hasta que el Owner lo active en **API Keys**. Una conexión OAuth / MCP necesita que los pagos estén permitidos en la pantalla de consentimiento. Sin él: `403 BILLING_WRITE_NOT_ENABLED`.
+- Un límite de frecuencia compartido con las demás escrituras de facturación: 10 por minuto y 50 por día por workspace. Si lo superas: `429 RATE_LIMITED` con `retryAfterSeconds` y un encabezado `Retry-After`.
+
+## Pagar líneas impagas
+
+`POST https://pilotstatus.com.br/v1/phone-lines/billing/retry` cobra ahora las líneas impagas (`PAYMENT_PENDING`, `SUSPENDED`): primero la billetera y después la tarjeta guardada por lo que falte. Es la versión API de **Pay … now** y **Pay for all**. Recarga la billetera antes si el saldo no alcanza.
+
+| Campo | Tipo | Reglas |
+| --- | --- | --- |
+| `lineId` | string, opcional | Paga solo esta línea. Omítelo para pagar todas las líneas impagas. |
+| `confirmToken` | string, opcional | El token de la vista previa. |
+
+<CodeGroup>
+
+```bash cURL (vista previa)
+curl -X POST "https://pilotstatus.com.br/v1/phone-lines/billing/retry" \
+  -H "x-api-key: ps_your_tenant_scoped_key" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+```json Respuesta (409)
+{
+  "code": "CONFIRMATION_REQUIRED",
+  "error": "Confirm this charge: repeat the same call with confirmToken | Confirme esta cobrança: repita a mesma chamada com confirmToken",
+  "preview": {
+    "action": "retry_phone_line_charges",
+    "lines": [
+      { "id": "cmg5k2l1n0001pl8example9x", "name": "Support SP", "display": "(11) 4863-7200", "status": "SUSPENDED", "amountDue": "30.00", "currency": "BRL" }
+    ],
+    "total": "30.00",
+    "currency": "BRL"
+  },
+  "confirmToken": "pct1.example",
+  "expiresInSeconds": 300
+}
+```
+
+```bash cURL (confirmar)
+curl -X POST "https://pilotstatus.com.br/v1/phone-lines/billing/retry" \
+  -H "x-api-key: ps_your_tenant_scoped_key" \
+  -H "Content-Type: application/json" \
+  -d '{ "confirmToken": "pct1.example" }'
+```
+
+```json Respuesta (200)
+{
+  "results": [{ "lineId": "cmg5k2l1n0001pl8example9x", "outcome": "renewed" }]
+}
+```
+
+</CodeGroup>
+
+Cada `outcome` es `renewed` (pagada, la línea vuelve a estar `ACTIVE`), `failed` (el cargo no se completó; recarga o guarda una tarjeta e inténtalo de nuevo) o `skipped` (en esta llamada no se cobró nada: la línea ya no estaba impaga, o ya hay un cargo suyo en curso o programado). Un `lineId` que no es una línea del workspace responde `404 LINE_NOT_FOUND`.
+
+## Elegir qué líneas conservar
+
+`POST https://pilotstatus.com.br/v1/phone-lines/billing/keep` es la versión API de **Choose which lines to keep**: cada línea impaga que **incluyas en la lista** se cobra ahora, y cada línea impaga que **no incluyas** se devuelve ahora al operador.
+
+| Campo | Tipo | Reglas |
+| --- | --- | --- |
+| `lineIds` | array de strings, obligatorio | Hasta 100 ids, cada uno una línea impaga (`PAYMENT_PENDING` o `SUSPENDED`) del workspace. Una lista vacía no conserva ninguna, así que las devuelve todas. |
+| `confirmToken` | string, opcional | El token de la vista previa. |
+
+<Warning>
+  **Una devolución no se puede deshacer.** El número deja de ser tuyo, no hay garantía de que pueda volver a comprarse y se elimina el historial de códigos de la línea. Lee `preview.returned` antes de confirmar: esas son las líneas que se devolverán. Consulta [Cancelar una línea](/es/api/phone-lines/cancel).
+</Warning>
+
+<CodeGroup>
+
+```bash cURL (vista previa)
+curl -X POST "https://pilotstatus.com.br/v1/phone-lines/billing/keep" \
+  -H "x-api-key: ps_your_tenant_scoped_key" \
+  -H "Content-Type: application/json" \
+  -d '{ "lineIds": ["cmg5k2l1n0001pl8example9x"] }'
+```
+
+```json Respuesta (409)
+{
+  "code": "CONFIRMATION_REQUIRED",
+  "error": "Confirm this charge: repeat the same call with confirmToken | Confirme esta cobrança: repita a mesma chamada com confirmToken",
+  "preview": {
+    "action": "keep_phone_lines",
+    "keep": [
+      { "id": "cmg5k2l1n0001pl8example9x", "name": "Support SP", "display": "(11) 4863-7200", "status": "SUSPENDED", "amountDue": "30.00", "currency": "BRL" }
+    ],
+    "returned": [
+      { "id": "cmg7p4q2r0003pl8example2z", "name": "(21) 3003-1000", "display": "(21) 3003-1000", "status": "PAYMENT_PENDING", "amountDue": "30.00", "currency": "BRL" }
+    ],
+    "total": "30.00",
+    "currency": "BRL",
+    "returnIsIrreversible": true
+  },
+  "confirmToken": "pct1.example",
+  "expiresInSeconds": 300
+}
+```
+
+```json Respuesta (200, tras confirmar)
+{
+  "results": [
+    { "lineId": "cmg5k2l1n0001pl8example9x", "outcome": "renewed" },
+    { "lineId": "cmg7p4q2r0003pl8example2z", "outcome": "returned" }
+  ]
+}
+```
+
+</CodeGroup>
+
+Cada `outcome` es `renewed`, `failed` (el cargo no se completó; la línea sigue impaga), `returned` o `return_failed` (el operador no confirmó la devolución; la línea queda como estaba, inténtalo más tarde). Los ids se comparan como un conjunto, así que su orden y las repeticiones no importan.
+
+## Errores
+
+| Estado | `code` | Endpoint | Significado |
+| --- | --- | --- | --- |
+| `400` | `INVALID_QUERY` | statement, charges | `limit` fuera de rango. |
+| `400` | `INVALID_CURSOR` | charges | `cursor` no es un `nextCursor` de este endpoint. |
+| `400` | `VALIDATION_FAILED` | retry, keep | `lineIds`, `lineId` o `confirmToken` tiene un tipo incorrecto; `fields` lo indica. |
+| `400` | `UNKNOWN_FIELDS` | retry, keep | Un campo que el endpoint no acepta. |
+| `400` | `INVALID_SELECTION` | keep | Un id de la lista no es una línea impaga de este workspace. |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | todos | Clave con alcance de número. Usa la clave con alcance de tenant. |
+| `403` | `PERMISSION_DENIED` | todos | Lecturas: rol por debajo de Admin. Escrituras: no es el Owner del workspace. |
+| `403` | `BILLING_WRITE_NOT_ENABLED` | retry, keep | La clave (o la conexión OAuth) no tiene `billing:write`. |
+| `403` | `CONFIRMATION_TOKEN_INVALID` | retry, keep | El token no es válido para esta clave. |
+| `404` | `LINE_NOT_FOUND` | retry | `lineId` no es una línea del workspace. |
+| `409` | `CONFIRMATION_REQUIRED` | retry, keep | Primera llamada: lee `preview` y confirma con `confirmToken`. |
+| `409` | `CONFIRMATION_TOKEN_USED` | retry, keep | El token ya se usó. Llama de nuevo sin él para obtener una vista previa nueva. |
+| `409` | `CONFIRMATION_TOKEN_MISMATCH` | retry, keep | El cuerpo difiere del de la vista previa. Repítelo exactamente. |
+| `410` | `CONFIRMATION_TOKEN_EXPIRED` | retry, keep | Pasaron más de 300 segundos. Llama de nuevo sin él. |
+| `429` | `RATE_LIMITED` | retry, keep | Demasiadas escrituras de facturación. Espera `retryAfterSeconds`. |
+| `503` | `CONFIRMATION_STORE_UNAVAILABLE` | retry, keep | No se pudo comprobar el token. No se cobró nada y el token sigue siendo válido: reintenta en un momento. |
+| `500` | `INTERNAL_ERROR` | todos | Falla inesperada. |
