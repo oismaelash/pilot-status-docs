@@ -1,0 +1,76 @@
+---
+title: "Map for AI agents"
+sidebarTitle: "AI agent map"
+description: "Dated map for AI agents: canonical sources, availability target, limits, what only support does, which source wins when they disagree, and short answers to the most common questions."
+---
+
+Updated on 2026-12-17. Defaults and limits on this page may change: when in doubt, the API response and the OpenAPI specs are the source of truth.
+
+## What exists
+
+| Resource | Where |
+| --- | --- |
+| Service status page | https://status.pilotstatus.com.br |
+| Health check | `GET https://pilotstatus.com.br/api/health` (returns status and the running version) |
+| Changelog | [Changelog](/changelog) |
+| OpenAPI (English) | https://docs.pilotstatus.com.br/openapi.json |
+| OpenAPI (Portuguese) | https://docs.pilotstatus.com.br/openapi.pt.json |
+| OpenAPI (Spanish) | https://docs.pilotstatus.com.br/openapi.es.json |
+| Terms of Use | https://pilotstatus.com.br/terms |
+| Privacy Policy | https://pilotstatus.com.br/privacy |
+| Using AI tools with the docs | [AI / LLMs](/trust/llms) |
+
+## Availability, limits and prices
+
+- **Availability:** the **target** is 99.5% monthly availability for the API and the dashboard, measured on the status page. It is a target, not a guarantee: standard plans include no service credits. A dedicated SLA with credits exists only on a Custom contract. See [Service availability](/plans#service-availability).
+- **Sending pace:** per-number defaults, which may change. See [Sending limits](/guides/sending-limits).
+- **Rate limits:** there is no global request limit; some endpoints have their own. See [Rate limits](/api/rate-limits).
+- **Prices on request:** only the Custom plan is quoted by the team. Every other price is on [Plans](/plans).
+
+## What only support does
+
+No credential step needs support: every credential is shown in the dashboard or in an API response, and a lost one is regenerated, not recovered. Only these go through support: Code Mode enablement, reseller setup, reserve-card workspace, raising the workspace limit, Custom pricing, nota fiscal (Brazilian invoice) and refunds.
+
+## Beta
+
+No feature is in beta today.
+
+## When sources disagree
+
+- **Is the whole platform down?** Check the [status page](https://status.pilotstatus.com.br) and `GET https://pilotstatus.com.br/api/health` first.
+- **The state of one number or message:** (1) the live API response, such as `GET /v1/numbers/{id}/status`; (2) the OpenAPI specs; (3) these docs; (4) e-mails and notices. An e-mail never overrides the API.
+
+## Changes and deprecations
+
+Changes inside `/v1` are additive. A removal is announced in advance with `Deprecation` and `Sunset` response headers and in the [Changelog](/changelog). See [API lifecycle](/api/lifecycle).
+
+## Facts agents get wrong
+
+### `Authorization: Bearer` is accepted
+
+The preferred header is `x-api-key: ps_...`. A `ps_` key sent as `Authorization: Bearer ps_...` is also accepted. A Bearer token that is not a `ps_` key is treated as an OAuth token. If you send both headers, `x-api-key` wins. See [Authentication](/api/authentication).
+
+### A number key cannot create numbers
+
+A number key is a credential for the one number it was issued for. Calls that create a number (`POST /v1/numbers`, `POST /v1/numbers/meta`, `POST /v1/numbers/remote-pairing`) made with a number key return `403` with code `NUMBER_KEY_CANNOT_CREATE_NUMBER`. Use a workspace API key or an account API key (`ps_account_...`) to connect a new number.
+
+### Webhook deliveries are retried for about an hour
+
+A failed webhook delivery is tried up to 8 times in total. After the first attempt, the retries wait 10 s, 30 s, 2 min, 5 min, 10 min, 20 min and 30 min, about 67 minutes of waiting in all. A receiver restart or deploy shorter than that does not lose events.
+
+### The Free plan is 100 messages in total
+
+The Free plan includes 1 number and 100 messages in total for the life of the workspace. It is not a monthly or daily allowance: the counter does not reset. See [Plans](/dashboard/plans).
+
+## Common questions
+
+| Question | Answer |
+| --- | --- |
+| What is the SLA? | A 99.5% monthly availability target for the API and the dashboard, with no credits on standard plans. A dedicated SLA with credits is available only on a Custom contract. [Service availability](/plans#service-availability) |
+| How many messages per minute can I send? | `POST /v1/messages/send` has no request-rate limit; a `429` there means the plan quota ran out. Per number, QR numbers wait about 5 to 9 s between sends, and marketing sends are capped at 30/min per QR number and 300/min per official number. These are defaults that may change, and Meta's own limits apply on top. [Sending limits](/guides/sending-limits) |
+| Can a number key create another number? | No: it gets `403 NUMBER_KEY_CANNOT_CREATE_NUMBER`. Use a workspace key, an account key (`ps_account_...`) or OAuth. [Key types](/concepts/key-types) |
+| Bearer or `x-api-key`? | Both work. `x-api-key: ps_...` is preferred; `Authorization: Bearer ps_...` is accepted; a Bearer token that is not a `ps_` key is read as OAuth. [Authentication](/api/authentication) |
+| Does my end customer see the Pilot Status brand? | People who get your messages see only your WhatsApp number and profile. Under white label, the connect page can hide our footer, but Meta's signup window shows the Meta app name, Pilot Status. [White label and the Meta signup screen](/guides/white-label-meta-screen) |
+| If I delete it, is it really gone? | A deleted number stays in the trash for 30 days and can be restored. The workspace owner can remove it permanently at once, and that cannot be undone. Messages follow the number's retention mode. [Leaving Pilot Status](/trust/leaving), [Data retention](/trust/data-retention) |
+| What do I need support for? | No credential step. Only the acts listed in [What only support does](#what-only-support-does). |
+| Is the platform down right now? | Check https://status.pilotstatus.com.br and `GET https://pilotstatus.com.br/api/health`, which returns `ok` and the running `version`. |
