@@ -1,0 +1,153 @@
+---
+title: "Operaciones del número oficial: historial, chequeo de salud, verify token y consulta"
+sidebarTitle: "Operaciones del número oficial"
+description: "POST /v1/numbers/{id}/history-sync, POST /v1/numbers/{id}/meta-health-check, GET /v1/numbers/{id}/webhook-verify-token y POST /v1/numbers/meta/lookup: pedir de nuevo el historial de chats de un número en coexistencia, programar un chequeo de salud en Meta, leer de nuevo el verify token del webhook y comprobar un Phone Number ID y access token antes de registrar."
+mode: "wide"
+---
+
+# Operaciones del número oficial
+
+Estas cuatro rutas cubren el lado Meta de un **número oficial** (Cloud API) después de que se conecta, o justo antes. Son las mismas acciones que **Sync history**, **Refresh** y el botón de copiar el **Verify Token** en la pantalla [Números](/es/dashboard/numbers), y la comprobación de credenciales del formulario de conexión.
+
+| Ruta | Qué hace | Permiso |
+| --- | --- | --- |
+| [`POST /v1/numbers/{id}/history-sync`](#pedir-el-historial-de-chats-de-nuevo) | Pide a Meta el historial de chats de un número en coexistencia | `numbers:connect` (Owner o Admin) |
+| [`POST /v1/numbers/{id}/meta-health-check`](#programar-un-chequeo-de-salud-en-meta) | Programa un chequeo nuevo del número en Meta | `numbers:read` |
+| [`GET /v1/numbers/{id}/webhook-verify-token`](#leer-de-nuevo-el-verify-token-del-webhook) | Lee de nuevo el verify token y la URL de callback del webhook | `apikeys:reveal` (Owner), solo credencial de persona |
+| [`POST /v1/numbers/meta/lookup`](#comprobar-un-phone-number-id-y-access-token) | Comprueba un Phone Number ID y access token en Meta | `numbers:connect` (Owner o Admin), credencial del workspace |
+
+<Tip>
+  El `{id}` en `/v1/numbers/{id}` es el `id` del número: tómalo de [GET /v1/numbers](/es/api/numbers/list) o del botón **Copiar ID** de la pantalla **Números**. El nombre o el teléfono del número no funcionan ahí (`404 NUMBER_NOT_FOUND`).
+</Tip>
+
+Ninguna de estas rutas borra o cambia algo que tendrías que deshacer, así que ninguna pide token de confirmación. Con una clave de workspace (`ps_`) la comprobación de rol no aplica; por OAuth o con una clave de cuenta (`ps_account_`), el rol de la persona en el workspace debe incluir el permiso de la tabla, si no la llamada recibe `403 PERMISSION_DENIED`. Un token OAuth autorizado para otros números recibe `403 NUMBER_NOT_IN_GRANT`. Los errores llegan como `{ "error": "<inglés> | <portugués>", "code": "<CODE>" }` y toda respuesta tiene `Cache-Control: no-store`.
+
+## Pedir el historial de chats de nuevo
+
+`POST /v1/numbers/{id}/history-sync` pide a Meta que envíe de nuevo el historial de chats de un número en **coexistencia** (un número oficial que vino de la app WhatsApp Business). Sin cuerpo.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/cm0numberid000000000000000/history-sync" \
+  -H "x-api-key: ps_tu_token_aqui"
+```
+
+```json
+{ "requested": true }
+```
+
+`202` significa que Meta aceptó el pedido. El historial llega un poco después y se importa en segundo plano; léelo con [`GET /v1/messages/history`](/es/api/messages/history).
+
+Meta envía el historial de un número una sola vez, y solo en las primeras 24 horas después de la conexión. Cada rechazo tiene su propio código:
+
+| Estado | `code` | Significado |
+| --- | --- | --- |
+| `422` | `HISTORY_SYNC_NOT_SUPPORTED` | El número es un número QR, no un número oficial. Para un número QR, el historial se elige al conectar (**Bring this device's previous conversations**). |
+| `422` | `HISTORY_SYNC_NOT_AVAILABLE` | El número oficial no vino de la app WhatsApp Business, así que no hay historial que enviar. |
+| `422` | `HISTORY_SYNC_WINDOW_CLOSED` | La ventana de 24 horas después de la conexión ya cerró. |
+| `422` | `HISTORY_SYNC_LIMIT_REACHED` | El historial ya se entregó una vez y no se puede pedir de nuevo. |
+| `404` | `NUMBER_NOT_FOUND` | No existe ese número en este workspace. |
+| `500` | `INTERNAL_ERROR` | Meta respondió con un error inesperado. Inténtalo más tarde. |
+
+Requiere `numbers:connect` (Owner o Admin).
+
+## Programar un chequeo de salud en Meta
+
+`POST /v1/numbers/{id}/meta-health-check` pide un chequeo nuevo de la conexión de un número oficial en Meta, para que su salud muestre el estado actual sin esperar el próximo chequeo programado. Sin cuerpo.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/cm0numberid000000000000000/meta-health-check" \
+  -H "x-api-key: ps_tu_token_aqui"
+```
+
+```json
+{ "status": "queued" }
+```
+
+| `status` | Significado |
+| --- | --- |
+| `queued` | El chequeo quedó programado. El resultado aparece en la salud del número unos segundos después. |
+| `recently_checked` | El número se chequeó en los últimos 10 minutos, así que no se programó uno nuevo. La salud actual ya es reciente. |
+
+Los dos responden `202`. Lee el resultado con [`GET /v1/numbers/{id}`](/es/api/numbers/me) o en la pantalla [Números](/es/dashboard/numbers). Cada número se chequea como máximo una vez cada 10 minutos, así que llamar en bucle no trae datos más nuevos.
+
+| Estado | `code` | Significado |
+| --- | --- | --- |
+| `422` | `NOT_OFFICIAL_NUMBER` | El número es un número QR. El estado de su conexión está en [`GET /v1/numbers/{id}/status`](/es/api/numbers/status). |
+| `503` | `CHECK_UNAVAILABLE` | No se pudo programar el chequeo ahora. Inténtalo de nuevo en unos minutos. |
+| `404` | `NUMBER_NOT_FOUND` | No existe ese número en este workspace, o una clave de número vinculada a otro número. |
+
+Requiere `numbers:read`: la llamada solo vuelve a leer el número en Meta.
+
+## Leer de nuevo el verify token del webhook
+
+`GET /v1/numbers/{id}/webhook-verify-token` devuelve, de nuevo, el verify token de un número oficial conectado **con tus propias credenciales**, junto con la URL de callback que pegas a su lado en tu app de Meta. [`POST /v1/numbers/meta`](/es/api/numbers/create) devuelve ese par una vez, en `webhook`; esta ruta es cómo lo lees después.
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/cm0numberid000000000000000/webhook-verify-token" \
+  -H "Authorization: Bearer <oauth_access_token>"
+```
+
+```json
+{
+  "verifyToken": "<verify_token>",
+  "webhookUrl": "https://webhook.pilotstatus.com.br/api/meta/webhook"
+}
+```
+
+| Campo | Tipo | Descripción |
+| --- | --- | --- |
+| `verifyToken` | string o null | El valor para pegar en **Verify token** del webhook de tu app de Meta. `null` para un número sin verify token (un número QR, o un número conectado con Facebook). |
+| `webhookUrl` | string o null | La URL de callback. `null` cuando `verifyToken` es `null`. |
+
+Revelar una credencial tiene restricciones:
+
+- **Solo credencial de persona.** Llama con un token OAuth o una clave de cuenta (`ps_account_`). Una clave de workspace o de número no tiene una persona detrás y recibe `403 PERSON_CREDENTIAL_REQUIRED`.
+- **Solo el Owner.** La persona debe ser la dueña (Owner) del workspace (`apikeys:reveal`), comprobado con el rol actual; cualquier otra recibe `403 PERMISSION_DENIED`.
+- **Auditado.** Por OAuth, la persona debe seguir siendo Owner al momento de la llamada (`403 OAUTH_SECRET_REQUIRES_OWNER` si no), y la revelación se registra en el log de auditoría antes de que salga el token. Si el registro no se puede guardar, no se revela nada (`500 OAUTH_SECRET_AUDIT_UNAVAILABLE`). Consulta [Aprobar una app](/es/dashboard/account-access).
+
+Trata la respuesta como una contraseña: déjala fuera de logs y capturas de pantalla.
+
+| Estado | `code` | Significado |
+| --- | --- | --- |
+| `403` | `PERSON_CREDENTIAL_REQUIRED` | Llamada con una clave de workspace o de número. |
+| `403` | `PERMISSION_DENIED` | La persona no es la dueña (Owner) del workspace. |
+| `403` | `OAUTH_SECRET_REQUIRES_OWNER` | Por OAuth, la persona no es, o dejó de ser, Owner del workspace. |
+| `500` | `OAUTH_SECRET_AUDIT_UNAVAILABLE` | La revelación no se pudo registrar en la auditoría, así que no se reveló nada. Inténtalo de nuevo. |
+| `404` | `NUMBER_NOT_FOUND` | No existe ese número en este workspace. |
+
+## Comprobar un Phone Number ID y access token
+
+`POST /v1/numbers/meta/lookup` comprueba, antes de registrar un número oficial con [`POST /v1/numbers/meta`](/es/api/numbers/create), que un Phone Number ID y un access token funcionan juntos en Meta. La respuesta trae el teléfono y el nombre verificado que Meta tiene. No se guarda nada y el token nunca va a los logs.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/meta/lookup" \
+  -H "x-api-key: ps_tu_token_aqui" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "phoneId": "123456789012345",
+    "accessToken": "<meta_access_token>"
+  }'
+```
+
+<ParamField body="phoneId" type="string" required>
+  El Phone Number ID de tu app de Meta (**WhatsApp** → **API Setup**). Solo letras, dígitos, `_` y `-`.
+</ParamField>
+
+<ParamField body="accessToken" type="string" required>
+  El access token con el que vas a registrar el número.
+</ParamField>
+
+```json
+{
+  "displayPhoneNumber": "+55 11 99999-0000",
+  "verifiedName": "Acme Soporte"
+}
+```
+
+| Estado | `code` | Significado |
+| --- | --- | --- |
+| `400` | `VALIDATION_FAILED` | Falta `phoneId` o `accessToken`, o no es válido; `details` lista los campos. |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | Llamada con una credencial limitada a un número. Registrar un número nuevo requiere una credencial del workspace. |
+| `422` | `META_LOOKUP_FAILED` | Meta no aceptó este Phone Number ID y access token juntos. Revisa los dos e inténtalo de nuevo. |
+
+Requiere `numbers:connect` (Owner o Admin).
