@@ -15,6 +15,22 @@ Novedades de la plataforma Pilot Status: nuevas funciones de la API, cambios y c
   - **Refuerzo, sin correo de cambio incompatible:** `billing:write` + token de confirmación del servidor aplican a estas rutas por decisión del dueño (no se envía ningún correo de cambio incompatible).
 </Update>
 
+<Update label="2026-12-16" tags={["Dashboard"]}>
+  ## Panel de aplicaciones conectadas
+
+  - **Nuevo:** el perfil del workspace ahora tiene la pestaña **Aplicaciones conectadas** (**Perfil** → **Aplicaciones conectadas**, `/workspace-profile?tab=aplicativos`; `/connected-apps` la abre), con las apps y asistentes de IA conectados al workspace, quién concedió cada una, su acceso, cuándo se concedió y su último uso. **Cambiar acceso** cambia una app entre todo el workspace y números específicos; **Revocar** termina su acceso, y su siguiente llamada recibe `401 OAUTH_GRANT_REVOKED`. Owner y Admin ven y revocan todas las apps del workspace; los demás roles gestionan las apps que conectaron. [Aprobar una app](/es/dashboard/account-access)
+</Update>
+
+<Update label="2026-12-16" tags={["API","SDK","MCP","CLI"]}>
+  ## Cancela y reactiva una suscripción en /v1
+
+  - **Nuevo:** `POST /v1/subscription/cancel` cancela la suscripción de tarjeta del workspace al final del período pagado: deja de renovarse y el período pagado actual se mantiene. La primera llamada sin `confirmToken` no cambia nada y responde `409 CONFIRMATION_REQUIRED` con una `preview` (`action: "cancel_subscription"`, `plan`, `currentPeriodEnd`, `cancelAtPeriodEnd: true` y `reason` opcional) y un `confirmToken` de un solo uso válido por 300 segundos. Muestra la vista previa a la persona y repite el mismo cuerpo (el mismo `reason`) con `confirmToken` solo después de su OK explícito. El `reason` opcional se registra en el evento de cancelación y nunca se escribe en los logs simples. `200 { canceled: true, plan, currentPeriodEnd, cancelAtPeriodEnd: true }`.
+  - **Nuevo:** `DELETE /v1/subscription/cancel` reactiva una suscripción marcada como `CANCELLED` antes de que termine el período. Sin cuerpo y sin token de confirmación: deshace una cancelación. `200 { reactivated: true, plan, status: "ACTIVE", currentPeriodEnd, cancelAtPeriodEnd: false }`.
+  - **Solo suscripciones Stripe:** solo las suscripciones creadas en el checkout con tarjeta (Stripe) se pueden cancelar o reactivar mediante estas rutas; los planes con billetera o Pix reciben `400 NOT_STRIPE_SUBSCRIPTION`, FREE recibe `400 FREE_PLAN_NOT_CANCELABLE` y un workspace sin suscripción recibe `404 NO_SUBSCRIPTION`.
+  - **Permisos y límites:** credencial con alcance de tenant, rol `billing:manage` (Dueño del workspace), el permiso `billing:write` de la clave (desactivado por defecto; las conexiones OAuth deben permitir pagos en la pantalla de autorización) y 10 llamadas/min y 50/día por workspace. `POST` también requiere operaciones destructivas permitidas en la clave (`403 DESTRUCTIVE_OPERATIONS_BLOCKED` en caso contrario); `DELETE` es el deshacer y no se bloquea. Las rutas usan la confirmación del servidor y el mismo permiso `billing:write` de las otras escrituras de facturación; sin cambio incompatible.
+  - **En los clientes:** SDK de Node y SDK de Python `subscription.cancel(...)` y `subscription.reactivate()`; herramientas MCP `subscription_cancel` (con confirmación del servidor) y `subscription_reactivate`; n8n **Subscription** → **Cancel Subscription (Preview)**, **Cancel Subscription (Confirm)** y **Reactivate Subscription**; Skill/CLI `pilot-status run subscription_cancel` y `pilot-status run subscription_reactivate`. [Estado de la suscripción](/es/api/subscription)
+</Update>
+
 <Update label="2026-12-16" tags={["API","SDK","MCP","CLI"]}>
   ## Lee el estado completo de la suscripción de un workspace
 

@@ -4737,6 +4737,724 @@
         }
       }
     },
+    "/v1/subscription/cancel": {
+      "post": {
+        "summary": "Cancela la suscripción al final del período pagado (confirmación en dos pasos)",
+        "description": "Cancela al final del período pagado la suscripción de tarjeta (Stripe) del workspace: no se renueva y el período pagado actual se mantiene hasta `currentPeriodEnd`. Dos pasos:\n\n1. Llama sin `confirmToken`. No cambia nada. La respuesta es **409 `CONFIRMATION_REQUIRED`** con una `preview` (plan, fin del período actual, `cancelAtPeriodEnd: true` y el motivo opcional) y un `confirmToken` válido por 300 segundos.\n2. Muestra la vista previa a la persona y espera un OK explícito.\n3. Repite **el mismo cuerpo** más `confirmToken`. La suscripción se cancela y la respuesta es 200.\n\nNunca envíes el token sin el OK explícito de la persona. `reason` es opcional: sin espacios en los extremos, de 1 a 500 caracteres; se registra en el evento de facturación y nunca se escribe en los logs simples. Solo se pueden cancelar las suscripciones creadas en el checkout con tarjeta (Stripe): los planes con billetera o Pix reciben 400 `NOT_STRIPE_SUBSCRIPTION`; FREE recibe 400 `FREE_PLAN_NOT_CANCELABLE`.\n\nRequisitos: credencial con alcance de tenant; rol `billing:manage` (**Dueño**); el permiso `billing:write` de la clave activado (desactivado por defecto en toda clave; una conexión OAuth/MCP debe haber permitido pagos en la pantalla de autorización); operaciones destructivas permitidas en la clave. Límite: 10 llamadas por minuto y 50 por día por workspace, compartido con las otras escrituras de facturación.\n\n**Requiere una clave con alcance de tenant.**",
+        "tags": [
+          "Subscription"
+        ],
+        "operationId": "cancel_subscription",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "Envía `confirmToken` solo en la segunda llamada, después de que la persona aprobó la vista previa.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Motivo opcional en texto libre, sin espacios en los extremos; de 1 a 500 caracteres. Se registra con el evento de facturación y nunca se escribe en los logs simples."
+                  },
+                  "confirmToken": {
+                    "type": "string",
+                    "description": "Token de la vista previa 409. Omítelo en la primera llamada."
+                  }
+                }
+              },
+              "examples": {
+                "preview": {
+                  "summary": "1. preview",
+                  "value": {
+                    "reason": "Too expensive"
+                  }
+                },
+                "confirm": {
+                  "summary": "2. confirm",
+                  "value": {
+                    "reason": "Too expensive",
+                    "confirmToken": "pct1.eyJ0IjoxfQ.c2ln.MjAyNi0xMi0xTDEyOjAwOjAwLjAwMFo"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelada al final del período pagado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "canceled": {
+                      "type": "boolean"
+                    },
+                    "plan": {
+                      "type": "string"
+                    },
+                    "currentPeriodEnd": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "cancelAtPeriodEnd": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "canceled": true,
+                  "plan": "PREMIUM",
+                  "currentPeriodEnd": "2027-01-12T12:00:00.000Z",
+                  "cancelAtPeriodEnd": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido, plan FREE o suscripción que no es de Stripe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object"
+                    },
+                    "unknownFields": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "examples": {
+                  "VALIDATION_FAILED": {
+                    "summary": "VALIDATION_FAILED",
+                    "value": {
+                      "error": "Validation failed | Falha na validação",
+                      "code": "VALIDATION_FAILED",
+                      "details": {
+                        "fields": [
+                          "reason"
+                        ]
+                      }
+                    }
+                  },
+                  "UNKNOWN_FIELDS": {
+                    "summary": "UNKNOWN_FIELDS",
+                    "value": {
+                      "error": "Unknown field(s): note. This endpoint accepts only: reason, confirmToken. | Campo(s) desconhecido(s): note. Este endpoint aceita apenas: reason, confirmToken.",
+                      "code": "UNKNOWN_FIELDS",
+                      "unknownFields": [
+                        "note"
+                      ]
+                    }
+                  },
+                  "INVALID_BODY": {
+                    "summary": "INVALID_BODY",
+                    "value": {
+                      "error": "The request body is not valid JSON | O corpo da requisição não é um JSON válido",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "FREE_PLAN_NOT_CANCELABLE": {
+                    "summary": "FREE_PLAN_NOT_CANCELABLE",
+                    "value": {
+                      "error": "A FREE plan has no subscription to cancel or reactivate | Um plano FREE não tem assinatura para cancelar ou reativar",
+                      "code": "FREE_PLAN_NOT_CANCELABLE"
+                    }
+                  },
+                  "NOT_STRIPE_SUBSCRIPTION": {
+                    "summary": "NOT_STRIPE_SUBSCRIPTION",
+                    "value": {
+                      "error": "Only Stripe subscriptions can be cancelled or reactivated through the API | Apenas assinaturas Stripe podem ser canceladas ou reativadas pela API",
+                      "code": "NOT_STRIPE_SUBSCRIPTION"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API key ausente o inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permiso, opt-in de la clave, alcance, política destructiva o token inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "PERMISSION_DENIED": {
+                    "summary": "PERMISSION_DENIED",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (billing:manage).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  },
+                  "OWNER_KEY_REQUIRED": {
+                    "summary": "OWNER_KEY_REQUIRED",
+                    "value": {
+                      "error": "Only an API key created by the workspace owner can do this. | Só uma API key criada pelo dono do workspace pode fazer isso.",
+                      "code": "OWNER_KEY_REQUIRED"
+                    }
+                  },
+                  "BILLING_WRITE_NOT_ENABLED": {
+                    "summary": "BILLING_WRITE_NOT_ENABLED",
+                    "value": {
+                      "error": "This API key does not have the billing:write permission; the workspace owner must turn it on | Esta chave de API não tem a permissão billing:write; o dono do workspace precisa ativá-la",
+                      "code": "BILLING_WRITE_NOT_ENABLED"
+                    }
+                  },
+                  "BILLING_WRITE_NOT_ENABLED_OAUTH": {
+                    "summary": "BILLING_WRITE_NOT_ENABLED_OAUTH",
+                    "value": {
+                      "error": "This connection was not allowed to change billing; reconnect and allow payments on the consent screen | Esta conexão não recebeu permissão para alterar a cobrança; conecte de novo e permita pagamentos na tela de autorização",
+                      "code": "BILLING_WRITE_NOT_ENABLED"
+                    }
+                  },
+                  "NUMBER_SCOPE_NOT_ALLOWED": {
+                    "summary": "NUMBER_SCOPE_NOT_ALLOWED",
+                    "value": {
+                      "error": "This endpoint requires a tenant-scoped API key",
+                      "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                    }
+                  },
+                  "DESTRUCTIVE_OPERATIONS_BLOCKED": {
+                    "summary": "DESTRUCTIVE_OPERATIONS_BLOCKED",
+                    "value": {
+                      "error": "This API key blocks destructive operations (delete, disconnect, archive, overwrite). Allow them on the key in the dashboard (API Keys), or use another key | Esta chave de API bloqueia operações destrutivas (apagar, desconectar, arquivar, sobrescrever). Libere na chave no painel (API Keys), ou use outra chave",
+                      "code": "DESTRUCTIVE_OPERATIONS_BLOCKED",
+                      "operation": "POST /v1/subscription/cancel"
+                    }
+                  },
+                  "CONFIRMATION_TOKEN_INVALID": {
+                    "summary": "CONFIRMATION_TOKEN_INVALID",
+                    "value": {
+                      "error": "The confirmToken is not valid for this API key | O confirmToken não é válido para esta chave de API",
+                      "code": "CONFIRMATION_TOKEN_INVALID"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sin suscripción",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "No subscription found | Nenhuma assinatura encontrada",
+                  "code": "NO_SUBSCRIPTION"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Confirmación requerida (vista previa + token), ya cancelada o token rechazado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "preview": {
+                      "type": "object"
+                    },
+                    "confirmToken": {
+                      "type": "string"
+                    },
+                    "expiresInSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "examples": {
+                  "CONFIRMATION_REQUIRED": {
+                    "summary": "CONFIRMATION_REQUIRED",
+                    "value": {
+                      "code": "CONFIRMATION_REQUIRED",
+                      "error": "Confirm this cancellation: repeat the same call with confirmToken | Confirme este cancelamento: repita a mesma chamada com confirmToken",
+                      "preview": {
+                        "action": "cancel_subscription",
+                        "plan": "PREMIUM",
+                        "currentPeriodEnd": "2027-01-12T12:00:00.000Z",
+                        "cancelAtPeriodEnd": true,
+                        "reason": "Too expensive"
+                      },
+                      "confirmToken": "pct1.eyJ0IjoxfQ.c2ln.MjAyNi0xMi0xTDEyOjAwOjAwLjAwMFo",
+                      "expiresInSeconds": 300
+                    }
+                  },
+                  "ALREADY_CANCELLED": {
+                    "summary": "ALREADY_CANCELLED",
+                    "value": {
+                      "error": "Subscription is already cancelled | A assinatura já está cancelada",
+                      "code": "ALREADY_CANCELLED"
+                    }
+                  },
+                  "CONFIRMATION_TOKEN_USED": {
+                    "summary": "CONFIRMATION_TOKEN_USED",
+                    "value": {
+                      "error": "This confirmToken was already used; call again without it for a new preview | Este confirmToken já foi usado; chame de novo sem ele para uma nova prévia",
+                      "code": "CONFIRMATION_TOKEN_USED"
+                    }
+                  },
+                  "CONFIRMATION_TOKEN_MISMATCH": {
+                    "summary": "CONFIRMATION_TOKEN_MISMATCH",
+                    "value": {
+                      "error": "The confirmToken was issued for a different request; repeat exactly the body of the preview call | O confirmToken foi emitido para outra requisição; repita exatamente o corpo da chamada de prévia",
+                      "code": "CONFIRMATION_TOKEN_MISMATCH"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "El confirmToken expiró",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The confirmToken expired; call again without it to get a new preview | O confirmToken expirou; chame de novo sem ele para receber uma nova prévia",
+                  "code": "CONFIRMATION_TOKEN_EXPIRED"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de solicitudes alcanzado (10/min, 50/día por workspace)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many billing requests; try again in a moment | Muitas requisições de cobrança; tente de novo em instantes",
+                  "code": "RATE_LIMITED",
+                  "retryAfterSeconds": 42
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos a esperar antes de reintentar",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal server error | Erro interno do servidor",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "El almacén de confirmaciones no está disponible; nada cambió y el token no se usó",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The confirmation could not be verified right now; nothing was charged and the token was not used, retry in a moment | Não foi possível verificar a confirmação agora; nada foi cobrado e o token não foi usado, tente de novo em instantes",
+                  "code": "CONFIRMATION_STORE_UNAVAILABLE"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Reactivar una suscripción cancelada (deshacer)",
+        "description": "Reactiva una suscripción marcada como CANCELLED antes de que termine el período pagado, deshaciendo una cancelación. Sin cuerpo y sin token de confirmación. Solo se pueden reactivar las suscripciones creadas en el checkout con tarjeta (Stripe): los planes con billetera o Pix reciben 400 `NOT_STRIPE_SUBSCRIPTION`; FREE recibe 400 `FREE_PLAN_NOT_CANCELABLE`; una suscripción que no está cancelada recibe 409 `NOT_CANCELLED`.\n\nRequisitos: credencial con alcance de tenant; rol `billing:manage` (**Dueño**); el permiso `billing:write` de la clave activado (desactivado por defecto en toda clave; una conexión OAuth/MCP debe haber permitido pagos en la pantalla de autorización). Este DELETE deshace una cancelación y no lo bloquea la política de operaciones destructivas de la clave. Límite: 10 llamadas por minuto y 50 por día por workspace, compartido con las otras escrituras de facturación.\n\n**Requiere una clave con alcance de tenant.**",
+        "tags": [
+          "Subscription"
+        ],
+        "operationId": "reactivate_subscription",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reactivada antes del final del período pagado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reactivated": {
+                      "type": "boolean"
+                    },
+                    "plan": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ACTIVE"
+                      ]
+                    },
+                    "currentPeriodEnd": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "cancelAtPeriodEnd": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "reactivated": true,
+                  "plan": "PREMIUM",
+                  "status": "ACTIVE",
+                  "currentPeriodEnd": "2027-01-12T12:00:00.000Z",
+                  "cancelAtPeriodEnd": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Plan FREE o suscripción que no es de Stripe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "FREE_PLAN_NOT_CANCELABLE": {
+                    "summary": "FREE_PLAN_NOT_CANCELABLE",
+                    "value": {
+                      "error": "A FREE plan has no subscription to cancel or reactivate | Um plano FREE não tem assinatura para cancelar ou reativar",
+                      "code": "FREE_PLAN_NOT_CANCELABLE"
+                    }
+                  },
+                  "NOT_STRIPE_SUBSCRIPTION": {
+                    "summary": "NOT_STRIPE_SUBSCRIPTION",
+                    "value": {
+                      "error": "Only Stripe subscriptions can be cancelled or reactivated through the API | Apenas assinaturas Stripe podem ser canceladas ou reativadas pela API",
+                      "code": "NOT_STRIPE_SUBSCRIPTION"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "API key ausente o inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permiso, opt-in de la clave o alcance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "PERMISSION_DENIED": {
+                    "summary": "PERMISSION_DENIED",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (billing:manage).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  },
+                  "OWNER_KEY_REQUIRED": {
+                    "summary": "OWNER_KEY_REQUIRED",
+                    "value": {
+                      "error": "Only an API key created by the workspace owner can do this. | Só uma API key criada pelo dono do workspace pode fazer isso.",
+                      "code": "OWNER_KEY_REQUIRED"
+                    }
+                  },
+                  "BILLING_WRITE_NOT_ENABLED": {
+                    "summary": "BILLING_WRITE_NOT_ENABLED",
+                    "value": {
+                      "error": "This API key does not have the billing:write permission; the workspace owner must turn it on | Esta chave de API não tem a permissão billing:write; o dono do workspace precisa ativá-la",
+                      "code": "BILLING_WRITE_NOT_ENABLED"
+                    }
+                  },
+                  "BILLING_WRITE_NOT_ENABLED_OAUTH": {
+                    "summary": "BILLING_WRITE_NOT_ENABLED_OAUTH",
+                    "value": {
+                      "error": "This connection was not allowed to change billing; reconnect and allow payments on the consent screen | Esta conexão não recebeu permissão para alterar a cobrança; conecte de novo e permita pagamentos na tela de autorização",
+                      "code": "BILLING_WRITE_NOT_ENABLED"
+                    }
+                  },
+                  "NUMBER_SCOPE_NOT_ALLOWED": {
+                    "summary": "NUMBER_SCOPE_NOT_ALLOWED",
+                    "value": {
+                      "error": "This endpoint requires a tenant-scoped API key",
+                      "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Sin suscripción",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "No subscription found | Nenhuma assinatura encontrada",
+                  "code": "NO_SUBSCRIPTION"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "La suscripción no está cancelada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Subscription is not cancelled | A assinatura não está cancelada",
+                  "code": "NOT_CANCELLED"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de solicitudes alcanzado (10/min, 50/día por workspace)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many billing requests; try again in a moment | Muitas requisições de cobrança; tente de novo em instantes",
+                  "code": "RATE_LIMITED",
+                  "retryAfterSeconds": 42
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Segundos a esperar antes de reintentar",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "Inglés | Portugués"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal server error | Erro interno do servidor",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/subscription/extra-numbers": {
       "get": {
         "summary": "Vista previa de la compra de un número extra (On Demand)",
