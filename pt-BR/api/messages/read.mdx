@@ -11,10 +11,14 @@ mode: "wide"
 POST https://pilotstatus.com.br/v1/messages/read
 ```
 
-Envia um **recibo de leitura** (tique azul duplo) para a **última mensagem recebida** da conversa com `to` — marcando essa e todas as anteriores como lidas **sem enviar mensagem**.
+Envia um **recibo de leitura** (tique azul duplo) para a **última mensagem recebida** da conversa com `to` ou `conversationId` — marcando essa e todas as anteriores como lidas **sem enviar mensagem**.
 
 <Note>
   Melhor-esforço: a requisição é aceita (`200`) mesmo quando não há o que confirmar — verifique o campo `acked` na resposta.
+</Note>
+
+<Note>
+  Envie `to` ou `conversationId` (exatamente um dos dois). Marcar como lida também zera o contador de não lidas da conversa, como ao abrir a conversa no painel, e [`GET /v1/messages/unread`](/pt-BR/api/messages/unread) deixa de contá-la.
 </Note>
 
 ## Cabeçalhos
@@ -26,8 +30,12 @@ Envia um **recibo de leitura** (tique azul duplo) para a **última mensagem rece
 
 ## Corpo
 
-<ParamField body="to" type="string" required>
-  Telefone do contato em **E.164** ou só dígitos (ex.: `+5511999999999` ou `5511999999999`) — cujas mensagens recebidas marcar como lidas.
+<ParamField body="to" type="string">
+  Telefone do contato em **E.164** ou só dígitos (ex.: `+5511999999999` ou `5511999999999`) — cujas mensagens recebidas marcar como lidas. Envie este ou `conversationId`.
+</ParamField>
+
+<ParamField body="conversationId" type="string">
+  Id da conversa, de [`GET /v1/conversations`](/pt-BR/api/conversations) ou [`GET /v1/messages/unread`](/pt-BR/api/messages/unread). Útil para um contato cujo telefone você não tem. Envie este ou `to`.
 </ParamField>
 
 ## Exemplo
@@ -37,6 +45,15 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/read" \
   -H "Content-Type: application/json" \
   -H "x-api-key: ps_sua_chave_aqui" \
   -d '{ "to": "5511999999999" }'
+```
+
+Para marcar uma conversa pelo id:
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/messages/read" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_sua_chave_aqui" \
+  -d '{ "conversationId": "cm4conv0000000000000000000" }'
 ```
 
 ## Resposta (200)
@@ -67,12 +84,13 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/read" \
 
 | Status | Significado |
 | --- | --- |
-| `400` | Corpo que não é JSON válido, inclusive vazio (`code: INVALID_BODY` — veja [Corpo JSON malformado](/pt-BR/api/overview#corpo-json-malformado)), `to` ausente, ou a chave não está vinculada a um número (`code: NUMBER_NOT_FOUND`) |
+| `400` | Corpo que não é JSON válido, inclusive vazio (`code: INVALID_BODY` — veja [Corpo JSON malformado](/pt-BR/api/overview#corpo-json-malformado)), campo com tipo inválido na validação (veja abaixo), ou a chave não está vinculada a um número (`code: NUMBER_NOT_FOUND`) |
 | `400` | `to` que não se normaliza para um telefone (`code: INVALID_DESTINATION`) |
+| `400` | `to` e `conversationId` juntos, ou nenhum dos dois (`code: INVALID_TARGET`) |
 | `401` | Credencial ausente/inválida (`{"error": "Invalid API key"}`) |
 | `403` | `TENANT_SCOPE_NOT_ALLOWED` — chave da conta sem `x-whatsapp-number-id`; `PERMISSION_DENIED` — token OAuth/MCP ou chave de conta cujo papel não tem `chat:read` |
-| `404` | Nenhuma conversa com `to` (`code: CONVERSATION_NOT_FOUND`), ou o número da chave não existe mais (`code: NUMBER_NOT_FOUND`) |
+| `404` | Nenhuma conversa com `to`, ou um `conversationId` fora do número da chave (`code: CONVERSATION_NOT_FOUND`), ou o número da chave não existe mais (`code: NUMBER_NOT_FOUND`) |
 
-`to` ausente dá `400 {"error": "Validation failed", "details": {…}}`, sem `code`.
+Um campo com tipo inválido (por exemplo, `to` vazio) dá `400 {"error": "Validation failed", "details": {…}}`, sem `code`. Enviar `to` e `conversationId` juntos, ou nenhum dos dois, dá `400 INVALID_TARGET`.
 
 Teste no Playground: [Marcar como lida](/pt-BR/playground/messages/mark-as-read).

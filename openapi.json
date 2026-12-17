@@ -1658,6 +1658,11 @@
                         "example": false
                       }
                     }
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "description": "New name of the number. Must be a non-empty text once trimmed (blank answers 400 `INVALID_DISPLAY_NAME`). Renames the number the same way the dashboard does; it can be sent alone or together with the other fields.",
+                    "example": "Support line"
                   }
                 }
               }
@@ -9249,7 +9254,7 @@
     "/v1/messages/read": {
       "post": {
         "summary": "Mark as read",
-        "description": "Sends a read receipt (blue ticks) for the last inbound message of the conversation with `to`, without sending a message. Best-effort: 200 even when there is nothing to acknowledge — read `acked` (and `reason` when false: `NO_INBOUND_MESSAGE` or `PII_RELAY_ONLY`).\n\n**Auth:** a number-scoped key, or an account-wide key with the `x-whatsapp-number-id` header (else 403 `TENANT_SCOPE_NOT_ALLOWED`). OAuth/MCP tokens and account keys also need `chat:read` (AGENT, ADMIN or OWNER).",
+        "description": "Sends a read receipt (blue ticks) for the last inbound message of the conversation with `to`, without sending a message. Best-effort: 200 even when there is nothing to acknowledge — read `acked` (and `reason` when false: `NO_INBOUND_MESSAGE` or `PII_RELAY_ONLY`). Send exactly one of `to` or `conversationId` (from `GET /v1/conversations` or `GET /v1/messages/unread`); both or neither answers 400 `INVALID_TARGET`, and a `conversationId` outside the key's number answers 404 `CONVERSATION_NOT_FOUND`. Marking as read also zeroes the conversation's unread count, just like opening it in the dashboard, so `GET /v1/messages/unread` stops counting it.\n\n**Auth:** a number-scoped key, or an account-wide key with the `x-whatsapp-number-id` header (else 403 `TENANT_SCOPE_NOT_ALLOWED`). OAuth/MCP tokens and account keys also need `chat:read` (AGENT, ADMIN or OWNER).",
         "tags": [
           "Messages"
         ],
@@ -9263,13 +9268,15 @@
                 "properties": {
                   "to": {
                     "type": "string",
-                    "description": "The contact's phone, E.164 or bare digits.",
+                    "description": "The contact's phone, E.164 or bare digits. Exactly one of `to` or `conversationId`.",
                     "example": "5511999999999"
+                  },
+                  "conversationId": {
+                    "type": "string",
+                    "description": "Conversation id, from `GET /v1/conversations` or `GET /v1/messages/unread`. Exactly one of `to` or `conversationId`.",
+                    "example": "cm4conv0000000000000000000"
                   }
-                },
-                "required": [
-                  "to"
-                ]
+                }
               }
             }
           }
@@ -9336,7 +9343,7 @@
                         "formErrors": [],
                         "fieldErrors": {
                           "to": [
-                            "Required"
+                            "String must contain at least 1 character(s)"
                           ]
                         }
                       }
@@ -9361,6 +9368,13 @@
                     "value": {
                       "error": "The request body is not valid JSON | O corpo da requisição não é um JSON válido",
                       "code": "INVALID_BODY"
+                    }
+                  },
+                  "invalidTarget": {
+                    "summary": "INVALID_TARGET",
+                    "value": {
+                      "error": "Pass exactly one of to or conversationId | Informe exatamente um entre to e conversationId",
+                      "code": "INVALID_TARGET"
                     }
                   }
                 }
@@ -50409,7 +50423,7 @@
     "/v1/auth/chat-login/signup/complete": {
       "post": {
         "summary": "Chat login: confirm the second contact",
-        "description": "Public. Checks the code sent by signup/contact. After CHAT_LOGIN_SIGNUP_REQUIRED it creates the account; after CHAT_LOGIN_WHATSAPP_REQUIRED it links the WhatsApp number to the existing account. Returns keys, or a selectionToken and the workspaces to choose from (POST /v1/auth/chat-login/keys).",
+        "description": "Public. Checks the code sent by signup/contact. After CHAT_LOGIN_SIGNUP_REQUIRED it creates the account; after CHAT_LOGIN_WHATSAPP_REQUIRED it links the WhatsApp number to the existing account. Returns keys, or a selectionToken and the workspaces to choose from (POST /v1/auth/chat-login/keys). When the response carries `existingAccount: true`, the contact already belonged to an account and the call signed into it; nothing new was created.",
         "tags": [
           "Workspace"
         ],
@@ -50523,6 +50537,13 @@
                           }
                         }
                       }
+                    },
+                    "existingAccount": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ],
+                      "description": "Present, always `true`, only when the contact already belonged to an account: you were signed into that account and nothing new was created. Absent otherwise."
                     }
                   }
                 }
