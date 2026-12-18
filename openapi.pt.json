@@ -52900,6 +52900,712 @@
           }
         }
       }
+    },
+    "/v1/billing/card": {
+      "get": {
+        "summary": "Ler o cartão salvo",
+        "description": "Somente leitura. Retorna os campos de exibição do cartão que paga as cobranças do workspace: bandeira, 4 últimos dígitos e validade. Nunca o número completo. `shared: true` quando o workspace não tem cartão próprio e as cobranças usam o cartão compartilhado com outro workspace. Quando os detalhes do cartão não podem ser lidos no momento, `hasCard` continua `true` e os campos de exibição vêm `null`.\n\nPapel com chave de conta ou token OAuth: **Owner ou Admin** (`billing:read`).\n\n**Requer uma chave com escopo de workspace.**",
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "get_billing_card",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Só com chave de conta (`ps_account_`): o workspace em que agir, de `GET /v1/workspaces`. Sem isso, uma chave de conta recebe `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Campos de exibição do cartão salvo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hasCard": {
+                      "type": "boolean",
+                      "description": "Se o workspace tem cartão para cobrança (próprio ou compartilhado)."
+                    },
+                    "shared": {
+                      "type": "boolean",
+                      "description": "`true` quando o cartão é do workspace com o qual este compartilha o cartão."
+                    },
+                    "brand": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "example": "visa",
+                      "description": "Bandeira do cartão, em minúsculas."
+                    },
+                    "last4": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "example": "4242",
+                      "description": "4 últimos dígitos."
+                    },
+                    "expMonth": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "example": 8,
+                      "description": "Mês de validade (1 a 12)."
+                    },
+                    "expYear": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "example": 2029,
+                      "description": "Ano de validade."
+                    }
+                  }
+                },
+                "example": {
+                  "hasCard": true,
+                  "shared": false,
+                  "brand": "visa",
+                  "last4": "4242",
+                  "expMonth": 8,
+                  "expYear": 2029
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente, inválida ou revogada."
+          },
+          "403": {
+            "description": "`NUMBER_SCOPE_NOT_ALLOWED` (credencial de número) ou `PERMISSION_DENIED` (papel abaixo de Admin)."
+          }
+        }
+      }
+    },
+    "/v1/billing/events": {
+      "get": {
+        "summary": "Listar o histórico de cobrança",
+        "description": "Somente leitura. A linha do tempo de cobrança do workspace, da mais recente para a mais antiga, a mesma lista da aba Histórico do painel: cobranças, renovações, compras de pacote, cobranças e ciclo de vida das linhas telefônicas e créditos de indicação. `amount` é uma string com duas casas decimais ou `null`. A resposta omite ids de linha, referências de pagamento e metadados.\n\nPapel com chave de conta ou token OAuth: **Owner ou Admin** (`billing:read`).\n\n**Requer uma chave com escopo de workspace.**",
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "list_billing_events",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "example": 50,
+            "description": "Tamanho da página, de 1 a 100 (padrão 50). Qualquer outro valor é `400 INVALID_QUERY`."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGJlX2V4YW1wbGU",
+            "description": "Cursor opaco: o `nextCursor` da resposta anterior, sem alteração. Um valor inválido é `400 INVALID_CURSOR`."
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Só com chave de conta (`ps_account_`): o workspace em que agir, de `GET /v1/workspaces`. Sem isso, uma chave de conta recebe `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Uma página de eventos de cobrança",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "description": "Eventos de cobrança, do mais recente para o mais antigo.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "example": "SUBSCRIPTION_RENEWED",
+                            "description": "Tipo do evento, por exemplo `SUBSCRIPTION_RENEWED` ou `CREDITS_PURCHASED`."
+                          },
+                          "status": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "example": "COMPLETED",
+                            "description": "Status do evento, por exemplo `COMPLETED`."
+                          },
+                          "planType": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "example": "STARTER",
+                            "description": "Plano do evento, quando houver."
+                          },
+                          "amount": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Valor como string com duas casas decimais, ou `null`.",
+                            "example": "49.90"
+                          },
+                          "currency": {
+                            "type": "string",
+                            "description": "Moeda do workspace (`BRL` ou `USD`).",
+                            "example": "BRL"
+                          },
+                          "billingInterval": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "example": "MONTHLY",
+                            "description": "Intervalo de cobrança, quando houver."
+                          },
+                          "occurredAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "Instante ISO 8601 do evento."
+                          },
+                          "phoneLine": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "A linha telefônica do item: o `name` e o número formatado `display`.",
+                            "properties": {
+                              "name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "example": "Support line"
+                              },
+                              "display": {
+                                "type": "string",
+                                "example": "+55 11 4000-1234"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Cursor opaco da próxima página: envie de volta como `cursor` sem alteração. `null` na última página.",
+                      "example": "MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGJlX2V4YW1wbGU"
+                    }
+                  }
+                },
+                "example": {
+                  "events": [
+                    {
+                      "type": "SUBSCRIPTION_RENEWED",
+                      "status": "COMPLETED",
+                      "planType": "STARTER",
+                      "amount": "49.90",
+                      "currency": "BRL",
+                      "billingInterval": "MONTHLY",
+                      "occurredAt": "2026-12-16T10:00:00.000Z"
+                    }
+                  ],
+                  "nextCursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_QUERY` (`limit` ou `months` inválido) ou `INVALID_CURSOR`."
+          },
+          "401": {
+            "description": "Credencial ausente, inválida ou revogada."
+          },
+          "403": {
+            "description": "`NUMBER_SCOPE_NOT_ALLOWED` (credencial de número) ou `PERMISSION_DENIED` (papel abaixo de Admin)."
+          }
+        }
+      }
+    },
+    "/v1/billing/invoices": {
+      "get": {
+        "summary": "Listar faturas e recibos",
+        "description": "Somente leitura. Uma linha por cobrança quitada (plano, cobrança mensal da carteira, números extras, pacotes de mensagens, recargas da carteira, linhas telefônicas), da mais recente para a mais antiga, a mesma lista de recibos e faturas do painel. Linhas com `hasDocument: true` têm documento para baixar: leia a URL com `GET /v1/billing/invoices/{id}/link`.\n\nPapel com chave de conta ou token OAuth: **Owner ou Admin** (`billing:read`).\n\n**Requer uma chave com escopo de workspace.**",
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "list_billing_invoices",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            },
+            "example": 20,
+            "description": "Tamanho da página, de 1 a 50 (padrão 20). Qualquer outro valor é `400 INVALID_QUERY`."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGJlX2V4YW1wbGU",
+            "description": "Cursor opaco: o `nextCursor` da resposta anterior, sem alteração. Um valor inválido é `400 INVALID_CURSOR`."
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Só com chave de conta (`ps_account_`): o workspace em que agir, de `GET /v1/workspaces`. Sem isso, uma chave de conta recebe `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Uma página de faturas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "invoices": {
+                      "type": "array",
+                      "description": "Faturas, da mais recente para a mais antiga.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "example": "be_cmj1example",
+                            "description": "Id da fatura, para `GET /v1/billing/invoices/{id}/link`."
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "PLAN",
+                              "WALLET_MONTHLY",
+                              "EXTRA_NUMBERS",
+                              "PHONE_LINES",
+                              "MESSAGE_PACKAGES",
+                              "WALLET_TOPUP",
+                              "PLAN_PRORATION"
+                            ],
+                            "description": "O que foi cobrado."
+                          },
+                          "planType": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "example": "STARTER",
+                            "description": "Plano da cobrança, quando houver."
+                          },
+                          "phoneLine": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "A linha telefônica do item: o `name` e o número formatado `display`.",
+                            "properties": {
+                              "name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "example": "Support line"
+                              },
+                              "display": {
+                                "type": "string",
+                                "example": "+55 11 4000-1234"
+                              }
+                            }
+                          },
+                          "periodStart": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time",
+                            "description": "Início do período pago, ou `null`."
+                          },
+                          "periodEnd": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time",
+                            "description": "Fim do período pago, ou `null`."
+                          },
+                          "amount": {
+                            "type": "string",
+                            "description": "Total como string com duas casas decimais.",
+                            "example": "49.90"
+                          },
+                          "currency": {
+                            "type": "string",
+                            "description": "Moeda do workspace (`BRL` ou `USD`).",
+                            "example": "BRL"
+                          },
+                          "paidAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "Instante ISO 8601 do pagamento."
+                          },
+                          "paidWith": {
+                            "type": "string",
+                            "enum": [
+                              "CARD",
+                              "WALLET",
+                              "PIX",
+                              "MIXED",
+                              "UNKNOWN"
+                            ],
+                            "description": "Como foi pago. `MIXED` é saldo da carteira mais cartão."
+                          },
+                          "walletAmount": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Parte paga com saldo da carteira, ou `null` quando não se sabe.",
+                            "example": "0.00"
+                          },
+                          "cardAmount": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Parte paga com o cartão, ou `null` quando não se sabe.",
+                            "example": "49.90"
+                          },
+                          "hasDocument": {
+                            "type": "boolean",
+                            "description": "`true` quando existe fatura hospedada ou recibo de cartão para esta linha."
+                          }
+                        }
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Cursor opaco da próxima página: envie de volta como `cursor` sem alteração. `null` na última página.",
+                      "example": "MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGJlX2V4YW1wbGU"
+                    }
+                  }
+                },
+                "example": {
+                  "invoices": [
+                    {
+                      "id": "be_cmj1example",
+                      "kind": "PLAN",
+                      "planType": "STARTER",
+                      "phoneLine": null,
+                      "periodStart": "2026-12-16T00:00:00.000Z",
+                      "periodEnd": "2027-01-16T00:00:00.000Z",
+                      "amount": "49.90",
+                      "currency": "BRL",
+                      "paidAt": "2026-12-16T10:00:00.000Z",
+                      "paidWith": "CARD",
+                      "walletAmount": "0.00",
+                      "cardAmount": "49.90",
+                      "hasDocument": true
+                    }
+                  ],
+                  "nextCursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_QUERY` (`limit` ou `months` inválido) ou `INVALID_CURSOR`."
+          },
+          "401": {
+            "description": "Credencial ausente, inválida ou revogada."
+          },
+          "403": {
+            "description": "`NUMBER_SCOPE_NOT_ALLOWED` (credencial de número) ou `PERMISSION_DENIED` (papel abaixo de Admin)."
+          }
+        }
+      }
+    },
+    "/v1/billing/invoices/{id}/link": {
+      "get": {
+        "summary": "Obter o link do documento de uma fatura",
+        "description": "Somente leitura. Retorna a URL da fatura hospedada ou do recibo de cartão de uma fatura do workspace. Uma cobrança paga só com saldo da carteira ou Pix não tem esse documento e responde `404 NO_DOCUMENT`.\n\nPapel com chave de conta ou token OAuth: **Owner ou Admin** (`billing:read`).\n\n**Requer uma chave com escopo de workspace.**",
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "get_billing_invoice_link",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "be_cmj1example",
+            "description": "`id` da fatura em `GET /v1/billing/invoices`."
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Só com chave de conta (`ps_account_`): o workspace em que agir, de `GET /v1/workspaces`. Sem isso, uma chave de conta recebe `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "URL do documento",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "format": "uri",
+                      "description": "URL da página da fatura ou do recibo."
+                    }
+                  }
+                },
+                "example": {
+                  "url": "https://invoice.example.com/i/acct_example/inv_example"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente, inválida ou revogada."
+          },
+          "403": {
+            "description": "`NUMBER_SCOPE_NOT_ALLOWED` (credencial de número) ou `PERMISSION_DENIED` (papel abaixo de Admin)."
+          },
+          "404": {
+            "description": "`INVOICE_NOT_FOUND` (nenhuma fatura com este id no workspace) ou `NO_DOCUMENT` (paga com saldo ou Pix)."
+          },
+          "502": {
+            "description": "`DOCUMENT_UNAVAILABLE`: o processador de pagamentos não respondeu. Tente de novo em alguns minutos."
+          }
+        }
+      }
+    },
+    "/v1/billing/summary": {
+      "get": {
+        "summary": "Ler o resumo de gastos por mês",
+        "description": "Somente leitura. Gasto por mês do calendário do workspace (no fuso dele), do mais recente para o mais antigo, dividido por produto, com os movimentos da carteira ao lado. Todo valor é uma string com duas casas decimais. `truncated: true` indica que os números são um limite inferior.\n\nPapel com chave de conta ou token OAuth: **Owner ou Admin** (`billing:read`).\n\n**Requer uma chave com escopo de workspace.**",
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "get_billing_summary",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "months",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12,
+              "default": 2
+            },
+            "example": 2,
+            "description": "Quantos meses para trás, incluindo o atual: de 1 a 12 (padrão 2). Qualquer outro valor é `400 INVALID_QUERY`."
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Só com chave de conta (`ps_account_`): o workspace em que agir, de `GET /v1/workspaces`. Sem isso, uma chave de conta recebe `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Gasto por mês",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "currency": {
+                      "type": "string",
+                      "description": "Moeda do workspace (`BRL` ou `USD`).",
+                      "example": "BRL"
+                    },
+                    "timeZone": {
+                      "type": "string",
+                      "example": "America/Sao_Paulo",
+                      "description": "Fuso horário que define os meses."
+                    },
+                    "months": {
+                      "type": "array",
+                      "description": "Uma entrada por mês, do mais recente para o mais antigo.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "month": {
+                            "type": "string",
+                            "example": "2026-12",
+                            "description": "Mês no formato `YYYY-MM`."
+                          },
+                          "total": {
+                            "type": "string",
+                            "description": "Gasto no mês: soma de `products`.",
+                            "example": "0.00"
+                          },
+                          "products": {
+                            "type": "object",
+                            "description": "Gasto por produto: `PLAN`, `WALLET_MONTHLY`, `EXTRA_NUMBERS`, `PHONE_LINES`, `MESSAGE_PACKAGES`.",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "walletTopups": {
+                            "type": "string",
+                            "description": "Recargas da carteira no mês.",
+                            "example": "0.00"
+                          },
+                          "walletUsed": {
+                            "type": "string",
+                            "description": "Saldo da carteira gasto em produtos. Já está dentro de `total`.",
+                            "example": "0.00"
+                          },
+                          "walletRefunded": {
+                            "type": "string",
+                            "description": "Valor devolvido à carteira.",
+                            "example": "0.00"
+                          },
+                          "refunds": {
+                            "type": "string",
+                            "description": "Reembolsos no mês.",
+                            "example": "0.00"
+                          },
+                          "chargebacks": {
+                            "type": "string",
+                            "description": "Contestações (chargebacks) no mês.",
+                            "example": "0.00"
+                          }
+                        }
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "`true` quando os números são um limite inferior."
+                    }
+                  }
+                },
+                "example": {
+                  "currency": "BRL",
+                  "timeZone": "America/Sao_Paulo",
+                  "months": [
+                    {
+                      "month": "2026-12",
+                      "total": "79.90",
+                      "products": {
+                        "PLAN": "49.90",
+                        "WALLET_MONTHLY": "0.00",
+                        "EXTRA_NUMBERS": "0.00",
+                        "PHONE_LINES": "30.00",
+                        "MESSAGE_PACKAGES": "0.00"
+                      },
+                      "walletTopups": "100.00",
+                      "walletUsed": "30.00",
+                      "walletRefunded": "0.00",
+                      "refunds": "0.00",
+                      "chargebacks": "0.00"
+                    }
+                  ],
+                  "truncated": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_QUERY`: `months` não é um inteiro de 1 a 12."
+          },
+          "401": {
+            "description": "Credencial ausente, inválida ou revogada."
+          },
+          "403": {
+            "description": "`NUMBER_SCOPE_NOT_ALLOWED` (credencial de número) ou `PERMISSION_DENIED` (papel abaixo de Admin)."
+          }
+        }
+      }
     }
   }
 }

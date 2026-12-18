@@ -1,0 +1,266 @@
+---
+title: "Leituras de cobrança pela API: cartão salvo, histórico, faturas e gasto mensal"
+sidebarTitle: "Leituras de cobrança"
+description: "Leia a cobrança do workspace pela API pública: os campos de exibição do cartão salvo, o histórico de cobrança, faturas e recibos com o link do documento e o gasto por mês e por produto. Somente leitura, com paginação por cursor."
+mode: "wide"
+---
+
+# Leituras de cobrança pela API
+
+Cinco endpoints somente leitura mostram ao seu sistema o que as abas Financeiro e Histórico do painel mostram: qual cartão paga as cobranças, o que foi cobrado e quando, o recibo de cada pagamento e quanto o workspace gasta por mês. Nenhum deles cria, cobra ou altera nada.
+
+| Método | Endpoint | O que retorna |
+| --- | --- | --- |
+| `GET` | `/v1/billing/card` | Bandeira, 4 últimos dígitos e validade do cartão salvo, e se ele é compartilhado. |
+| `GET` | `/v1/billing/events` | O histórico de cobrança, do mais recente para o mais antigo, com paginação por cursor. |
+| `GET` | `/v1/billing/invoices` | Uma linha por cobrança quitada, da mais recente para a mais antiga, com paginação por cursor. |
+| `GET` | `/v1/billing/invoices/{id}/link` | A URL da fatura ou do recibo de cartão de uma fatura. |
+| `GET` | `/v1/billing/summary` | Gasto por mês e por produto, com os movimentos da carteira ao lado. |
+
+Para o saldo e o extrato da carteira, veja [Carteira e cartão](/pt-BR/api/wallet-and-card#saldo-e-extrato-da-carteira).
+
+## Credenciais e permissões
+
+- **Uma credencial de nível de workspace:** uma [chave de workspace](/pt-BR/concepts/key-types#chaves-de-workspace), ou uma [chave de conta](/pt-BR/concepts/key-types#chaves-de-conta) com `x-workspace-id`. Uma chave de número, ou um token limitado a alguns números, recebe **403 `NUMBER_SCOPE_NOT_ALLOWED`**.
+- **Papel**, com uma chave de conta ou um token OAuth/MCP: **Proprietário ou Administrador** (`billing:read`). Um papel abaixo disso recebe **403 `PERMISSION_DENIED`**. Uma chave de workspace não tem usuário, então nenhum papel se aplica.
+- **Valores** são sempre strings com duas casas decimais, como `"49.90"`, na moeda do workspace (`BRL` ou `USD`).
+- As respostas trazem `Cache-Control: no-store`.
+
+## Ler o cartão salvo
+
+`GET https://pilotstatus.com.br/v1/billing/card`
+
+```json Resposta (200)
+{
+  "hasCard": true,
+  "shared": false,
+  "brand": "visa",
+  "last4": "4242",
+  "expMonth": 8,
+  "expYear": 2029
+}
+```
+
+| Campo | Descrição |
+| --- | --- |
+| `hasCard` | `true` quando o workspace tem um cartão para cobrança, próprio ou compartilhado. |
+| `shared` | `true` quando o workspace não tem cartão próprio e as cobranças usam o cartão do workspace com o qual ele compartilha o cartão. O id e o nome desse workspace não são retornados. |
+| `brand`, `last4`, `expMonth`, `expYear` | Só campos de exibição. O número completo do cartão nunca é retornado. |
+
+Sem cartão, a resposta é `hasCard: false`, `shared: false` e os campos de exibição vêm `null`. Se os detalhes do cartão não puderem ser lidos no momento, `hasCard` continua `true` e os campos de exibição vêm `null`: tente de novo mais tarde.
+
+## Ler o histórico de cobrança
+
+`GET https://pilotstatus.com.br/v1/billing/events`
+
+A mesma lista da aba Histórico do painel, da mais recente para a mais antiga: cobranças e renovações de plano, compras de pacote, cobranças e mudanças das linhas telefônicas e créditos de indicação.
+
+| Parâmetro de query | Descrição |
+| --- | --- |
+| `limit` | Tamanho da página: inteiro de 1 a 100 (padrão 50). Qualquer outro valor responde **400 `INVALID_QUERY`**. |
+| `cursor` | O `nextCursor` da resposta anterior, sem alteração. Um valor inválido responde **400 `INVALID_CURSOR`**. |
+
+```json Resposta (200)
+{
+  "events": [
+    {
+      "type": "SUBSCRIPTION_RENEWED",
+      "status": "COMPLETED",
+      "planType": "STARTER",
+      "amount": "49.90",
+      "currency": "BRL",
+      "billingInterval": "MONTHLY",
+      "occurredAt": "2026-12-16T10:00:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+| Campo | Descrição |
+| --- | --- |
+| `type` | O que aconteceu, por exemplo `SUBSCRIPTION_RENEWED` ou `CREDITS_PURCHASED`. |
+| `status` | Status do evento, por exemplo `COMPLETED`. |
+| `planType`, `billingInterval` | Plano e intervalo, quando o evento tem; `null` nos demais. |
+| `amount` | Valor como string com duas casas decimais, ou `null` quando o evento não tem valor. |
+| `currency` | Moeda do workspace. |
+| `occurredAt` | Instante ISO 8601 do evento. |
+| `phoneLine` | Só nos itens de linha telefônica: `{ name, display }`, o nome e o número formatado da linha. |
+| `nextCursor` | Cursor da próxima página, ou `null` na última. |
+
+Ids de linha, referências de pagamento e metadados internos não são retornados.
+
+## Listar faturas e recibos
+
+`GET https://pilotstatus.com.br/v1/billing/invoices`
+
+Uma linha por cobrança quitada, da mais recente para a mais antiga: a lista de recibos e faturas do painel.
+
+| Parâmetro de query | Descrição |
+| --- | --- |
+| `limit` | Tamanho da página: inteiro de 1 a 50 (padrão 20). Qualquer outro valor responde **400 `INVALID_QUERY`**. |
+| `cursor` | O `nextCursor` da resposta anterior, sem alteração. Um valor inválido responde **400 `INVALID_CURSOR`**. |
+
+```json Resposta (200)
+{
+  "invoices": [
+    {
+      "id": "be_cmj1example",
+      "kind": "PLAN",
+      "planType": "STARTER",
+      "phoneLine": null,
+      "periodStart": "2026-12-16T00:00:00.000Z",
+      "periodEnd": "2027-01-16T00:00:00.000Z",
+      "amount": "49.90",
+      "currency": "BRL",
+      "paidAt": "2026-12-16T10:00:00.000Z",
+      "paidWith": "CARD",
+      "walletAmount": "0.00",
+      "cardAmount": "49.90",
+      "hasDocument": true
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+| Campo | Descrição |
+| --- | --- |
+| `id` | Id da fatura. Use em `/v1/billing/invoices/{id}/link`. |
+| `kind` | O que foi cobrado: `PLAN`, `PLAN_PRORATION`, `WALLET_MONTHLY`, `EXTRA_NUMBERS`, `PHONE_LINES`, `MESSAGE_PACKAGES` ou `WALLET_TOPUP`. |
+| `planType` | Plano da cobrança, ou `null`. |
+| `phoneLine` | `{ name, display }` nas cobranças de linha telefônica, `null` nas demais linhas. |
+| `periodStart`, `periodEnd` | Período pago, ou `null`. |
+| `amount` | Total como string com duas casas decimais. |
+| `paidAt` | Instante ISO 8601 do pagamento. |
+| `paidWith` | `CARD`, `WALLET`, `PIX`, `MIXED` (saldo da carteira mais cartão) ou `UNKNOWN`. |
+| `walletAmount`, `cardAmount` | Quanto veio da carteira e quanto do cartão, como strings com duas casas decimais, ou `null` quando não se sabe. |
+| `hasDocument` | `true` quando a linha tem fatura ou recibo de cartão para baixar. |
+| `nextCursor` | Cursor da próxima página, ou `null` na última. |
+
+A listagem é rápida de propósito: ela não busca os documentos. Para obter um, chame o endpoint do link nas linhas com `hasDocument: true`.
+
+### Obter o documento de uma fatura
+
+`GET https://pilotstatus.com.br/v1/billing/invoices/{id}/link`
+
+```json Resposta (200)
+{
+  "url": "https://invoice.example.com/i/acct_example/inv_example"
+}
+```
+
+A `url` abre a fatura hospedada ou o recibo de cartão. Uma cobrança paga só com saldo da carteira ou Pix não tem esse documento e responde **404 `NO_DOCUMENT`**. Um `id` que não é fatura deste workspace responde **404 `INVOICE_NOT_FOUND`**.
+
+## Ler o gasto mensal
+
+`GET https://pilotstatus.com.br/v1/billing/summary`
+
+Gasto por mês do calendário, no fuso horário do workspace, do mais recente para o mais antigo.
+
+| Parâmetro de query | Descrição |
+| --- | --- |
+| `months` | Quantos meses para trás, incluindo o atual: inteiro de 1 a 12 (padrão 2). Qualquer outro valor responde **400 `INVALID_QUERY`**. |
+
+```json Resposta (200)
+{
+  "currency": "BRL",
+  "timeZone": "America/Sao_Paulo",
+  "months": [
+    {
+      "month": "2026-12",
+      "total": "79.90",
+      "products": {
+        "PLAN": "49.90",
+        "WALLET_MONTHLY": "0.00",
+        "EXTRA_NUMBERS": "0.00",
+        "PHONE_LINES": "30.00",
+        "MESSAGE_PACKAGES": "0.00"
+      },
+      "walletTopups": "100.00",
+      "walletUsed": "30.00",
+      "walletRefunded": "0.00",
+      "refunds": "0.00",
+      "chargebacks": "0.00"
+    }
+  ],
+  "truncated": false
+}
+```
+
+| Campo | Descrição |
+| --- | --- |
+| `month` | Mês no formato `YYYY-MM`. |
+| `total` | Gasto no mês: a soma de `products`. |
+| `products` | Gasto por produto. |
+| `walletTopups` | Valor adicionado à carteira no mês. |
+| `walletUsed` | Saldo da carteira gasto em produtos. Já está dentro de `total`, então não some de novo. |
+| `walletRefunded`, `refunds`, `chargebacks` | Valor devolvido à carteira, reembolsos e contestações (chargebacks) no mês. |
+| `truncated` | `true` quando os números são um limite inferior. |
+
+## Paginar uma lista
+
+`/v1/billing/events` e `/v1/billing/invoices` usam a mesma paginação por cursor. Chame a primeira página e depois envie o `nextCursor` sem alteração como `cursor` até ele voltar `null`:
+
+```bash
+curl "https://pilotstatus.com.br/v1/billing/invoices?limit=20" \
+  -H "x-api-key: ps_workspace_your_key"
+
+curl "https://pilotstatus.com.br/v1/billing/invoices?limit=20&cursor=NEXT_CURSOR_FROM_THE_PREVIOUS_PAGE" \
+  -H "x-api-key: ps_workspace_your_key"
+```
+
+O cursor é opaco: envie de volta sem alteração, nunca monte nem edite um.
+
+## Nos SDKs, no MCP e na CLI
+
+<CodeGroup>
+
+```typescript Node SDK
+import { PilotStatusClient } from "@pilot-status/sdk";
+
+const client = new PilotStatusClient({ apiKey: process.env.PILOT_STATUS_API_KEY! });
+const card = await client.billing.card();
+const events = await client.billing.events({ limit: 50 });
+const invoices = await client.billing.invoices({ limit: 20 });
+const { url } = await client.billing.invoiceLink(invoices.invoices[0].id);
+const summary = await client.billing.summary({ months: 3 });
+```
+
+```python Python SDK
+import os
+from pilot_status import PilotStatusClient
+
+client = PilotStatusClient(api_key=os.environ["PILOT_STATUS_API_KEY"])
+card = client.billing.card()
+events = client.billing.events(limit=50)
+invoices = client.billing.invoices(limit=20)
+link = client.billing.invoice_link(invoices["invoices"][0]["id"])
+summary = client.billing.summary(months=3)
+```
+
+```bash CLI
+pilot-status run billing_card_get
+pilot-status run billing_events_list --json '{"limit":50}'
+pilot-status run billing_invoices_list --json '{"limit":20}'
+pilot-status run billing_invoice_link_get --json '{"id":"be_cmj1example"}'
+pilot-status run billing_summary_get --json '{"months":3}'
+```
+
+</CodeGroup>
+
+As ferramentas MCP são `billing_card_get`, `billing_events_list`, `billing_invoices_list`, `billing_invoice_link_get` e `billing_summary_get` ([ferramentas MCP](/pt-BR/integrations/mcp-tools#cobrança-billing)). No n8n, use **Billing** → **Get Card**, **List Events**, **List Invoices**, **Get Invoice Link** e **Get Summary**.
+
+## Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `INVALID_QUERY` | `limit` ou `months` fora do intervalo ou não inteiro. |
+| `400` | `INVALID_CURSOR` | `cursor` não é um `nextCursor` de uma resposta anterior, enviado sem alteração. |
+| `401` | nenhum | Credencial ausente, inválida ou revogada. |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | A credencial é de número ou limitada a números específicos. Use uma chave de workspace. |
+| `403` | `PERMISSION_DENIED` | Com chave de conta ou token OAuth/MCP, o papel está abaixo de Administrador e não tem `billing:read`. |
+| `404` | `INVOICE_NOT_FOUND` | Nenhuma fatura com este `id` no workspace. Use um `id` de `/v1/billing/invoices`. |
+| `404` | `NO_DOCUMENT` | A fatura foi paga com saldo da carteira ou Pix e não tem documento para baixar. |
+| `500` | `INTERNAL_ERROR` | Falha inesperada. |
+| `502` | `DOCUMENT_UNAVAILABLE` | Não foi possível buscar o documento agora. Tente de novo em alguns minutos. |

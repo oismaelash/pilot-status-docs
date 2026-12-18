@@ -52905,6 +52905,712 @@
           }
         }
       }
+    },
+    "/v1/billing/card": {
+      "get": {
+        "summary": "Read the saved card",
+        "description": "Read only. Returns the display fields of the card that backs the workspace's charges: brand, last 4 digits and expiry. Never the full number. `shared: true` when the workspace has no card of its own and charges use the card it shares with another workspace. When the card details cannot be read right now, `hasCard` stays `true` and the display fields are `null`.\n\nRole with an account key or OAuth token: **Owner or Admin** (`billing:read`).\n\n**Requires a tenant-scoped key.**",
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "get_billing_card",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only with an account key (`ps_account_`): the workspace to act on, from `GET /v1/workspaces`. Without it an account key gets `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved card display fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hasCard": {
+                      "type": "boolean",
+                      "description": "Whether the workspace has a card to charge (its own or a shared one)."
+                    },
+                    "shared": {
+                      "type": "boolean",
+                      "description": "`true` when the card belongs to the workspace this one shares a card with."
+                    },
+                    "brand": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "example": "visa",
+                      "description": "Card brand, lowercase."
+                    },
+                    "last4": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "example": "4242",
+                      "description": "Last 4 digits."
+                    },
+                    "expMonth": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "example": 8,
+                      "description": "Expiry month (1 to 12)."
+                    },
+                    "expYear": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "example": 2029,
+                      "description": "Expiry year."
+                    }
+                  }
+                },
+                "example": {
+                  "hasCard": true,
+                  "shared": false,
+                  "brand": "visa",
+                  "last4": "4242",
+                  "expMonth": 8,
+                  "expYear": 2029
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked credential."
+          },
+          "403": {
+            "description": "`NUMBER_SCOPE_NOT_ALLOWED` (number-scoped credential) or `PERMISSION_DENIED` (role below Admin)."
+          }
+        }
+      }
+    },
+    "/v1/billing/events": {
+      "get": {
+        "summary": "List the billing history",
+        "description": "Read only. The workspace billing timeline, newest first, the same list as the dashboard's History tab: charges, renewals, package purchases, phone line charges and lifecycle, and referral credits. `amount` is a string with two decimals or `null`. The response omits row ids, payment references and metadata.\n\nRole with an account key or OAuth token: **Owner or Admin** (`billing:read`).\n\n**Requires a tenant-scoped key.**",
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "list_billing_events",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "example": 50,
+            "description": "Page size, 1 to 100 (default 50). Any other value is `400 INVALID_QUERY`."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGJlX2V4YW1wbGU",
+            "description": "Opaque cursor: the `nextCursor` of the previous response, unchanged. An invalid value is `400 INVALID_CURSOR`."
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only with an account key (`ps_account_`): the workspace to act on, from `GET /v1/workspaces`. Without it an account key gets `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of billing events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "description": "Billing events, newest first.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "example": "SUBSCRIPTION_RENEWED",
+                            "description": "Event type, for example `SUBSCRIPTION_RENEWED` or `CREDITS_PURCHASED`."
+                          },
+                          "status": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "example": "COMPLETED",
+                            "description": "Event status, for example `COMPLETED`."
+                          },
+                          "planType": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "example": "STARTER",
+                            "description": "Plan of the event, when there is one."
+                          },
+                          "amount": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Amount as a string with two decimals, or `null`.",
+                            "example": "49.90"
+                          },
+                          "currency": {
+                            "type": "string",
+                            "description": "Workspace currency (`BRL` or `USD`).",
+                            "example": "BRL"
+                          },
+                          "billingInterval": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "example": "MONTHLY",
+                            "description": "Billing interval, when there is one."
+                          },
+                          "occurredAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "ISO 8601 instant of the event."
+                          },
+                          "phoneLine": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "The phone line of the entry: its `name` and formatted number `display`.",
+                            "properties": {
+                              "name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "example": "Support line"
+                              },
+                              "display": {
+                                "type": "string",
+                                "example": "+55 11 4000-1234"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Opaque cursor for the next page: pass it back as `cursor` unchanged. `null` on the last page.",
+                      "example": "MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGJlX2V4YW1wbGU"
+                    }
+                  }
+                },
+                "example": {
+                  "events": [
+                    {
+                      "type": "SUBSCRIPTION_RENEWED",
+                      "status": "COMPLETED",
+                      "planType": "STARTER",
+                      "amount": "49.90",
+                      "currency": "BRL",
+                      "billingInterval": "MONTHLY",
+                      "occurredAt": "2026-12-16T10:00:00.000Z"
+                    }
+                  ],
+                  "nextCursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_QUERY` (bad `limit` or `months`) or `INVALID_CURSOR`."
+          },
+          "401": {
+            "description": "Missing, invalid or revoked credential."
+          },
+          "403": {
+            "description": "`NUMBER_SCOPE_NOT_ALLOWED` (number-scoped credential) or `PERMISSION_DENIED` (role below Admin)."
+          }
+        }
+      }
+    },
+    "/v1/billing/invoices": {
+      "get": {
+        "summary": "List invoices and receipts",
+        "description": "Read only. One row per settled charge (plan, monthly wallet billing, extra numbers, message packages, wallet top-ups, phone lines), newest first, the same list as the dashboard's receipts and invoices. Rows with `hasDocument: true` have a downloadable document: read its URL with `GET /v1/billing/invoices/{id}/link`.\n\nRole with an account key or OAuth token: **Owner or Admin** (`billing:read`).\n\n**Requires a tenant-scoped key.**",
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "list_billing_invoices",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            },
+            "example": 20,
+            "description": "Page size, 1 to 50 (default 20). Any other value is `400 INVALID_QUERY`."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGJlX2V4YW1wbGU",
+            "description": "Opaque cursor: the `nextCursor` of the previous response, unchanged. An invalid value is `400 INVALID_CURSOR`."
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only with an account key (`ps_account_`): the workspace to act on, from `GET /v1/workspaces`. Without it an account key gets `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of invoices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "invoices": {
+                      "type": "array",
+                      "description": "Invoices, newest first.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "example": "be_cmj1example",
+                            "description": "Invoice id, for `GET /v1/billing/invoices/{id}/link`."
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "PLAN",
+                              "WALLET_MONTHLY",
+                              "EXTRA_NUMBERS",
+                              "PHONE_LINES",
+                              "MESSAGE_PACKAGES",
+                              "WALLET_TOPUP",
+                              "PLAN_PRORATION"
+                            ],
+                            "description": "What was charged."
+                          },
+                          "planType": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "example": "STARTER",
+                            "description": "Plan of the charge, when there is one."
+                          },
+                          "phoneLine": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "The phone line of the entry: its `name` and formatted number `display`.",
+                            "properties": {
+                              "name": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "example": "Support line"
+                              },
+                              "display": {
+                                "type": "string",
+                                "example": "+55 11 4000-1234"
+                              }
+                            }
+                          },
+                          "periodStart": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time",
+                            "description": "Start of the period paid for, or `null`."
+                          },
+                          "periodEnd": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time",
+                            "description": "End of the period paid for, or `null`."
+                          },
+                          "amount": {
+                            "type": "string",
+                            "description": "Total as a string with two decimals.",
+                            "example": "49.90"
+                          },
+                          "currency": {
+                            "type": "string",
+                            "description": "Workspace currency (`BRL` or `USD`).",
+                            "example": "BRL"
+                          },
+                          "paidAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "description": "ISO 8601 instant of the payment."
+                          },
+                          "paidWith": {
+                            "type": "string",
+                            "enum": [
+                              "CARD",
+                              "WALLET",
+                              "PIX",
+                              "MIXED",
+                              "UNKNOWN"
+                            ],
+                            "description": "How it was paid. `MIXED` is wallet balance plus card."
+                          },
+                          "walletAmount": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Part paid with wallet balance, or `null` when unknown.",
+                            "example": "0.00"
+                          },
+                          "cardAmount": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Part paid with the card, or `null` when unknown.",
+                            "example": "49.90"
+                          },
+                          "hasDocument": {
+                            "type": "boolean",
+                            "description": "`true` when a hosted invoice or card receipt exists for this row."
+                          }
+                        }
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Opaque cursor for the next page: pass it back as `cursor` unchanged. `null` on the last page.",
+                      "example": "MjAyNi0xMi0xNlQxMDowMDowMC4wMDBafGJlX2V4YW1wbGU"
+                    }
+                  }
+                },
+                "example": {
+                  "invoices": [
+                    {
+                      "id": "be_cmj1example",
+                      "kind": "PLAN",
+                      "planType": "STARTER",
+                      "phoneLine": null,
+                      "periodStart": "2026-12-16T00:00:00.000Z",
+                      "periodEnd": "2027-01-16T00:00:00.000Z",
+                      "amount": "49.90",
+                      "currency": "BRL",
+                      "paidAt": "2026-12-16T10:00:00.000Z",
+                      "paidWith": "CARD",
+                      "walletAmount": "0.00",
+                      "cardAmount": "49.90",
+                      "hasDocument": true
+                    }
+                  ],
+                  "nextCursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_QUERY` (bad `limit` or `months`) or `INVALID_CURSOR`."
+          },
+          "401": {
+            "description": "Missing, invalid or revoked credential."
+          },
+          "403": {
+            "description": "`NUMBER_SCOPE_NOT_ALLOWED` (number-scoped credential) or `PERMISSION_DENIED` (role below Admin)."
+          }
+        }
+      }
+    },
+    "/v1/billing/invoices/{id}/link": {
+      "get": {
+        "summary": "Get an invoice document link",
+        "description": "Read only. Returns the URL of the hosted invoice or card receipt of one invoice of the workspace. A charge paid only with wallet balance or Pix has no such document and answers `404 NO_DOCUMENT`.\n\nRole with an account key or OAuth token: **Owner or Admin** (`billing:read`).\n\n**Requires a tenant-scoped key.**",
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "get_billing_invoice_link",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "be_cmj1example",
+            "description": "Invoice `id` from `GET /v1/billing/invoices`."
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only with an account key (`ps_account_`): the workspace to act on, from `GET /v1/workspaces`. Without it an account key gets `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Document URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "format": "uri",
+                      "description": "URL of the invoice or receipt page."
+                    }
+                  }
+                },
+                "example": {
+                  "url": "https://invoice.example.com/i/acct_example/inv_example"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked credential."
+          },
+          "403": {
+            "description": "`NUMBER_SCOPE_NOT_ALLOWED` (number-scoped credential) or `PERMISSION_DENIED` (role below Admin)."
+          },
+          "404": {
+            "description": "`INVOICE_NOT_FOUND` (no invoice with this id in the workspace) or `NO_DOCUMENT` (paid with wallet balance or Pix)."
+          },
+          "502": {
+            "description": "`DOCUMENT_UNAVAILABLE`: the payment processor did not answer. Try again in a few minutes."
+          }
+        }
+      }
+    },
+    "/v1/billing/summary": {
+      "get": {
+        "summary": "Read the monthly spend summary",
+        "description": "Read only. Spend per calendar month of the workspace (in its time zone), newest first, split by product, with the wallet movements beside it. Every amount is a string with two decimals. `truncated: true` means the figures are a lower bound.\n\nRole with an account key or OAuth token: **Owner or Admin** (`billing:read`).\n\n**Requires a tenant-scoped key.**",
+        "tags": [
+          "Billing"
+        ],
+        "operationId": "get_billing_summary",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "months",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12,
+              "default": 2
+            },
+            "example": 2,
+            "description": "How many months back, the current one included: 1 to 12 (default 2). Any other value is `400 INVALID_QUERY`."
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only with an account key (`ps_account_`): the workspace to act on, from `GET /v1/workspaces`. Without it an account key gets `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Spend per month",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "currency": {
+                      "type": "string",
+                      "description": "Workspace currency (`BRL` or `USD`).",
+                      "example": "BRL"
+                    },
+                    "timeZone": {
+                      "type": "string",
+                      "example": "America/Sao_Paulo",
+                      "description": "Time zone that defines the months."
+                    },
+                    "months": {
+                      "type": "array",
+                      "description": "One entry per month, newest first.",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "month": {
+                            "type": "string",
+                            "example": "2026-12",
+                            "description": "Month as `YYYY-MM`."
+                          },
+                          "total": {
+                            "type": "string",
+                            "description": "Spend in the month: sum of `products`.",
+                            "example": "0.00"
+                          },
+                          "products": {
+                            "type": "object",
+                            "description": "Spend per product: `PLAN`, `WALLET_MONTHLY`, `EXTRA_NUMBERS`, `PHONE_LINES`, `MESSAGE_PACKAGES`.",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "walletTopups": {
+                            "type": "string",
+                            "description": "Wallet top-ups in the month.",
+                            "example": "0.00"
+                          },
+                          "walletUsed": {
+                            "type": "string",
+                            "description": "Wallet balance spent on products. Already inside `total`.",
+                            "example": "0.00"
+                          },
+                          "walletRefunded": {
+                            "type": "string",
+                            "description": "Amount returned to the wallet.",
+                            "example": "0.00"
+                          },
+                          "refunds": {
+                            "type": "string",
+                            "description": "Refunds in the month.",
+                            "example": "0.00"
+                          },
+                          "chargebacks": {
+                            "type": "string",
+                            "description": "Chargebacks in the month.",
+                            "example": "0.00"
+                          }
+                        }
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "`true` when the figures are a lower bound."
+                    }
+                  }
+                },
+                "example": {
+                  "currency": "BRL",
+                  "timeZone": "America/Sao_Paulo",
+                  "months": [
+                    {
+                      "month": "2026-12",
+                      "total": "79.90",
+                      "products": {
+                        "PLAN": "49.90",
+                        "WALLET_MONTHLY": "0.00",
+                        "EXTRA_NUMBERS": "0.00",
+                        "PHONE_LINES": "30.00",
+                        "MESSAGE_PACKAGES": "0.00"
+                      },
+                      "walletTopups": "100.00",
+                      "walletUsed": "30.00",
+                      "walletRefunded": "0.00",
+                      "refunds": "0.00",
+                      "chargebacks": "0.00"
+                    }
+                  ],
+                  "truncated": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_QUERY`: `months` is not an integer from 1 to 12."
+          },
+          "401": {
+            "description": "Missing, invalid or revoked credential."
+          },
+          "403": {
+            "description": "`NUMBER_SCOPE_NOT_ALLOWED` (number-scoped credential) or `PERMISSION_DENIED` (role below Admin)."
+          }
+        }
+      }
     }
   }
 }

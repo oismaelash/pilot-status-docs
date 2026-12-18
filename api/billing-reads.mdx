@@ -1,0 +1,266 @@
+---
+title: "Billing Reads via API: Saved Card, History, Invoices and Monthly Spend"
+sidebarTitle: "Billing reads"
+description: "Read the workspace's billing through the public API: the saved card's display fields, the billing history, invoices and receipts with their document link, and the spend per month and product. Read only, with cursor pagination."
+mode: "wide"
+---
+
+# Billing reads via API
+
+Five read-only endpoints show your system what the dashboard's Finance and History tabs show: which card pays the charges, what was charged and when, the receipt of each payment and how much the workspace spends per month. None of them creates, charges or changes anything.
+
+| Method | Endpoint | What it returns |
+| --- | --- | --- |
+| `GET` | `/v1/billing/card` | Brand, last 4 digits and expiry of the saved card, and whether it is shared. |
+| `GET` | `/v1/billing/events` | The billing history, newest first, with cursor pagination. |
+| `GET` | `/v1/billing/invoices` | One row per settled charge, newest first, with cursor pagination. |
+| `GET` | `/v1/billing/invoices/{id}/link` | The URL of the invoice or card receipt of one invoice. |
+| `GET` | `/v1/billing/summary` | Spend per month and per product, with the wallet movements beside it. |
+
+For the wallet balance and ledger, see [Wallet and card](/api/wallet-and-card#wallet-balance-and-ledger).
+
+## Credentials and permissions
+
+- **A workspace-level credential:** a [workspace key](/concepts/key-types#workspace-keys), or an [account key](/concepts/key-types#account-keys) with `x-workspace-id`. A number key, or a token limited to some numbers, gets **403 `NUMBER_SCOPE_NOT_ALLOWED`**.
+- **Role**, with an account key or an OAuth/MCP token: **Owner or Admin** (`billing:read`). A lower role gets **403 `PERMISSION_DENIED`**. A workspace key has no user, so no role applies.
+- **Money** is always a string with two decimals, such as `"49.90"`, in the workspace's currency (`BRL` or `USD`).
+- The responses carry `Cache-Control: no-store`.
+
+## Read the saved card
+
+`GET https://pilotstatus.com.br/v1/billing/card`
+
+```json Response (200)
+{
+  "hasCard": true,
+  "shared": false,
+  "brand": "visa",
+  "last4": "4242",
+  "expMonth": 8,
+  "expYear": 2029
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `hasCard` | `true` when the workspace has a card to charge, its own or a shared one. |
+| `shared` | `true` when the workspace has no card of its own and its charges use the card of the workspace it shares a card with. That workspace's id and name are not returned. |
+| `brand`, `last4`, `expMonth`, `expYear` | Display fields only. The full card number is never returned. |
+
+Without a card, the answer is `hasCard: false`, `shared: false` and the display fields are `null`. If the card details cannot be read right now, `hasCard` stays `true` and the display fields come back `null`: try again later.
+
+## Read the billing history
+
+`GET https://pilotstatus.com.br/v1/billing/events`
+
+The same list as the dashboard's History tab, newest first: plan charges and renewals, package purchases, phone line charges and changes, and referral credits.
+
+| Query parameter | Description |
+| --- | --- |
+| `limit` | Page size: an integer from 1 to 100 (default 50). Any other value answers **400 `INVALID_QUERY`**. |
+| `cursor` | The `nextCursor` of the previous response, unchanged. An invalid value answers **400 `INVALID_CURSOR`**. |
+
+```json Response (200)
+{
+  "events": [
+    {
+      "type": "SUBSCRIPTION_RENEWED",
+      "status": "COMPLETED",
+      "planType": "STARTER",
+      "amount": "49.90",
+      "currency": "BRL",
+      "billingInterval": "MONTHLY",
+      "occurredAt": "2026-12-16T10:00:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `type` | What happened, for example `SUBSCRIPTION_RENEWED` or `CREDITS_PURCHASED`. |
+| `status` | Status of the event, for example `COMPLETED`. |
+| `planType`, `billingInterval` | Plan and interval, when the event has them; `null` otherwise. |
+| `amount` | Amount as a string with two decimals, or `null` when the event has no amount. |
+| `currency` | Workspace currency. |
+| `occurredAt` | ISO 8601 instant of the event. |
+| `phoneLine` | Only on phone line entries: `{ name, display }`, the line's name and formatted number. |
+| `nextCursor` | Cursor for the next page, or `null` on the last page. |
+
+Row ids, payment references and internal metadata are not returned.
+
+## List invoices and receipts
+
+`GET https://pilotstatus.com.br/v1/billing/invoices`
+
+One row per settled charge, newest first: the dashboard's receipts and invoices list.
+
+| Query parameter | Description |
+| --- | --- |
+| `limit` | Page size: an integer from 1 to 50 (default 20). Any other value answers **400 `INVALID_QUERY`**. |
+| `cursor` | The `nextCursor` of the previous response, unchanged. An invalid value answers **400 `INVALID_CURSOR`**. |
+
+```json Response (200)
+{
+  "invoices": [
+    {
+      "id": "be_cmj1example",
+      "kind": "PLAN",
+      "planType": "STARTER",
+      "phoneLine": null,
+      "periodStart": "2026-12-16T00:00:00.000Z",
+      "periodEnd": "2027-01-16T00:00:00.000Z",
+      "amount": "49.90",
+      "currency": "BRL",
+      "paidAt": "2026-12-16T10:00:00.000Z",
+      "paidWith": "CARD",
+      "walletAmount": "0.00",
+      "cardAmount": "49.90",
+      "hasDocument": true
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `id` | Invoice id. Use it on `/v1/billing/invoices/{id}/link`. |
+| `kind` | What was charged: `PLAN`, `PLAN_PRORATION`, `WALLET_MONTHLY`, `EXTRA_NUMBERS`, `PHONE_LINES`, `MESSAGE_PACKAGES` or `WALLET_TOPUP`. |
+| `planType` | Plan of the charge, or `null`. |
+| `phoneLine` | `{ name, display }` on phone line charges, `null` on every other row. |
+| `periodStart`, `periodEnd` | Period paid for, or `null`. |
+| `amount` | Total as a string with two decimals. |
+| `paidAt` | ISO 8601 instant of the payment. |
+| `paidWith` | `CARD`, `WALLET`, `PIX`, `MIXED` (wallet balance plus card) or `UNKNOWN`. |
+| `walletAmount`, `cardAmount` | How much came from the wallet and from the card, as strings with two decimals, or `null` when not known. |
+| `hasDocument` | `true` when the row has an invoice or card receipt to download. |
+| `nextCursor` | Cursor for the next page, or `null` on the last page. |
+
+Listing is quick on purpose: it does not fetch the documents. To get one, call the link endpoint for the rows with `hasDocument: true`.
+
+### Get the document of an invoice
+
+`GET https://pilotstatus.com.br/v1/billing/invoices/{id}/link`
+
+```json Response (200)
+{
+  "url": "https://invoice.example.com/i/acct_example/inv_example"
+}
+```
+
+The `url` opens the hosted invoice or card receipt. A charge paid only with wallet balance or Pix has no such document and answers **404 `NO_DOCUMENT`**. An `id` that is not an invoice of this workspace answers **404 `INVOICE_NOT_FOUND`**.
+
+## Read the monthly spend
+
+`GET https://pilotstatus.com.br/v1/billing/summary`
+
+Spend per calendar month, in the workspace's time zone, newest first.
+
+| Query parameter | Description |
+| --- | --- |
+| `months` | How many months back, the current one included: an integer from 1 to 12 (default 2). Any other value answers **400 `INVALID_QUERY`**. |
+
+```json Response (200)
+{
+  "currency": "BRL",
+  "timeZone": "America/Sao_Paulo",
+  "months": [
+    {
+      "month": "2026-12",
+      "total": "79.90",
+      "products": {
+        "PLAN": "49.90",
+        "WALLET_MONTHLY": "0.00",
+        "EXTRA_NUMBERS": "0.00",
+        "PHONE_LINES": "30.00",
+        "MESSAGE_PACKAGES": "0.00"
+      },
+      "walletTopups": "100.00",
+      "walletUsed": "30.00",
+      "walletRefunded": "0.00",
+      "refunds": "0.00",
+      "chargebacks": "0.00"
+    }
+  ],
+  "truncated": false
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `month` | Month as `YYYY-MM`. |
+| `total` | Spend in the month: the sum of `products`. |
+| `products` | Spend per product. |
+| `walletTopups` | Money added to the wallet in the month. |
+| `walletUsed` | Wallet balance spent on products. It is already inside `total`, so do not add it again. |
+| `walletRefunded`, `refunds`, `chargebacks` | Money returned to the wallet, refunds and chargebacks in the month. |
+| `truncated` | `true` when the figures are a lower bound. |
+
+## Page through a list
+
+`/v1/billing/events` and `/v1/billing/invoices` use the same cursor pagination. Call the first page, then pass `nextCursor` unchanged as `cursor` until it comes back `null`:
+
+```bash
+curl "https://pilotstatus.com.br/v1/billing/invoices?limit=20" \
+  -H "x-api-key: ps_workspace_your_key"
+
+curl "https://pilotstatus.com.br/v1/billing/invoices?limit=20&cursor=NEXT_CURSOR_FROM_THE_PREVIOUS_PAGE" \
+  -H "x-api-key: ps_workspace_your_key"
+```
+
+The cursor is opaque: send it back unchanged, never build or edit one.
+
+## In the SDKs, MCP and CLI
+
+<CodeGroup>
+
+```typescript Node SDK
+import { PilotStatusClient } from "@pilot-status/sdk";
+
+const client = new PilotStatusClient({ apiKey: process.env.PILOT_STATUS_API_KEY! });
+const card = await client.billing.card();
+const events = await client.billing.events({ limit: 50 });
+const invoices = await client.billing.invoices({ limit: 20 });
+const { url } = await client.billing.invoiceLink(invoices.invoices[0].id);
+const summary = await client.billing.summary({ months: 3 });
+```
+
+```python Python SDK
+import os
+from pilot_status import PilotStatusClient
+
+client = PilotStatusClient(api_key=os.environ["PILOT_STATUS_API_KEY"])
+card = client.billing.card()
+events = client.billing.events(limit=50)
+invoices = client.billing.invoices(limit=20)
+link = client.billing.invoice_link(invoices["invoices"][0]["id"])
+summary = client.billing.summary(months=3)
+```
+
+```bash CLI
+pilot-status run billing_card_get
+pilot-status run billing_events_list --json '{"limit":50}'
+pilot-status run billing_invoices_list --json '{"limit":20}'
+pilot-status run billing_invoice_link_get --json '{"id":"be_cmj1example"}'
+pilot-status run billing_summary_get --json '{"months":3}'
+```
+
+</CodeGroup>
+
+The MCP tools are `billing_card_get`, `billing_events_list`, `billing_invoices_list`, `billing_invoice_link_get` and `billing_summary_get` ([MCP tools](/integrations/mcp-tools#billing-billing)). In n8n, use **Billing** → **Get Card**, **List Events**, **List Invoices**, **Get Invoice Link** and **Get Summary**.
+
+## Errors
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `INVALID_QUERY` | `limit` or `months` is out of range or not an integer. |
+| `400` | `INVALID_CURSOR` | `cursor` is not a `nextCursor` from a previous response, passed unchanged. |
+| `401` | none | Missing, invalid or revoked credential. |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | The credential is number-scoped or limited to specific numbers. Use a workspace key. |
+| `403` | `PERMISSION_DENIED` | With an account key or OAuth/MCP token, the role is below Admin and lacks `billing:read`. |
+| `404` | `INVOICE_NOT_FOUND` | No invoice with this `id` in the workspace. Use an `id` from `/v1/billing/invoices`. |
+| `404` | `NO_DOCUMENT` | The invoice was paid with wallet balance or Pix and has no document to download. |
+| `500` | `INTERNAL_ERROR` | Unexpected failure. |
+| `502` | `DOCUMENT_UNAVAILABLE` | The document could not be fetched right now. Try again in a few minutes. |
