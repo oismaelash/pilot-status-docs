@@ -1,7 +1,7 @@
 ---
-title: "GET /v1/numbers/{id}/instances — Conexões de um número QR"
+title: "Conexões de um número QR"
 sidebarTitle: "Conexões de um número QR"
-description: "Liste as conexões de um número QR, renomeie uma e abandone uma conexão iniciada e não concluída."
+description: "Liste, adicione, renomeie e remova as conexões de um número QR e abandone uma conexão iniciada e não concluída."
 mode: "wide"
 ---
 
@@ -12,6 +12,22 @@ Um número conectado por QR code (número não oficial) pode ter até **4 conex�
 <Tip>
   O `{id}` é o `id` do número em [GET /v1/numbers](/pt-BR/api/numbers/list). Um número oficial (Meta) tem uma única conexão gerenciada pela Meta, então todas essas rotas respondem `409 NUMBER_IS_OFFICIAL` para ele.
 </Tip>
+
+<Note>
+  Respostas de erro usam `{ "error": "<message>", "code": "<CODE>" }`. As mensagens são bilíngues, `English | Português`, e o `code` é o valor estável para usar no código.
+</Note>
+
+## Permissões
+
+| Rota | Permissão | Papéis (token OAuth / MCP ou chave de conta) |
+| --- | --- | --- |
+| `GET /v1/numbers/{id}/instances` | `numbers:read` | Todo papel do workspace |
+| `POST /v1/numbers/{id}/instances` | `numbers:connect` | Proprietário ou Administrador |
+| `PATCH /v1/numbers/{id}/instances/{instanceId}` | `numbers:update` | Proprietário ou Administrador |
+| `DELETE /v1/numbers/{id}/instances/{instanceId}` | `numbers:delete` | Proprietário ou Administrador |
+| `POST /v1/numbers/{id}/connect/abandon` | `numbers:connect` | Proprietário ou Administrador |
+
+Uma chave de workspace não tem papel e não passa pela checagem de papel. Uma chave de número age só sobre o número ao qual está vinculada (outro `{id}` responde `404 NUMBER_NOT_FOUND`). Um token OAuth / MCP com acesso a números específicos recebe `403 NUMBER_NOT_IN_GRANT` para um número fora do consentimento.
 
 ## GET /v1/numbers/{id}/instances
 
@@ -40,11 +56,11 @@ Resposta:
 | `primary` | boolean | `true` na conexão que envia por padrão. |
 | `createdAt` | string | Momento da criação (ISO-8601, UTC). |
 
-As conexões aparecem da mais antiga para a mais nova. Conexões substituídas não aparecem. Exige `numbers:read`. Uma chave de número lê só o próprio número (outro id responde `404`).
+As conexões aparecem da mais antiga para a mais nova. Conexões substituídas não aparecem.
 
 ## POST /v1/numbers/{id}/instances
 
-Adiciona uma conexão a um número QR, ou devolve uma conexão ainda não conectada para concluir. O corpo é opcional: `name` (1 a 80 caracteres) dá nome à conexão nova.
+Adiciona uma conexão a um número QR, ou devolve uma conexão iniciada e ainda não conectada para você concluir. O corpo é opcional: `name` dá nome à conexão. Envie sem corpo ou `{}` quando não precisar de nome.
 
 ```bash
 curl -X POST "https://pilotstatus.com.br/v1/numbers/wa_abc/instances" \
@@ -53,9 +69,42 @@ curl -X POST "https://pilotstatus.com.br/v1/numbers/wa_abc/instances" \
   -d '{"name": "Atendimento 2"}'
 ```
 
-Resposta `201` com `{ "connection": { ... }, "reused": false }` no mesmo formato da lista, ou `200` com `"reused": true` quando uma conexão ainda não conectada foi devolvida.
+Resposta:
 
-Adicionar conexão nunca é cobrado: capacidade e cobrança são por número. Plano Free com o teto atingido responde `402 PLAN_NUMBER_LIMIT_REACHED`. Exige `numbers:connect`. Erros: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 INVALID_NAME`, `404 NUMBER_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 NUMBER_CONNECTION_LIMIT_REACHED` (já tem 4 conexões), `409 NO_CONNECTION_YET` (comece o número com `POST /v1/numbers/{id}/connect`), `503 CONNECTION_UNAVAILABLE`.
+```json
+{
+  "connection": { "id": "ins_2", "name": "Atendimento 2", "status": "disconnected", "primary": false, "createdAt": "2026-12-19T10:00:00.000Z" },
+  "reused": false
+}
+```
+
+`201` quando uma conexão nova foi adicionada, com `reused: false`. `200` quando uma conexão existente ainda não conectada foi devolvida, com `reused: true`. O objeto `connection` tem os mesmos campos da lista acima. Quando você envia `name`, a conexão devolvida fica com esse nome, inclusive quando uma conexão é reutilizada.
+
+Depois de adicionar uma conexão, pareie-a com `GET /v1/numbers/{connectionId}/connect` (o `id` da conexão é aceito em `{id}`).
+
+Adicionar uma conexão nunca é cobrado: capacidade e cobrança são por número. O teto é de **4 conexões** por número QR.
+
+### Corpo (opcional)
+
+| Campo | Tipo | Obrigatório | Descrição |
+| --- | --- | --- | --- |
+| `name` | string | Não | De 1 a 80 caracteres depois de remover os espaços. |
+
+### Erros
+
+| Status | `code` | Significado | O que fazer |
+| --- | --- | --- | --- |
+| `400` | `INVALID_BODY` | O corpo não é um objeto JSON. | Envie um objeto JSON ou nenhum corpo. |
+| `400` | `UNKNOWN_FIELDS` | Foram enviados campos além de `name`. | Envie só `name`. |
+| `400` | `INVALID_NAME` | `name` não é um texto de 1 a 80 caracteres. | Envie um nome de 1 a 80 caracteres ou omita o campo. |
+| `402` | `PLAN_NUMBER_LIMIT_REACHED` | O workspace está no plano Free, a cota de números está cheia e este número nunca conectou. | Faça upgrade do plano ou compre um número extra. Veja [Plano Free](/pt-BR/api/extra-numbers#plano-free). |
+| `403` | `PERMISSION_DENIED` | Token OAuth / MCP ou chave de conta de um usuário abaixo de Administrador (Atendente ou Analista). | Peça ao Proprietário do workspace ou a um Administrador. |
+| `403` | `NUMBER_NOT_IN_GRANT` | O token OAuth / MCP não tem acesso a este número. | Use um token com acesso a este número. |
+| `404` | `NUMBER_NOT_FOUND` | Número desconhecido, ou chave de número vinculada a outro número. | Use o `id` de [GET /v1/numbers](/pt-BR/api/numbers/list) com uma chave que possa atuar nesse número. |
+| `409` | `NUMBER_IS_OFFICIAL` | O número é oficial (Meta); ele tem uma única conexão gerenciada pela Meta. | Não há o que adicionar. |
+| `409` | `NUMBER_CONNECTION_LIMIT_REACHED` | O número já tem 4 conexões e nenhuma delas pode ser reutilizada. | Remova uma conexão antes. |
+| `409` | `NO_CONNECTION_YET` | O número ainda não tem conexão para servir de base. | Comece o número com `GET /v1/numbers/{id}/connect`. |
+| `503` | `CONNECTION_UNAVAILABLE` | A conexão não pôde ser criada agora. | Tente de novo. |
 
 ## PATCH /v1/numbers/{id}/instances/{instanceId}
 
@@ -74,11 +123,15 @@ Resposta: `200` com `{ "connection": { ... } }` no mesmo formato da lista.
 | --- | --- | --- | --- |
 | `name` | string | Sim | De 1 a 80 caracteres depois de remover os espaços. |
 
-Exige `numbers:update`. Erros: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS` (qualquer campo além de `name`), `400 NOTHING_TO_UPDATE`, `400 INVALID_NAME`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND` (a conexão tem de pertencer a `{id}`), `409 NUMBER_IS_OFFICIAL`.
+Erros: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS` (qualquer campo além de `name`), `400 NOTHING_TO_UPDATE`, `400 INVALID_NAME`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND` (a conexão tem de pertencer a `{id}`), `409 NUMBER_IS_OFFICIAL`.
 
 ## DELETE /v1/numbers/{id}/instances/{instanceId}
 
-Remove uma conexão de um número QR. Responde `204` sem corpo. A última conexão do número não pode ser removida (`409 LAST_CONNECTION`; use `DELETE /v1/numbers/{id}` para remover o número). Uma conexão conectada exige `confirmNumber` com o telefone do número em E.164 (comparado por dígitos); uma não conectada não exige.
+Remove uma conexão de um número QR e desconecta o aparelho. Responde `204` sem corpo. O número e as outras conexões dele continuam funcionando. A conexão removida não fica em **Excluídos recentemente** e não pode ser restaurada; pareie uma conexão nova.
+
+Uma conexão **conectada** exige `confirmNumber` com o telefone do número em E.164. O telefone é comparado só pelos dígitos (`+55 11 9...`, `55119...` e `+55119...` batem) e nunca é ecoado na resposta nem em um erro. Uma conexão não conectada não exige confirmação: envie sem corpo ou `{}`.
+
+A **última** conexão do número não pode ser removida (`409 LAST_CONNECTION`). Para remover o número inteiro, use `DELETE /v1/numbers/{id}`.
 
 ```bash
 curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wa_abc/instances/ins_2" \
@@ -87,7 +140,37 @@ curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wa_abc/instances/ins_2" \
   -d '{"confirmNumber": "+5511999999999"}'
 ```
 
-Exige `numbers:delete`. Erros: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 CONFIRMATION_MISMATCH`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 LAST_CONNECTION`, `502 CONNECTION_REMOVE_FAILED`.
+Resposta: `204` sem corpo.
+
+Chamar `DELETE` de novo para uma conexão já removida responde `404 CONNECTION_NOT_FOUND`: trate como já removida.
+
+### Corpo (opcional)
+
+| Campo | Tipo | Obrigatório | Descrição |
+| --- | --- | --- | --- |
+| `confirmNumber` | string | Só quando a conexão está conectada | O telefone do número em E.164 (por exemplo `+5511999999999`), comparado só pelos dígitos. |
+
+Esta rota é uma operação destrutiva. Uma chave `ps_` com **Bloquear operações destrutivas** ativado responde `403 DESTRUCTIVE_OPERATIONS_BLOCKED`: libere operações destrutivas na chave ou use outra chave.
+
+<Note>
+  A rota REST não tem token de confirmação: a confirmação digitada é o `confirmNumber` na mesma chamada. A ferramenta MCP `numbers_instances_delete` tem confirmação em duas chamadas: a primeira devolve uma prévia (`preview`) e um `confirm_token`; a segunda, com os mesmos argumentos e o token, remove a conexão.
+</Note>
+
+### Erros
+
+| Status | `code` | Significado | O que fazer |
+| --- | --- | --- | --- |
+| `400` | `INVALID_BODY` | O corpo não é um objeto JSON. | Envie um objeto JSON ou nenhum corpo. |
+| `400` | `UNKNOWN_FIELDS` | Foram enviados campos além de `confirmNumber`. | Envie só `confirmNumber`. |
+| `400` | `CONFIRMATION_MISMATCH` | A conexão está conectada e `confirmNumber` está ausente ou não bate com o telefone do número. | Envie o telefone do número em E.164 em `confirmNumber`. |
+| `403` | `DESTRUCTIVE_OPERATIONS_BLOCKED` | A chave bloqueia operações destrutivas. | Libere operações destrutivas na chave ou use outra chave. |
+| `403` | `PERMISSION_DENIED` | Token OAuth / MCP ou chave de conta de um usuário abaixo de Administrador (Atendente ou Analista). | Peça ao Proprietário do workspace ou a um Administrador. |
+| `403` | `NUMBER_NOT_IN_GRANT` | O token OAuth / MCP não tem acesso a este número. | Use um token com acesso a este número. |
+| `404` | `NUMBER_NOT_FOUND` | Número desconhecido, ou chave de número vinculada a outro número. | Use o `id` de [GET /v1/numbers](/pt-BR/api/numbers/list) com uma chave que possa atuar nesse número. |
+| `404` | `CONNECTION_NOT_FOUND` | A conexão não pertence a este número, ou já foi removida. | Use um `id` da lista; um delete repetido pode ser tratado como já removido. |
+| `409` | `NUMBER_IS_OFFICIAL` | O número é oficial (Meta); ele tem uma única conexão gerenciada pela Meta. | Não há o que remover. |
+| `409` | `LAST_CONNECTION` | Esta é a única conexão do número. | Use `DELETE /v1/numbers/{id}` para remover o número. |
+| `502` | `CONNECTION_REMOVE_FAILED` | A conexão não pôde ser removida agora. | Tente de novo. |
 
 ## POST /v1/numbers/{id}/connect/abandon
 
@@ -106,4 +189,4 @@ Resposta: `200 { "abandoned": true }` quando uma conexão pendente foi removida,
 | --- | --- | --- | --- |
 | `instanceId` | string | Não | A conexão a abandonar. Omita quando exatamente uma conexão não está conectada: ela é abandonada. Com várias, responde `409 INSTANCE_ID_REQUIRED`. |
 
-Exige `numbers:connect`. Erros: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 INVALID_INSTANCE_ID`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 INSTANCE_ID_REQUIRED`, `502 CONNECTION_REMOVE_FAILED` (tente de novo).
+Erros: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 INVALID_INSTANCE_ID`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 INSTANCE_ID_REQUIRED`, `502 CONNECTION_REMOVE_FAILED` (tente de novo).

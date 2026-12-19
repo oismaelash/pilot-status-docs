@@ -1,7 +1,7 @@
 ---
-title: "GET /v1/numbers/{id}/instances — Connections of a QR Number"
+title: "Connections of a QR Number"
 sidebarTitle: "Connections of a QR number"
-description: "List the connections of a QR number, rename one, and abandon a connection that was started and not finished."
+description: "List, add, rename and remove the connections of a QR number, and abandon a connection that was started and not finished."
 mode: "wide"
 ---
 
@@ -12,6 +12,22 @@ A number connected by QR code (an unofficial number) can have up to **4 connecti
 <Tip>
   The `{id}` is the number's `id` from [GET /v1/numbers](/api/numbers/list). An official (Meta) number has a single connection managed by Meta, so all these routes answer `409 NUMBER_IS_OFFICIAL` for it.
 </Tip>
+
+<Note>
+  Error responses use `{ "error": "<message>", "code": "<CODE>" }`. The messages are bilingual, `English | Português`, and the `code` is the stable value to branch on.
+</Note>
+
+## Permissions
+
+| Route | Permission | Roles (OAuth / MCP token or account key) |
+| --- | --- | --- |
+| `GET /v1/numbers/{id}/instances` | `numbers:read` | Every workspace role |
+| `POST /v1/numbers/{id}/instances` | `numbers:connect` | Owner or Admin |
+| `PATCH /v1/numbers/{id}/instances/{instanceId}` | `numbers:update` | Owner or Admin |
+| `DELETE /v1/numbers/{id}/instances/{instanceId}` | `numbers:delete` | Owner or Admin |
+| `POST /v1/numbers/{id}/connect/abandon` | `numbers:connect` | Owner or Admin |
+
+A workspace key carries no role and is not subject to the role check. A number-scoped key acts only on the number it is bound to (another `{id}` answers `404 NUMBER_NOT_FOUND`). An OAuth / MCP token granted specific numbers gets `403 NUMBER_NOT_IN_GRANT` for a number outside its grant.
 
 ## GET /v1/numbers/{id}/instances
 
@@ -40,11 +56,11 @@ Response:
 | `primary` | boolean | `true` for the connection that sends by default. |
 | `createdAt` | string | Creation time (ISO-8601, UTC). |
 
-Connections are listed oldest first. Replaced connections are not shown. Requires `numbers:read`. A number-scoped key reads only its own number (another id answers `404`).
+Connections are listed oldest first. Replaced connections are not shown.
 
 ## POST /v1/numbers/{id}/instances
 
-Adds a connection to a QR number, or gives back a not-connected connection to finish. The body is optional: `name` (1 to 80 characters) names the new connection.
+Adds a connection to a QR number, or gives back a connection that was started and is not connected so you can finish it. The body is optional: `name` names the connection. Send no body or `{}` when you do not need a name.
 
 ```bash
 curl -X POST "https://pilotstatus.com.br/v1/numbers/wa_abc/instances" \
@@ -53,9 +69,42 @@ curl -X POST "https://pilotstatus.com.br/v1/numbers/wa_abc/instances" \
   -d '{"name": "Support 2"}'
 ```
 
-Response `201` with `{ "connection": { ... }, "reused": false }` in the same shape as the list, or `200` with `"reused": true` when an existing not-connected connection was given back.
+Response:
 
-Adding a connection never charges: capacity and charge are per number. A Free plan that reached its ceiling answers `402 PLAN_NUMBER_LIMIT_REACHED`. Requires `numbers:connect`. Errors: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 INVALID_NAME`, `404 NUMBER_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 NUMBER_CONNECTION_LIMIT_REACHED` (already has 4 connections), `409 NO_CONNECTION_YET` (start the number with `POST /v1/numbers/{id}/connect`), `503 CONNECTION_UNAVAILABLE`.
+```json
+{
+  "connection": { "id": "ins_2", "name": "Support 2", "status": "disconnected", "primary": false, "createdAt": "2026-12-19T10:00:00.000Z" },
+  "reused": false
+}
+```
+
+`201` when a new connection was added, with `reused: false`. `200` when an existing connection that is not connected was given back, with `reused: true`. The `connection` object has the same fields as in the list above. When you send `name`, the returned connection carries that name, including when a connection is reused.
+
+After adding a connection, pair it with `GET /v1/numbers/{connectionId}/connect` (the connection's `id` is accepted in `{id}`).
+
+Adding a connection never charges: capacity and charge are per number. The cap is **4 connections** per QR number.
+
+### Body (optional)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `name` | string | No | 1 to 80 characters after trimming. |
+
+### Errors
+
+| Status | `code` | Meaning | What to do |
+| --- | --- | --- | --- |
+| `400` | `INVALID_BODY` | The body is not a JSON object. | Send a JSON object, or no body. |
+| `400` | `UNKNOWN_FIELDS` | Fields other than `name` were sent. | Send only `name`. |
+| `400` | `INVALID_NAME` | `name` is not text from 1 to 80 characters. | Send a 1 to 80 character name, or omit it. |
+| `402` | `PLAN_NUMBER_LIMIT_REACHED` | The workspace is on Free, its number allowance is full, and this number never connected. | Upgrade the plan or buy an extra number. See [Free plan](/api/extra-numbers#free-plan). |
+| `403` | `PERMISSION_DENIED` | OAuth / MCP token or account key of a user below Admin (Agent or Analyst). | Ask the workspace Owner or an Admin. |
+| `403` | `NUMBER_NOT_IN_GRANT` | The OAuth / MCP token was not granted this number. | Use a token granted this number. |
+| `404` | `NUMBER_NOT_FOUND` | Unknown number, or a number-scoped key bound to another number. | Use the `id` from [GET /v1/numbers](/api/numbers/list) with a key that can act on that number. |
+| `409` | `NUMBER_IS_OFFICIAL` | The number is an official (Meta) number; it has one connection managed by Meta. | Nothing to add. |
+| `409` | `NUMBER_CONNECTION_LIMIT_REACHED` | The number already has 4 connections and none of them can be reused. | Remove one connection first. |
+| `409` | `NO_CONNECTION_YET` | The number has no connection yet to start from. | Start the number with `GET /v1/numbers/{id}/connect` first. |
+| `503` | `CONNECTION_UNAVAILABLE` | The connection could not be created now. | Try again. |
 
 ## PATCH /v1/numbers/{id}/instances/{instanceId}
 
@@ -74,11 +123,15 @@ Response: `200` with `{ "connection": { ... } }` in the same shape as the list.
 | --- | --- | --- | --- |
 | `name` | string | Yes | 1 to 80 characters after trimming. |
 
-Requires `numbers:update`. Errors: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS` (any field other than `name`), `400 NOTHING_TO_UPDATE`, `400 INVALID_NAME`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND` (the connection must belong to `{id}`), `409 NUMBER_IS_OFFICIAL`.
+Errors: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS` (any field other than `name`), `400 NOTHING_TO_UPDATE`, `400 INVALID_NAME`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND` (the connection must belong to `{id}`), `409 NUMBER_IS_OFFICIAL`.
 
 ## DELETE /v1/numbers/{id}/instances/{instanceId}
 
-Removes one connection from a QR number. Answers `204` with no body. The number's last connection cannot be removed (`409 LAST_CONNECTION`; use `DELETE /v1/numbers/{id}` to remove the number). A connected connection requires `confirmNumber` with the number's phone in E.164 (compared by digits); a not-connected one does not.
+Removes one connection from a QR number and logs the device out. Answers `204` with no body. The number and its other connections keep working. The removed connection is not kept in **Recently deleted** and cannot be restored; pair a new connection instead.
+
+A connection that is **connected** requires `confirmNumber` with the number's phone in E.164. The phone is compared by digits only (`+55 11 9...`, `55119...` and `+55119...` match) and never echoed in the response or in an error. A connection that is not connected needs no confirmation: send no body or `{}`.
+
+The number's **last** connection cannot be removed (`409 LAST_CONNECTION`). To remove the whole number, use `DELETE /v1/numbers/{id}`.
 
 ```bash
 curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wa_abc/instances/ins_2" \
@@ -87,7 +140,37 @@ curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wa_abc/instances/ins_2" \
   -d '{"confirmNumber": "+5511999999999"}'
 ```
 
-Requires `numbers:delete`. Errors: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 CONFIRMATION_MISMATCH`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 LAST_CONNECTION`, `502 CONNECTION_REMOVE_FAILED`.
+Response: `204` with no body.
+
+Calling `DELETE` again for a connection that was already removed answers `404 CONNECTION_NOT_FOUND`: treat it as already removed.
+
+### Body (optional)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `confirmNumber` | string | Only when the connection is connected | The number's phone in E.164 (for example `+5511999999999`), compared by digits only. |
+
+This route is a destructive operation. A `ps_` key with **Block destructive operations** turned on answers `403 DESTRUCTIVE_OPERATIONS_BLOCKED`: allow destructive operations on the key or use another key.
+
+<Note>
+  The REST route has no confirmation token: the typed confirmation is `confirmNumber` in the same request. The MCP tool `numbers_instances_delete` is confirmation-gated: its first call returns a preview and a `confirm_token`, and the second call with the same arguments and the token removes the connection.
+</Note>
+
+### Errors
+
+| Status | `code` | Meaning | What to do |
+| --- | --- | --- | --- |
+| `400` | `INVALID_BODY` | The body is not a JSON object. | Send a JSON object, or no body. |
+| `400` | `UNKNOWN_FIELDS` | Fields other than `confirmNumber` were sent. | Send only `confirmNumber`. |
+| `400` | `CONFIRMATION_MISMATCH` | The connection is connected and `confirmNumber` is missing or does not match the number's phone. | Send the number's phone in E.164 in `confirmNumber`. |
+| `403` | `DESTRUCTIVE_OPERATIONS_BLOCKED` | The key blocks destructive operations. | Allow destructive operations on the key, or use another key. |
+| `403` | `PERMISSION_DENIED` | OAuth / MCP token or account key of a user below Admin (Agent or Analyst). | Ask the workspace Owner or an Admin. |
+| `403` | `NUMBER_NOT_IN_GRANT` | The OAuth / MCP token was not granted this number. | Use a token granted this number. |
+| `404` | `NUMBER_NOT_FOUND` | Unknown number, or a number-scoped key bound to another number. | Use the `id` from [GET /v1/numbers](/api/numbers/list) with a key that can act on that number. |
+| `404` | `CONNECTION_NOT_FOUND` | The connection does not belong to this number, or it was already removed. | Use an `id` from the list; a repeated delete can be treated as already removed. |
+| `409` | `NUMBER_IS_OFFICIAL` | The number is an official (Meta) number; it has one connection managed by Meta. | Nothing to remove. |
+| `409` | `LAST_CONNECTION` | This is the number's only connection. | Use `DELETE /v1/numbers/{id}` to remove the number. |
+| `502` | `CONNECTION_REMOVE_FAILED` | The connection could not be removed now. | Try again. |
 
 ## POST /v1/numbers/{id}/connect/abandon
 
@@ -106,4 +189,4 @@ Response: `200 { "abandoned": true }` when a pending connection was removed, or 
 | --- | --- | --- | --- |
 | `instanceId` | string | No | The connection to abandon. Omit it when exactly one connection is not connected: that one is abandoned. With several, it answers `409 INSTANCE_ID_REQUIRED`. |
 
-Requires `numbers:connect`. Errors: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 INVALID_INSTANCE_ID`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 INSTANCE_ID_REQUIRED`, `502 CONNECTION_REMOVE_FAILED` (try again).
+Errors: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 INVALID_INSTANCE_ID`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 INSTANCE_ID_REQUIRED`, `502 CONNECTION_REMOVE_FAILED` (try again).
