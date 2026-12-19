@@ -57,6 +57,34 @@ Differences from `POST /v1/numbers`:
 
 **Accepted but does nothing.** Sending it is not an error, and no API key is touched: `linkedApiKeyId` in the response is **always `null`**. It used to re-point a number-scoped key at the number you had just paired, silently unscoping it from the number it was bound to.
 
+## Regenerate a Meta link with `numberId`
+
+`POST /v1/numbers/remote-pairing` accepts an optional `numberId` (with `provider: "META"`): it regenerates the hosted link for a Meta placeholder that was created and not connected yet. The old link stops working.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/remote-pairing" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_your_token_here" \
+  -d '{"provider": "META", "numberId": "num_01HZX..."}'
+```
+
+Response `201`:
+
+```json
+{
+  "provider": "META",
+  "numberId": "num_01HZX...",
+  "remotePairingUrl": "https://connect.pilotstatus.com.br/connect/...",
+  "expiresAt": "2026-12-19T18:00:00.000Z"
+}
+```
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `numberId` | string | No | An official (Meta) number waiting for connection. Omit it to create a new placeholder as before. |
+
+Requires `numbers:connect`; number-scoped keys and per-number OAuth grants are still refused (`403`), with or without `numberId`. Errors: `400 NUMBER_ID_META_ONLY` (`provider` is not `META`), `400 SETTINGS_WITH_NUMBER_ID` (change settings with `PATCH /v1/numbers/{id}`), `404 NUMBER_NOT_FOUND`, `409 NUMBER_NOT_OFFICIAL`, `409 NUMBER_ALREADY_CONNECTED`.
+
 ## `warnings` on the `201`
 
 A successful pairing may come back with a `warnings` array of strings. It is present only when there is something to report.
