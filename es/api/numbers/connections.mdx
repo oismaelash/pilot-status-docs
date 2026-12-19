@@ -1,0 +1,81 @@
+---
+title: "GET /v1/numbers/{id}/instances — Conexiones de un número QR"
+sidebarTitle: "Conexiones de un número QR"
+description: "Lista las conexiones de un número QR, renombra una y abandona una conexión iniciada y no terminada."
+mode: "wide"
+---
+
+# Conexiones de un número QR
+
+Un número conectado por código QR (número no oficial) puede tener hasta **4 conexiones**: cada una es un dispositivo vinculado. `GET /v1/numbers/{id}/instances` las lista, `PATCH /v1/numbers/{id}/instances/{instanceId}` renombra una y `POST /v1/numbers/{id}/connect/abandon` abandona una conexión iniciada y no terminada.
+
+<Tip>
+  El `{id}` es el `id` del número en [GET /v1/numbers](/es/api/numbers/list). Un número oficial (Meta) tiene una sola conexión gestionada por Meta, así que las tres rutas responden `409 NUMBER_IS_OFFICIAL`.
+</Tip>
+
+## GET /v1/numbers/{id}/instances
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/wa_abc/instances" \
+  -H "x-api-key: ps_your_token_here"
+```
+
+Respuesta:
+
+```json
+{
+  "data": [
+    { "id": "ins_1", "name": "Principal", "status": "connected", "primary": true, "createdAt": "2026-12-01T09:00:00.000Z" },
+    { "id": "ins_2", "name": null, "status": "connecting", "primary": false, "createdAt": "2026-12-10T14:00:00.000Z" }
+  ],
+  "limit": 4
+}
+```
+
+| Campo | Tipo | Descripción |
+| --- | --- | --- |
+| `id` | string | El id de la conexión, usado como `{instanceId}`. |
+| `name` | string o `null` | Nombre de exhibición; `null` cuando nunca se definió. |
+| `status` | string | `connected`, `connecting` o `disconnected`. |
+| `primary` | boolean | `true` en la conexión que envía por defecto. |
+| `createdAt` | string | Momento de creación (ISO-8601, UTC). |
+
+Las conexiones aparecen de la más antigua a la más nueva. Las conexiones reemplazadas no aparecen. Requiere `numbers:read`. Una clave de número lee solo su propio número (otro id responde `404`).
+
+## PATCH /v1/numbers/{id}/instances/{instanceId}
+
+Renombra una conexión. Solo `name` se puede cambiar: las credenciales siguen gestionadas por Pilot Status.
+
+```bash
+curl -X PATCH "https://pilotstatus.com.br/v1/numbers/wa_abc/instances/ins_2" \
+  -H "x-api-key: ps_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Atención 2"}'
+```
+
+Respuesta: `200` con `{ "connection": { ... } }` en el mismo formato de la lista.
+
+| Campo | Tipo | Obligatorio | Descripción |
+| --- | --- | --- | --- |
+| `name` | string | Sí | De 1 a 80 caracteres después de quitar los espacios. |
+
+Requiere `numbers:update`. Errores: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS` (cualquier campo distinto de `name`), `400 NOTHING_TO_UPDATE`, `400 INVALID_NAME`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND` (la conexión debe pertenecer a `{id}`), `409 NUMBER_IS_OFFICIAL`.
+
+## POST /v1/numbers/{id}/connect/abandon
+
+Abandona una conexión iniciada y no terminada. Una conexión conectada nunca se toca.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/wa_abc/connect/abandon" \
+  -H "x-api-key: ps_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"instanceId": "ins_2"}'
+```
+
+Respuesta: `200 { "abandoned": true }` cuando se quitó una conexión pendiente, o `200 { "abandoned": false }` cuando no había nada que abandonar. Llamarlo de nuevo responde `{ "abandoned": false }`.
+
+| Campo | Tipo | Obligatorio | Descripción |
+| --- | --- | --- | --- |
+| `instanceId` | string | No | La conexión a abandonar. Omítelo cuando exactamente una conexión no está conectada: esa se abandona. Con varias, responde `409 INSTANCE_ID_REQUIRED`. |
+
+Requiere `numbers:connect`. Errores: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 INVALID_INSTANCE_ID`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 INSTANCE_ID_REQUIRED`, `502 CONNECTION_REMOVE_FAILED` (inténtalo de nuevo).
