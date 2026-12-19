@@ -121,7 +121,8 @@ O que aconteceu com o histórico do aparelho na conexão **atual**. Ele vem **s�
   "firstAt": "2026-06-18T09:02:11.000Z",
   "lastAt": "2026-12-14T15:40:07.000Z",
   "discarded": null,
-  "syncRefused": null
+  "syncRefused": null,
+  "progress": { "state": "complete", "percent": 100, "updatedAt": "2026-12-14T15:40:07.000Z" }
 }
 ```
 
@@ -134,6 +135,7 @@ O que aconteceu com o histórico do aparelho na conexão **atual**. Ele vem **s�
 | `lastAt` | Horário da mensagem importada mais recente, ou `null`. |
 | `discarded` | O histórico chegou com `settings.historyImportEnabled` em `false` e foi descartado: `firstAt`, `lastAt`, `events` (entregas descartadas). `null` caso contrário. |
 | `syncRefused` | O WhatsApp recusou enviar o histórico deste número de novo: `at`, `reason` (`SYNC_LIMIT_REACHED`). `null` caso contrário. |
+| `progress` | Até onde chegou a transferência do histórico: `state`, `percent` e `updatedAt` (abaixo). Sempre presente. |
 
 O `status` é avaliado nesta ordem:
 
@@ -145,7 +147,30 @@ O `status` é avaliado nesta ordem:
 | `importing` | A última mensagem importada chegou há menos de 10 minutos. | Não |
 | `done` | A última mensagem importada chegou há 10 minutos ou mais. | Não — um lote atrasado pode voltar para `importing` |
 
-O WhatsApp não avisa quando terminou, então `done` é inferido por 10 minutos sem novidade. A importação cobre até **180 dias** antes da conexão, igual para números QR e Meta em coexistência. O WhatsApp entrega o histórico de um número **uma vez só**: apagar e reconectar o número não faz ele enviar de novo. Uma nova conexão do mesmo número recomeça em `none`.
+O WhatsApp não avisa quando terminou, então `done` é inferido por 10 minutos sem novidade, ou na hora quando `progress.state` é `complete` e a fila de importação está vazia. A importação cobre até **180 dias** antes da conexão, igual para números QR e Meta em coexistência. O WhatsApp entrega o histórico de um número **uma vez só**: apagar e reconectar o número não faz ele enviar de novo. Uma nova conexão do mesmo número recomeça em `none`.
+
+A chave `progress` sempre diz até onde a transferência chegou:
+
+```json
+"progress": { "state": "receiving", "percent": 64, "updatedAt": "2026-12-14T15:40:07.000Z" }
+```
+
+| Campo | Significado |
+| --- | --- |
+| `state` | `unknown`, `not_started`, `receiving`, `stalled` ou `complete` (abaixo). |
+| `percent` | De 0 a 100 informado pela transferência, ou `null` quando nada foi informado. |
+| `updatedAt` | Quando esse percentual foi informado, ou `null`. |
+
+| `state` | Quando |
+| --- | --- |
+| `unknown` | Nada informado ainda, ou a transferência não informa progresso. |
+| `not_started` | Importação ligada e nenhum evento de histórico ainda. |
+| `receiving` | Abaixo de 100 e um informe ou mensagem importada nos últimos 15 minutos. |
+| `stalled` | Abaixo de 100 e nada novo por 15 minutos. |
+| `complete` | A transferência informou 100. |
+
+`percent` conta o que o provedor entregou, não o que a Pilot Status guardou: a fila ainda pode ter mensagens depois de 100 enquanto `status` é `importing`. Uma reconexão pode começar uma transferência nova, então `percent` pode voltar a um valor baixo.
+
 
 ## O bloco `health`
 

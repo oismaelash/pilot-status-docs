@@ -125,7 +125,8 @@ What happened to the device history of the **current** connection. It is returne
   "firstAt": "2026-06-18T09:02:11.000Z",
   "lastAt": "2026-12-14T15:40:07.000Z",
   "discarded": null,
-  "syncRefused": null
+  "syncRefused": null,
+  "progress": { "state": "complete", "percent": 100, "updatedAt": "2026-12-14T15:40:07.000Z" }
 }
 ```
 
@@ -138,6 +139,7 @@ What happened to the device history of the **current** connection. It is returne
 | `lastAt` | Timestamp of the newest imported message, or `null`. |
 | `discarded` | History arrived while `settings.historyImportEnabled` was `false` and was dropped: `firstAt`, `lastAt`, `events` (deliveries dropped). `null` otherwise. |
 | `syncRefused` | WhatsApp refused to send this number's history again: `at`, `reason` (`SYNC_LIMIT_REACHED`). `null` otherwise. |
+| `progress` | How far the history transfer has gone: `state`, `percent` and `updatedAt` (below). Always present. |
 
 `status` is evaluated in this order:
 
@@ -149,7 +151,30 @@ What happened to the device history of the **current** connection. It is returne
 | `importing` | The last imported message arrived less than 10 minutes ago. | No |
 | `done` | The last imported message arrived 10 minutes ago or more. | No — a late batch can flip it back to `importing` |
 
-There is no "finished" signal from WhatsApp, so `done` is inferred from 10 quiet minutes. The import covers up to **180 days** before the connection, on QR and Meta coexistence numbers alike. WhatsApp hands a number's history over **once**: deleting and reconnecting the number does not make it send it again. A new connection of the same number starts again from `none`.
+There is no "finished" signal from WhatsApp, so `done` is inferred from 10 quiet minutes, or immediately when `progress.state` is `complete` and the import queue is empty. The import covers up to **180 days** before the connection, on QR and Meta coexistence numbers alike. WhatsApp hands a number's history over **once**: deleting and reconnecting the number does not make it send it again. A new connection of the same number starts again from `none`.
+
+The `progress` key always tells how far the transfer has gone:
+
+```json
+"progress": { "state": "receiving", "percent": 64, "updatedAt": "2026-12-14T15:40:07.000Z" }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `unknown`, `not_started`, `receiving`, `stalled` or `complete` (below). |
+| `percent` | 0 to 100 reported by the transfer, or `null` when nothing was reported. |
+| `updatedAt` | When that percent was reported, or `null`. |
+
+| `state` | When |
+| --- | --- |
+| `unknown` | Nothing reported yet, or the transfer does not report progress. |
+| `not_started` | Import enabled and no history event yet. |
+| `receiving` | Below 100 and a report or imported message in the last 15 minutes. |
+| `stalled` | Below 100 and nothing new for 15 minutes. |
+| `complete` | The transfer reported 100. |
+
+`percent` counts what the provider delivered, not what Pilot Status has stored: the queue may still hold messages after 100 while `status` is `importing`. A reconnection can start a new transfer, so `percent` can go back to a low value.
+
 
 ## The `health` block
 
