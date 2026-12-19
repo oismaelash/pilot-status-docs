@@ -7,10 +7,10 @@ mode: "wide"
 
 # Conexiones de un número QR
 
-Un número conectado por código QR (número no oficial) puede tener hasta **4 conexiones**: cada una es un dispositivo vinculado. `GET /v1/numbers/{id}/instances` las lista, `PATCH /v1/numbers/{id}/instances/{instanceId}` renombra una y `POST /v1/numbers/{id}/connect/abandon` abandona una conexión iniciada y no terminada.
+Un número conectado por código QR (número no oficial) puede tener hasta **4 conexiones**: cada una es un dispositivo vinculado. `GET` las lista, `POST` agrega una, `PATCH` renombra una, `DELETE` elimina una y `POST /v1/numbers/{id}/connect/abandon` abandona una conexión iniciada y no terminada.
 
 <Tip>
-  El `{id}` es el `id` del número en [GET /v1/numbers](/es/api/numbers/list). Un número oficial (Meta) tiene una sola conexión gestionada por Meta, así que las tres rutas responden `409 NUMBER_IS_OFFICIAL`.
+  El `{id}` es el `id` del número en [GET /v1/numbers](/es/api/numbers/list). Un número oficial (Meta) tiene una sola conexión gestionada por Meta, así que todas estas rutas responden `409 NUMBER_IS_OFFICIAL`.
 </Tip>
 
 ## GET /v1/numbers/{id}/instances
@@ -42,6 +42,21 @@ Respuesta:
 
 Las conexiones aparecen de la más antigua a la más nueva. Las conexiones reemplazadas no aparecen. Requiere `numbers:read`. Una clave de número lee solo su propio número (otro id responde `404`).
 
+## POST /v1/numbers/{id}/instances
+
+Agrega una conexión a un número QR, o devuelve una conexión aún no conectada para terminar. El cuerpo es opcional: `name` (1 a 80 caracteres) nombra la conexión nueva.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/wa_abc/instances" \
+  -H "x-api-key: ps_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Atención 2"}'
+```
+
+Respuesta `201` con `{ "connection": { ... }, "reused": false }` en el mismo formato de la lista, o `200` con `"reused": true` cuando se devolvió una conexión aún no conectada.
+
+Agregar una conexión nunca se cobra: la capacidad y el cobro son por número. Un plan Free con el tope alcanzado responde `402 PLAN_NUMBER_LIMIT_REACHED`. Requiere `numbers:connect`. Errores: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 INVALID_NAME`, `404 NUMBER_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 NUMBER_CONNECTION_LIMIT_REACHED` (ya tiene 4 conexiones), `409 NO_CONNECTION_YET` (inicia el número con `POST /v1/numbers/{id}/connect`), `503 CONNECTION_UNAVAILABLE`.
+
 ## PATCH /v1/numbers/{id}/instances/{instanceId}
 
 Renombra una conexión. Solo `name` se puede cambiar: las credenciales siguen gestionadas por Pilot Status.
@@ -60,6 +75,19 @@ Respuesta: `200` con `{ "connection": { ... } }` en el mismo formato de la lista
 | `name` | string | Sí | De 1 a 80 caracteres después de quitar los espacios. |
 
 Requiere `numbers:update`. Errores: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS` (cualquier campo distinto de `name`), `400 NOTHING_TO_UPDATE`, `400 INVALID_NAME`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND` (la conexión debe pertenecer a `{id}`), `409 NUMBER_IS_OFFICIAL`.
+
+## DELETE /v1/numbers/{id}/instances/{instanceId}
+
+Elimina una conexión de un número QR. Responde `204` sin cuerpo. La última conexión del número no se puede eliminar (`409 LAST_CONNECTION`; usa `DELETE /v1/numbers/{id}` para eliminar el número). Una conexión conectada requiere `confirmNumber` con el teléfono del número en E.164 (comparado por dígitos); una no conectada no lo requiere.
+
+```bash
+curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wa_abc/instances/ins_2" \
+  -H "x-api-key: ps_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"confirmNumber": "+5511999999999"}'
+```
+
+Requiere `numbers:delete`. Errores: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 CONFIRMATION_MISMATCH`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 LAST_CONNECTION`, `502 CONNECTION_REMOVE_FAILED`.
 
 ## POST /v1/numbers/{id}/connect/abandon
 
