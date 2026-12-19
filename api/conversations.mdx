@@ -34,6 +34,28 @@ List conversations for the connected number, ordered by the most recent message 
   Results per page (1–100).
 </ParamField>
 
+<ParamField query="archived" type="boolean">
+  `true` lists only archived conversations, `false` only the ones not archived. Omit it for no filter.
+</ParamField>
+
+<ParamField query="pinned" type="boolean">
+  `true` lists only pinned conversations, `false` only the ones not pinned.
+</ParamField>
+
+<ParamField query="unread" type="boolean">
+  `true` lists only conversations with unread messages, `false` only the ones with none.
+</ParamField>
+
+<ParamField query="type" type="string">
+  `direct`, `group` or `newsletter`: only conversations of that type.
+</ParamField>
+
+<ParamField query="search" type="string">
+  Contact or group name, or phone, 2 to 100 characters.
+</ParamField>
+
+Without any of these five filters the list is the same as before. An invalid value (for example `archived=yes` or `type=channel`) answers `400 INVALID_FILTER`.
+
 Both `startDate` and `endDate` are optional individually. When supplied, each must be a valid ISO 8601 string and `startDate` must not be later than `endDate`; otherwise `400 INVALID_DATE_RANGE` is returned.
 
 ## PII mode effect
@@ -215,6 +237,7 @@ curl "https://pilotstatus.com.br/v1/conversations?startDate=2026-06-01T00:00:00Z
 ## Common errors
 
 - `400 INVALID_DATE_RANGE` — `startDate` or `endDate` is not a valid ISO 8601 string, or `startDate > endDate`.
+- `400 INVALID_FILTER`: `archived`, `pinned` or `unread` is not `true`/`false`, `type` is not `direct`/`group`/`newsletter`, or `search` is not 2 to 100 characters.
 - `400 INVALID_PAGINATION` — `page × pageSize` above `10000`.
 - `400 NUMBER_NOT_FOUND` — the credential names no WhatsApp number.
 - `401` — missing or invalid credential (`{"error": "Invalid API key"}`).
@@ -222,3 +245,62 @@ curl "https://pilotstatus.com.br/v1/conversations?startDate=2026-06-01T00:00:00Z
 - `403 PERMISSION_DENIED` — OAuth/MCP token or account key whose role lacks `chat:read` (`ANALYST`).
 
 Try it in the Playground: [List conversations](/playground/conversations/list-conversations).
+
+## PATCH /v1/conversations/{id}: organize a conversation
+
+`PATCH https://pilotstatus.com.br/v1/conversations/{id}`
+
+Archive, pin, mark as unread, clear or delete a conversation, the same actions you have in the dashboard chat. `{id}` is the conversation `id` from `GET /v1/conversations`.
+
+<Note>
+  This state lives in **Pilot Status** and works the same on official numbers and QR numbers. It does not change the chat on the contact's or on your phone. To archive the chat on the phone of a QR number, use [`POST /v1/numbers/{id}/chats/{jid}/archive`](/api/numbers/archive-chat).
+
+  Same credential as the list: a number-scoped key, or an account key with `x-whatsapp-number-id`. OAuth/MCP tokens and account keys need `messages:send`.
+</Note>
+
+### Body
+
+Send **at least one** of these booleans:
+
+| Field | `true` | `false` |
+| --- | --- | --- |
+| `archived` | Archives the conversation and unpins it. | Brings it back to the main list. |
+| `pinned` | Pins it to the top. Up to **3** per number. | Unpins it. |
+| `unread` | Marks it unread (the counter becomes at least 1). | Zeroes the counter. No read receipt is sent to the contact. |
+| `cleared` | Clears the conversation in Pilot Status. | Undoes the clear. |
+| `deleted` | Deletes the conversation in Pilot Status and unpins it. | Undoes the delete. |
+
+`archived: true` or `deleted: true` together with `pinned: true` is a contradiction and answers `400 INVALID_BODY`.
+
+<CodeGroup>
+
+```bash cURL
+curl -X PATCH "https://pilotstatus.com.br/v1/conversations/conv_abc123" \
+  -H "x-api-key: ps_your_key_here" \
+  -H "Content-Type: application/json" \
+  -d '{ "pinned": true }'
+```
+
+```json Response (200)
+{
+  "id": "conv_abc123",
+  "archivedAt": null,
+  "pinnedAt": "2026-12-17T12:00:00.000Z",
+  "clearedAt": null,
+  "deletedAt": null,
+  "unreadCount": 0
+}
+```
+
+</CodeGroup>
+
+Each `...At` field is the ISO 8601 moment of the state, or `null` when it is off.
+
+### Errors
+
+- `400 INVALID_BODY`: no field sent, a value that is not a boolean, or a contradictory pair. An unknown field answers `400` listing the accepted ones.
+- `404 CONVERSATION_NOT_FOUND`: no conversation with this `id` on the key's number.
+- `409 PIN_LIMIT_REACHED`: the number already has 3 pinned conversations. Unpin one first.
+- `403 TENANT_SCOPE_NOT_ALLOWED` / `403 PERMISSION_DENIED`: same rules as above, with `messages:send`.
+
+Try it in the Playground: [Organize a conversation](/playground/conversations/update-conversation).

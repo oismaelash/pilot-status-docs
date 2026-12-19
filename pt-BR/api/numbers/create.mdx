@@ -18,7 +18,7 @@ Crie um número de WhatsApp via API pública, conecte-o (QR code ou código de p
 
   **Uma chave de número não cria números.** Uma chave de número (`ps_number_`, ou uma chave `ps_` legada com escopo de número) em `POST /v1/numbers`, `POST /v1/numbers/meta` ou `POST /v1/numbers/remote-pairing` recebe `403 NUMBER_KEY_CANNOT_CREATE_NUMBER`, antes de qualquer consulta ou criação. Use uma chave de workspace — inclusive quando você a restringe com `x-whatsapp-number-id` — ou uma chave de conta com `x-workspace-id`. Veja [Tipos de chave de API](/pt-BR/concepts/key-types).
 
-  Com um token OAuth / MCP ou uma chave de conta (`ps_account_`), o papel no workspace é conferido: criar, conectar e desconectar um número exigem `numbers:connect`, excluir exige `numbers:delete` e restaurar exige `numbers:restore` — **Admin ou Owner** — e purgar exige `numbers:purge` — só **Owner**. Caso contrário, a resposta é `403 PERMISSION_DENIED`. Chaves de workspace e de número (`ps_workspace_`, `ps_number_`) não têm papel e não passam por essa checagem.
+  Com um token OAuth / MCP ou uma chave de conta (`ps_account_`), o papel no workspace é conferido: criar, conectar e desconectar um número exigem `numbers:connect`, excluir exige `numbers:delete` e restaurar exige `numbers:restore` — **Proprietário ou Administrador** — e purgar exige `numbers:purge` — só **Owner**. Caso contrário, a resposta é `403 PERMISSION_DENIED`. Chaves de workspace e de número (`ps_workspace_`, `ps_number_`) não têm papel e não passam por essa checagem.
 </Note>
 
 ## POST /v1/numbers — Criar um número
@@ -263,6 +263,33 @@ curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wa_abc" \
 <Note>
   **Cobrança:** no Pay As You Go, número excluído não é cobrado na próxima virada — purgado ou não. Nos outros planos, excluir **não** reduz a capacidade paga; para pagar por menos números extras, [agende uma redução](/pt-BR/api/extra-numbers).
 </Note>
+
+## GET /v1/numbers/deleted: listar a lixeira
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/deleted" \
+  -H "x-api-key: ps_sua_chave_do_workspace"
+```
+
+```json
+{
+  "numbers": [
+    {
+      "id": "wa_abc",
+      "number": "5511999999999",
+      "displayName": "Atendimento",
+      "deletedAt": "2026-12-10T14:00:00.000Z",
+      "restorableUntil": "2027-01-09T14:00:00.000Z"
+    }
+  ],
+  "retentionDays": 30
+}
+```
+
+Lista os números apagados com `DELETE /v1/numbers/{id}` que ainda podem ser restaurados, do apagado mais recente ao mais antigo. Use para achar o `id` que vai para a restauração ou a exclusão definitiva abaixo. `restorableUntil` é o fim da janela de 30 dias e `retentionDays` é essa janela. Um número que passou da janela não aparece mais.
+
+* Mesma credencial de `GET /v1/numbers`: uma credencial do workspace lista o workspace inteiro, uma concessão OAuth para números específicos lista só esses, e uma chave de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED`.
+* Exige `numbers:restore` (Proprietário ou Administrador). A resposta traz `Cache-Control: no-store`.
 
 ## POST /v1/numbers/{id}/restore — Desfazer a exclusão
 
