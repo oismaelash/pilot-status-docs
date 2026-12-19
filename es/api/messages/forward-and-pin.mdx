@@ -1,0 +1,120 @@
+---
+title: "POST /v1/messages/{id}/forward y /pin: reenviar y fijar"
+sidebarTitle: "Reenviar y fijar"
+description: "Reenvía un mensaje a otras conversaciones del mismo número, y fija o desfija un mensaje."
+mode: "wide"
+---
+
+# Reenviar y fijar un mensaje
+
+Dos acciones sobre un mensaje que ya tienes: enviarlo de nuevo a otras conversaciones del mismo número, y fijarlo para que sea fácil de encontrar. `{id}` es el `id` del mensaje en Pilot Status (de [`GET /v1/messages/history`](/es/api/messages/history) o de un webhook) o el id del mensaje en WhatsApp.
+
+<Note>
+  Ambas actúan sobre **un número**: una clave de número (`ps_*`), o una clave de la cuenta con el header [`x-whatsapp-number-id`](/es/api/authentication) (si no, `403 TENANT_SCOPE_NOT_ALLOWED`). Los tokens OAuth/MCP y las claves de la cuenta necesitan `messages:send` (roles `AGENT`, `ADMIN`, `OWNER`).
+</Note>
+
+## POST /v1/messages/{id}/forward
+
+```text
+POST https://pilotstatus.com.br/v1/messages/{id}/forward
+```
+
+Reenvía el mensaje a **1 a 5** conversaciones del mismo número. Una foto, video, audio o documento se envía de nuevo como multimedia; cualquier otro mensaje se envía como su texto.
+
+<ParamField body="conversationIds" type="string[]" required>
+  De 1 a 5 ids de conversación de [`GET /v1/conversations`](/es/api/conversations), todos del número de la clave.
+</ParamField>
+
+<ParamField header="Idempotency-Key" type="string">
+  Opcional. Repetir la llamada con la misma clave y el mismo cuerpo devuelve la primera respuesta y no envía nada de nuevo.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST "https://pilotstatus.com.br/v1/messages/cmmsg_01/forward" \
+  -H "x-api-key: ps_tu_clave_aqui" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: fwd-2026-12-17-001" \
+  -d '{ "conversationIds": ["conv_abc123", "conv_def456"] }'
+```
+
+```json Respuesta (200)
+{
+  "results": [
+    { "conversationId": "conv_abc123", "ok": true, "messageId": "cmmsg_02" },
+    {
+      "conversationId": "conv_def456",
+      "ok": false,
+      "code": "META_OUTSIDE_24H_WINDOW",
+      "error": "Outside the 24h customer service window: free-form messages are not allowed, send a template | Fora da janela de 24h de atendimento: mensagens livres não são permitidas, envie um template"
+    }
+  ]
+}
+```
+
+</CodeGroup>
+
+### Un resultado por destino
+
+`results` sigue el orden de `conversationIds`. Cada destino pasa por las mismas verificaciones de un envío normal, así que uno puede salir bien mientras otro es rechazado:
+
+| `code` | Cuándo |
+| --- | --- |
+| `META_OUTSIDE_24H_WINDOW` | Número oficial y el contacto no escribió en las últimas 24 horas. Envía una [plantilla](/es/api/templates). |
+| `GROUP_ANNOUNCE_ADMINS_ONLY` | Número QR, grupo donde solo los admins envían. |
+| `NEWSLETTER_NOT_ADMIN` | Número QR, canal donde el número no puede publicar. |
+| `BILLING_SUSPENDED` | El envío está pausado por la facturación del workspace. |
+| `NO_DESTINATION` | La conversación no tiene una dirección de envío. |
+| `SEND_FAILED` | WhatsApp no aceptó esta copia. |
+
+Cada copia enviada cuenta como un mensaje enviado, como cualquier otro envío.
+
+### Errores de toda la llamada
+
+Estos responden antes de cualquier envío:
+
+- `400 INVALID_DESTINATIONS`: `conversationIds` ausente, vacío o con más de 5 ids. Un campo desconocido responde `400` con la lista de los aceptados.
+- `400 FREE_FORM_NOT_SUPPORTED`: un mensaje de texto en un número oficial que solo acepta plantillas.
+- `404 MESSAGE_NOT_FOUND`: ningún mensaje con ese id en el número de la clave.
+- `404 CONVERSATION_NOT_FOUND`: un destino no es una conversación del número de la clave.
+- `422 MESSAGE_NOT_FORWARDABLE`: el mensaje fue eliminado, está oculto por el [modo de privacidad](/es/api/conversations#efecto-del-modo-pii) del número, o no tiene contenido para enviar de nuevo.
+- `422 MEDIA_UNAVAILABLE`: el adjunto de este mensaje ya no está disponible.
+- `422 FEATURE_NOT_SUPPORTED`: este número no puede enviar este tipo de multimedia.
+
+Pruébalo en el Playground: [Reenviar un mensaje](/es/playground/messages/forward-message).
+
+## POST y DELETE /v1/messages/{id}/pin
+
+```text
+POST   https://pilotstatus.com.br/v1/messages/{id}/pin
+DELETE https://pilotstatus.com.br/v1/messages/{id}/pin
+```
+
+`POST` fija el mensaje, `DELETE` lo desfija. Sin cuerpo. Ambos son idempotentes: fijar un mensaje ya fijado responde el mismo `200`.
+
+| | Número QR | Número oficial |
+| --- | --- | --- |
+| Fijado en Pilot Status (chat del panel y API) | Sí | Sí |
+| También se muestra en el teléfono | Cuando es posible | No |
+
+Un fallo al mostrar la fijación en el teléfono nunca hace fallar la llamada: la respuesta informa la fijación en Pilot Status.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST "https://pilotstatus.com.br/v1/messages/cmmsg_01/pin" \
+  -H "x-api-key: ps_tu_clave_aqui"
+```
+
+```json Respuesta (200)
+{ "id": "cmmsg_01", "isPinned": true }
+```
+
+</CodeGroup>
+
+`id` es siempre el id del mensaje en Pilot Status, también cuando llamaste con el id de WhatsApp.
+
+- `404 MESSAGE_NOT_FOUND`: ningún mensaje con ese id en el número de la clave.
+
+Pruébalo en el Playground: [Fijar un mensaje](/es/playground/messages/pin-message) · [Desfijar un mensaje](/es/playground/messages/unpin-message).

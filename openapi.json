@@ -10535,7 +10535,7 @@
     "/v1/conversations": {
       "get": {
         "summary": "List conversations",
-        "description": "The number's conversations, ordered by last activity (`lastMessageAt` desc, conversations without it last). Filter with startDate/endDate (over lastMessageAt). Contact identity: `from` is the E.164 phone (with `+`) — null for groups, newsletters and contacts with no phone; `userId` is the durable BSUID (accepted as destinationNumber on send) and `username` the public handle. PII mode: on RELAY_ONLY every row is redacted (`redacted: true`, peer and preview `null`) and `notice: \"PII_RELAY_ONLY\"` is added; STORE_X_DAYS does not redact conversation rows (retention is per message).\n\n**Auth:** a number-scoped key, or an account-wide key with the `x-whatsapp-number-id` header (else 403 `TENANT_SCOPE_NOT_ALLOWED`). OAuth/MCP tokens and account keys also need `chat:read` (AGENT, ADMIN or OWNER).",
+        "description": "The number's conversations, ordered by last activity (`lastMessageAt` desc, conversations without it last). Filter with startDate/endDate (over lastMessageAt). Contact identity: `from` is the E.164 phone (with `+`) — null for groups, newsletters and contacts with no phone; `userId` is the durable BSUID (accepted as destinationNumber on send) and `username` the public handle. PII mode: on RELAY_ONLY every row is redacted (`redacted: true`, peer and preview `null`) and `notice: \"PII_RELAY_ONLY\"` is added; STORE_X_DAYS does not redact conversation rows (retention is per message).\n\n**Auth:** a number-scoped key, or an account-wide key with the `x-whatsapp-number-id` header (else 403 `TENANT_SCOPE_NOT_ALLOWED`). OAuth/MCP tokens and account keys also need `chat:read` (AGENT, ADMIN or OWNER). Optional filters `archived`, `pinned`, `unread`, `type` and `search` narrow the list; an invalid value answers `400 INVALID_FILTER`.",
         "tags": [
           "Conversations"
         ],
@@ -10587,6 +10587,70 @@
               "default": 30
             },
             "example": 30
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "`true` lists only archived conversations, `false` only the ones not archived. Omit for no filter."
+          },
+          {
+            "name": "pinned",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "`true` lists only pinned conversations, `false` only the ones not pinned. Omit for no filter."
+          },
+          {
+            "name": "unread",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "`true` lists only conversations with unread messages, `false` only the ones with none. Omit for no filter."
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "direct",
+                "group",
+                "newsletter"
+              ]
+            },
+            "description": "Only conversations of this type."
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 100
+            },
+            "description": "Contact or group name, or phone, 2 to 100 characters."
           }
         ],
         "responses": {
@@ -56146,6 +56210,1328 @@
                 "example": {
                   "error": "The confirmation could not be verified right now; nothing was charged and the token was not used, retry in a moment | Não foi possível verificar a confirmação agora; nada foi cobrado e o token não foi usado, tente de novo em instantes",
                   "code": "CONFIRMATION_STORE_UNAVAILABLE"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/history-sync": {
+      "post": {
+        "summary": "Request a coexistence number's chat history again",
+        "description": "Asks Meta to send again the chat history of an official number that came from the WhatsApp Business App (coexistence). No body. `202 { requested: true }` means Meta accepted; the history arrives later and is read with `GET /v1/messages/history`. Meta sends history only once and only in the first 24 hours after connecting. Requires `numbers:connect` (Owner or Admin).",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "post_numbers_id_history_sync",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The `id` from GET /v1/numbers, not the number's name or phone.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cm0numberid000000000000000"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Request accepted by Meta",
+            "content": {
+              "application/json": {
+                "example": {
+                  "requested": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid `x-api-key` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized",
+                  "code": "UNAUTHORIZED"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role lacks `numbers:connect` (`PERMISSION_DENIED`) or OAuth token granted other numbers (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (numbers:connect).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Number not found in this workspace, or a number key bound to another number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found | Número não encontrado",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Meta refused: `HISTORY_SYNC_NOT_SUPPORTED` (number QR), `HISTORY_SYNC_NOT_AVAILABLE` (not from the WhatsApp Business App), `HISTORY_SYNC_WINDOW_CLOSED` (24 h window closed) or `HISTORY_SYNC_LIMIT_REACHED` (already delivered once)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The history sync window (24h after connecting) has closed for this number | A janela de sincronização de histórico (24h após a conexão) já fechou para este número",
+                  "code": "HISTORY_SYNC_WINDOW_CLOSED"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/meta-health-check": {
+      "post": {
+        "summary": "Queue a health check of an official number at Meta",
+        "description": "Queues one fresh check of an official number's connection at Meta. No body. Answers `202` with `status` `queued`, or `recently_checked` when the number was checked in the last 10 minutes (one check per number every 10 minutes). Read the result with `GET /v1/numbers/{id}`. Requires `numbers:read`.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "post_numbers_id_meta_health_check",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The `id` from GET /v1/numbers, not the number's name or phone.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cm0numberid000000000000000"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "`queued` or `recently_checked`",
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "queued"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid `x-api-key` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized",
+                  "code": "UNAUTHORIZED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Number not found in this workspace, or a number key bound to another number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found | Número não encontrado",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The number is a number QR (`NOT_OFFICIAL_NUMBER`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This check is only available for official numbers | Esta verificação só existe para números oficiais",
+                  "code": "NOT_OFFICIAL_NUMBER"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The check could not be queued right now (`CHECK_UNAVAILABLE`); try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The check could not be queued right now. Try again in a few minutes | Não foi possível agendar a verificação agora. Tente novamente em alguns minutos",
+                  "code": "CHECK_UNAVAILABLE"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/webhook-verify-token": {
+      "get": {
+        "summary": "Read the webhook verify token again",
+        "description": "Returns again the webhook verify token of an official number connected with your own credentials, and the callback URL (`POST /v1/numbers/meta` returns them once). Both are `null` for a number without one. Needs a person's credential (OAuth token or account key `ps_account_`) of the workspace Owner (`apikeys:reveal`); over OAuth the reveal is recorded in the audit log before the token is returned. Keep the value out of logs.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "get_numbers_id_webhook_verify_token",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The `id` from GET /v1/numbers, not the number's name or phone.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cm0numberid000000000000000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verify token and callback URL",
+            "content": {
+              "application/json": {
+                "example": {
+                  "verifyToken": "<verify_token>",
+                  "webhookUrl": "https://webhook.pilotstatus.com.br/api/meta/webhook"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid `x-api-key` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized",
+                  "code": "UNAUTHORIZED"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Workspace or number key (`PERSON_CREDENTIAL_REQUIRED`), not the Owner (`PERMISSION_DENIED`), or over OAuth no longer the Owner (`OAUTH_SECRET_REQUIRES_OWNER`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Revealing a credential needs a person's sign-in (OAuth or account key), not a workspace API key | Revelar uma credencial exige o login de uma pessoa (OAuth ou chave de conta), não uma chave de API do workspace",
+                  "code": "PERSON_CREDENTIAL_REQUIRED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Number not found in this workspace, or a number key bound to another number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found | Número não encontrado",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The reveal could not be recorded in the audit log, so nothing was revealed (`OAUTH_SECRET_AUDIT_UNAVAILABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Could not record this access in the audit trail, so it was not performed. Try again",
+                  "code": "OAUTH_SECRET_AUDIT_UNAVAILABLE"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/meta/lookup": {
+      "post": {
+        "summary": "Check a Phone Number ID and access token at Meta",
+        "description": "Checks, before `POST /v1/numbers/meta`, that a Phone Number ID and access token work together at Meta, and answers the phone and verified name Meta holds. Nothing is saved and the token is never logged. Needs a workspace credential (a number-scoped one gets `403 NUMBER_SCOPE_NOT_ALLOWED`) and `numbers:connect` (Owner or Admin).",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "post_numbers_meta_lookup",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "phoneId",
+                  "accessToken"
+                ],
+                "properties": {
+                  "phoneId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "description": "Phone Number ID from your Meta app"
+                  },
+                  "accessToken": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The access token you will register the number with"
+                  }
+                }
+              },
+              "example": {
+                "phoneId": "123456789012345",
+                "accessToken": "<meta_access_token>"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Phone and verified name at Meta",
+            "content": {
+              "application/json": {
+                "example": {
+                  "displayPhoneNumber": "+55 11 99999-0000",
+                  "verifiedName": "Acme Support"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`phoneId` or `accessToken` missing or invalid (`VALIDATION_FAILED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Validation failed | Falha na validação",
+                  "code": "VALIDATION_FAILED"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid `x-api-key` header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized",
+                  "code": "UNAUTHORIZED"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Number-scoped credential (`NUMBER_SCOPE_NOT_ALLOWED`) or role lacks `numbers:connect` (`PERMISSION_DENIED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number-scoped key not allowed",
+                  "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Meta did not accept the pair (`META_LOOKUP_FAILED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Meta did not accept this Phone Number ID and access token. Check both and try again | A Meta não aceitou este Phone Number ID e access token. Confira os dois e tente de novo",
+                  "code": "META_LOOKUP_FAILED"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{id}": {
+      "patch": {
+        "summary": "Organize a conversation",
+        "description": "Archives, pins, marks as unread, clears or deletes a conversation of the key's number in Pilot Status, the same actions as the dashboard. Send at least one boolean among `archived`, `pinned`, `unread`, `cleared` and `deleted`. This state lives in Pilot Status and works on every number, official or QR; it does not change the chat on the phone. Up to 3 pinned conversations per number (`409 PIN_LIMIT_REACHED`). Archiving or deleting also unpins. `unread: false` zeroes the counter without sending a read receipt to the contact. `cleared` and `deleted` can be undone with `false`. Needs `messages:send`.",
+        "tags": [
+          "Conversations"
+        ],
+        "operationId": "patch_conversations_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The conversation `id` from GET /v1/conversations."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "archived": {
+                    "type": "boolean",
+                    "description": "Archive (`true`) or unarchive (`false`)."
+                  },
+                  "pinned": {
+                    "type": "boolean",
+                    "description": "Pin (`true`) or unpin (`false`)."
+                  },
+                  "unread": {
+                    "type": "boolean",
+                    "description": "Mark as unread (`true`) or zero the unread counter (`false`)."
+                  },
+                  "cleared": {
+                    "type": "boolean",
+                    "description": "Clear the conversation (`true`) or undo it (`false`)."
+                  },
+                  "deleted": {
+                    "type": "boolean",
+                    "description": "Delete the conversation (`true`) or undo it (`false`)."
+                  }
+                }
+              },
+              "example": {
+                "pinned": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The conversation state after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "pinnedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "clearedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "deletedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "unreadCount": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "archivedAt",
+                    "pinnedAt",
+                    "clearedAt",
+                    "deletedAt",
+                    "unreadCount"
+                  ]
+                },
+                "example": {
+                  "id": "conv_abc123",
+                  "archivedAt": null,
+                  "pinnedAt": "2026-12-17T12:00:00.000Z",
+                  "clearedAt": null,
+                  "deletedAt": null,
+                  "unreadCount": 0
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Empty body, non-boolean value, unknown field, or a contradictory pair (`archived` or `deleted` together with `pinned: true`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "A conversation cannot be archived and pinned at once. | Uma conversa não pode ficar arquivada e fixada ao mesmo tempo.",
+                  "code": "INVALID_BODY"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key",
+                  "code": "UNAUTHORIZED"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account-wide key without `x-whatsapp-number-id` (`TENANT_SCOPE_NOT_ALLOWED`), or OAuth/MCP token or account key whose role lacks `messages:send` (`PERMISSION_DENIED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (messages:send).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No conversation with this id on the key's number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Conversation not found | Conversa não encontrada",
+                  "code": "CONVERSATION_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already 3 pinned conversations on this number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "You can pin at most 3 conversations. Unpin one first. | Você pode fixar no máximo 3 conversas. Desafixe uma antes.",
+                  "code": "PIN_LIMIT_REACHED"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages/{id}/forward": {
+      "post": {
+        "summary": "Forward a message",
+        "description": "Forwards one message of the key's number to 1 to 5 conversations of the same number. Media goes again as media; any other message goes as its text. Each destination goes through the same checks as a normal send (the 24-hour window on official numbers, billing) and gets its own entry in `results`, in request order: `{ conversationId, ok: true, messageId }` or `{ conversationId, ok: false, code, error }`. Each forwarded copy counts as a sent message. When the message or a conversation does not exist, or the message cannot be forwarded, the whole call answers an error and nothing is sent. Optional `Idempotency-Key` header. Needs `messages:send`.",
+        "tags": [
+          "Messages"
+        ],
+        "operationId": "post_messages_id_forward",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Our message `id` or the WhatsApp message id, on the key's number."
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Optional. Repeating the call with the same key and body returns the first answer without sending again."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "conversationIds"
+                ],
+                "properties": {
+                  "conversationIds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 5,
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "1 to 5 conversation ids of the same number, from GET /v1/conversations."
+                  }
+                }
+              },
+              "example": {
+                "conversationIds": [
+                  "conv_abc123",
+                  "conv_def456"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One result per destination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "conversationId": {
+                            "type": "string"
+                          },
+                          "ok": {
+                            "type": "boolean"
+                          },
+                          "messageId": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "error": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "conversationId",
+                          "ok"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ]
+                },
+                "example": {
+                  "results": [
+                    {
+                      "conversationId": "conv_abc123",
+                      "ok": true,
+                      "messageId": "cmmsg_02"
+                    },
+                    {
+                      "conversationId": "conv_def456",
+                      "ok": false,
+                      "code": "META_OUTSIDE_24H_WINDOW",
+                      "error": "Outside the 24h customer service window: free-form messages are not allowed, send a template | Fora da janela de 24h de atendimento: mensagens livres não são permitidas, envie um template"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`conversationIds` missing, empty or above 5 (`INVALID_DESTINATIONS`), an unknown field, or a text message on an official number that only takes templates (`FREE_FORM_NOT_SUPPORTED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "conversationIds must be a list of 1 to 5 conversation ids | conversationIds deve ser uma lista de 1 a 5 ids de conversa",
+                  "code": "INVALID_DESTINATIONS"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key",
+                  "code": "UNAUTHORIZED"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account-wide key without `x-whatsapp-number-id` (`TENANT_SCOPE_NOT_ALLOWED`), or OAuth/MCP token or account key whose role lacks `messages:send` (`PERMISSION_DENIED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (messages:send).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Message or conversation not found on the key's number (`MESSAGE_NOT_FOUND`, `CONVERSATION_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Message not found | Mensagem não encontrada",
+                  "code": "MESSAGE_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The message cannot be forwarded: deleted, hidden by the privacy mode or a type with nothing to resend (`MESSAGE_NOT_FORWARDABLE`), an attachment no longer available (`MEDIA_UNAVAILABLE`), or media this number cannot send (`FEATURE_NOT_SUPPORTED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This message cannot be forwarded | Esta mensagem não pode ser encaminhada",
+                  "code": "MESSAGE_NOT_FORWARDABLE"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages/{id}/pin": {
+      "post": {
+        "summary": "Pin a message",
+        "description": "Pins a message of the key's number. The pin is kept in Pilot Status on every number; on a QR number it is also shown on the phone when possible, and a failure there never fails the call. No body. Idempotent. Needs `messages:send`.",
+        "tags": [
+          "Messages"
+        ],
+        "operationId": "post_messages_id_pin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Our message `id` or the WhatsApp message id, on the key's number."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The message pin state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "isPinned": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "isPinned"
+                  ]
+                },
+                "example": {
+                  "id": "cmmsg_01",
+                  "isPinned": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key",
+                  "code": "UNAUTHORIZED"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account-wide key without `x-whatsapp-number-id` (`TENANT_SCOPE_NOT_ALLOWED`), or OAuth/MCP token or account key whose role lacks `messages:send` (`PERMISSION_DENIED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (messages:send).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No message with this id on the key's number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Message not found | Mensagem não encontrada",
+                  "code": "MESSAGE_NOT_FOUND"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Unpin a message",
+        "description": "Unpins a message of the key's number. No body. Idempotent. Needs `messages:send`.",
+        "tags": [
+          "Messages"
+        ],
+        "operationId": "delete_messages_id_pin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Our message `id` or the WhatsApp message id, on the key's number."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The message pin state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "isPinned": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "isPinned"
+                  ]
+                },
+                "example": {
+                  "id": "cmmsg_01",
+                  "isPinned": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key",
+                  "code": "UNAUTHORIZED"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account-wide key without `x-whatsapp-number-id` (`TENANT_SCOPE_NOT_ALLOWED`), or OAuth/MCP token or account key whose role lacks `messages:send` (`PERMISSION_DENIED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (messages:send).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No message with this id on the key's number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Message not found | Mensagem não encontrada",
+                  "code": "MESSAGE_NOT_FOUND"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/deleted": {
+      "get": {
+        "summary": "List deleted numbers",
+        "description": "Lists the numbers in the trash: deleted with `DELETE /v1/numbers/{id}` and still restorable with `POST /v1/numbers/{id}/restore`, most recently deleted first. `restorableUntil` is the end of the 30-day window; `retentionDays` is that window. A workspace credential lists the whole workspace; an OAuth grant for specific numbers lists only those; a number key gets `403`. Needs `numbers:restore` (Admin or Owner). The response carries `Cache-Control: no-store`.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "get_numbers_deleted",
+        "responses": {
+          "200": {
+            "description": "The numbers in the trash",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "numbers",
+                    "retentionDays"
+                  ],
+                  "properties": {
+                    "numbers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "number",
+                          "displayName",
+                          "deletedAt",
+                          "restorableUntil"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "number": {
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "deletedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
+                          "restorableUntil": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    },
+                    "retentionDays": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "numbers": [
+                    {
+                      "id": "cm0numberid000000000000000",
+                      "number": "5511999999999",
+                      "displayName": "Support",
+                      "deletedAt": "2026-12-10T14:00:00.000Z",
+                      "restorableUntil": "2027-01-09T14:00:00.000Z"
+                    }
+                  ],
+                  "retentionDays": 30
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key",
+                  "code": "UNAUTHORIZED"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Number key (`NUMBER_SCOPE_NOT_ALLOWED`), or a role without `numbers:restore` (`PERMISSION_DENIED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (numbers:restore).",
+                  "code": "PERMISSION_DENIED"
                 }
               }
             }

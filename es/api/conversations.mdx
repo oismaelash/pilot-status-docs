@@ -34,6 +34,28 @@ Lista las conversaciones del número conectado, ordenadas por la actividad de me
   Resultados por página (1–100).
 </ParamField>
 
+<ParamField query="archived" type="boolean">
+  `true` lista solo las conversaciones archivadas, `false` solo las no archivadas. Omítelo para no filtrar.
+</ParamField>
+
+<ParamField query="pinned" type="boolean">
+  `true` lista solo las conversaciones fijadas, `false` solo las no fijadas.
+</ParamField>
+
+<ParamField query="unread" type="boolean">
+  `true` lista solo las conversaciones con mensajes no leídos, `false` solo las que no tienen ninguno.
+</ParamField>
+
+<ParamField query="type" type="string">
+  `direct`, `group` o `newsletter`: solo conversaciones de ese tipo.
+</ParamField>
+
+<ParamField query="search" type="string">
+  Nombre del contacto o del grupo, o teléfono, de 2 a 100 caracteres.
+</ParamField>
+
+Sin ninguno de estos cinco filtros la lista es la misma de antes. Un valor inválido (por ejemplo `archived=yes` o `type=channel`) responde `400 INVALID_FILTER`.
+
 `startDate` y `endDate` son opcionales por separado. Cuando se envían, cada uno debe ser un string ISO 8601 válido y `startDate` no puede ser posterior a `endDate`; de lo contrario se devuelve `400 INVALID_DATE_RANGE`.
 
 ## Efecto del modo PII
@@ -215,6 +237,7 @@ curl "https://pilotstatus.com.br/v1/conversations?startDate=2026-06-01T00:00:00Z
 ## Errores comunes
 
 - `400 INVALID_DATE_RANGE`: `startDate` o `endDate` no es un string ISO 8601 válido, o `startDate > endDate`.
+- `400 INVALID_FILTER`: `archived`, `pinned` o `unread` no es `true`/`false`, `type` no es `direct`/`group`/`newsletter`, o `search` no tiene de 2 a 100 caracteres.
 - `400 INVALID_PAGINATION`: `page × pageSize` mayor que `10000`.
 - `400 NUMBER_NOT_FOUND`: la credencial no indica ningún número de WhatsApp.
 - `401`: credencial ausente o inválida (`{"error": "Invalid API key"}`).
@@ -222,3 +245,62 @@ curl "https://pilotstatus.com.br/v1/conversations?startDate=2026-06-01T00:00:00Z
 - `403 PERMISSION_DENIED`: token OAuth/MCP o clave de cuenta cuyo rol no tiene `chat:read` (`ANALYST`).
 
 Pruébalo en el Playground: [Listar conversaciones](/es/playground/conversations/list-conversations).
+
+## PATCH /v1/conversations/{id}: organizar una conversación
+
+`PATCH https://pilotstatus.com.br/v1/conversations/{id}`
+
+Archiva, fija, marca como no leída, vacía o elimina una conversación, las mismas acciones del chat en el panel. `{id}` es el `id` de la conversación de `GET /v1/conversations`.
+
+<Note>
+  Este estado vive en **Pilot Status** y funciona igual en números oficiales y números QR. No cambia el chat en el teléfono del contacto ni en el tuyo. Para archivar el chat en el teléfono de un número QR, usa [`POST /v1/numbers/{id}/chats/{jid}/archive`](/es/api/numbers/archive-chat).
+
+  La misma credencial del listado: una clave de número, o una clave de la cuenta con `x-whatsapp-number-id`. Los tokens OAuth/MCP y las claves de la cuenta necesitan `messages:send`.
+</Note>
+
+### Cuerpo
+
+Envía **al menos uno** de estos booleanos:
+
+| Campo | `true` | `false` |
+| --- | --- | --- |
+| `archived` | Archiva la conversación y la desfija. | La devuelve a la lista principal. |
+| `pinned` | La fija arriba. Hasta **3** por número. | La desfija. |
+| `unread` | La marca como no leída (el contador queda en al menos 1). | Pone el contador a cero. No se envía confirmación de lectura al contacto. |
+| `cleared` | Vacía la conversación en Pilot Status. | Deshace el vaciado. |
+| `deleted` | Elimina la conversación en Pilot Status y la desfija. | Deshace la eliminación. |
+
+`archived: true` o `deleted: true` junto con `pinned: true` es una contradicción y responde `400 INVALID_BODY`.
+
+<CodeGroup>
+
+```bash cURL
+curl -X PATCH "https://pilotstatus.com.br/v1/conversations/conv_abc123" \
+  -H "x-api-key: ps_tu_clave_aqui" \
+  -H "Content-Type: application/json" \
+  -d '{ "pinned": true }'
+```
+
+```json Respuesta (200)
+{
+  "id": "conv_abc123",
+  "archivedAt": null,
+  "pinnedAt": "2026-12-17T12:00:00.000Z",
+  "clearedAt": null,
+  "deletedAt": null,
+  "unreadCount": 0
+}
+```
+
+</CodeGroup>
+
+Cada campo `...At` es el momento ISO 8601 del estado, o `null` cuando está desactivado.
+
+### Errores
+
+- `400 INVALID_BODY`: ningún campo enviado, un valor que no es booleano, o un par contradictorio. Un campo desconocido responde `400` con la lista de los aceptados.
+- `404 CONVERSATION_NOT_FOUND`: ninguna conversación con ese `id` en el número de la clave.
+- `409 PIN_LIMIT_REACHED`: el número ya tiene 3 conversaciones fijadas. Desfija una antes.
+- `403 TENANT_SCOPE_NOT_ALLOWED` / `403 PERMISSION_DENIED`: las mismas reglas de arriba, con `messages:send`.
+
+Pruébalo en el Playground: [Organizar una conversación](/es/playground/conversations/update-conversation).

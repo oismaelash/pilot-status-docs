@@ -1,0 +1,120 @@
+---
+title: "POST /v1/messages/{id}/forward and /pin: forward and pin"
+sidebarTitle: "Forward and pin"
+description: "Forward a message to other conversations of the same number, and pin or unpin a message."
+mode: "wide"
+---
+
+# Forward and pin a message
+
+Two actions on a message you already have: send it again to other conversations of the same number, and pin it so it stays easy to find. `{id}` is our message `id` (from [`GET /v1/messages/history`](/api/messages/history) or a webhook) or the WhatsApp message id.
+
+<Note>
+  Both act on **one number**: a number-scoped key (`ps_*`), or an account key with the [`x-whatsapp-number-id`](/api/authentication) header (else `403 TENANT_SCOPE_NOT_ALLOWED`). OAuth/MCP tokens and account keys need `messages:send` (roles `AGENT`, `ADMIN`, `OWNER`).
+</Note>
+
+## POST /v1/messages/{id}/forward
+
+```text
+POST https://pilotstatus.com.br/v1/messages/{id}/forward
+```
+
+Forwards the message to **1 to 5** conversations of the same number. A photo, video, audio or document goes again as media; any other message goes as its text.
+
+<ParamField body="conversationIds" type="string[]" required>
+  1 to 5 conversation ids from [`GET /v1/conversations`](/api/conversations), all on the key's number.
+</ParamField>
+
+<ParamField header="Idempotency-Key" type="string">
+  Optional. Repeating the call with the same key and body returns the first answer and sends nothing again.
+</ParamField>
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST "https://pilotstatus.com.br/v1/messages/cmmsg_01/forward" \
+  -H "x-api-key: ps_your_key_here" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: fwd-2026-12-17-001" \
+  -d '{ "conversationIds": ["conv_abc123", "conv_def456"] }'
+```
+
+```json Response (200)
+{
+  "results": [
+    { "conversationId": "conv_abc123", "ok": true, "messageId": "cmmsg_02" },
+    {
+      "conversationId": "conv_def456",
+      "ok": false,
+      "code": "META_OUTSIDE_24H_WINDOW",
+      "error": "Outside the 24h customer service window: free-form messages are not allowed, send a template | Fora da janela de 24h de atendimento: mensagens livres não são permitidas, envie um template"
+    }
+  ]
+}
+```
+
+</CodeGroup>
+
+### One result per destination
+
+`results` follows the order of `conversationIds`. Each destination goes through the same checks as a normal send, so one can succeed while another is refused:
+
+| `code` | When |
+| --- | --- |
+| `META_OUTSIDE_24H_WINDOW` | Official number and the contact has not written in the last 24 hours. Send a [template](/api/templates) instead. |
+| `GROUP_ANNOUNCE_ADMINS_ONLY` | QR number, group where only admins can send. |
+| `NEWSLETTER_NOT_ADMIN` | QR number, channel where the number cannot post. |
+| `BILLING_SUSPENDED` | Sending is paused for the workspace's billing. |
+| `NO_DESTINATION` | The conversation has no address to send to. |
+| `SEND_FAILED` | WhatsApp did not accept this copy. |
+
+Each copy that is sent counts as a sent message, like any other send.
+
+### Errors for the whole call
+
+These answer before anything is sent:
+
+- `400 INVALID_DESTINATIONS`: `conversationIds` missing, empty or with more than 5 ids. An unknown field answers `400` listing the accepted ones.
+- `400 FREE_FORM_NOT_SUPPORTED`: a text message on an official number that only takes templates.
+- `404 MESSAGE_NOT_FOUND`: no message with this id on the key's number.
+- `404 CONVERSATION_NOT_FOUND`: a destination is not a conversation of the key's number.
+- `422 MESSAGE_NOT_FORWARDABLE`: the message was deleted, is hidden by the number's [privacy mode](/api/conversations#pii-mode-effect), or has no content to send again.
+- `422 MEDIA_UNAVAILABLE`: the attachment of this message is no longer available.
+- `422 FEATURE_NOT_SUPPORTED`: this number cannot send this kind of media.
+
+Try it in the Playground: [Forward a message](/playground/messages/forward-message).
+
+## POST and DELETE /v1/messages/{id}/pin
+
+```text
+POST   https://pilotstatus.com.br/v1/messages/{id}/pin
+DELETE https://pilotstatus.com.br/v1/messages/{id}/pin
+```
+
+`POST` pins the message, `DELETE` unpins it. No body. Both are idempotent: pinning a pinned message answers the same `200`.
+
+| | QR number | Official number |
+| --- | --- | --- |
+| Pinned in Pilot Status (dashboard chat and API) | Yes | Yes |
+| Also shown on the phone | When possible | No |
+
+A failure to show the pin on the phone never fails the call: the pin in Pilot Status is what the answer reports.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST "https://pilotstatus.com.br/v1/messages/cmmsg_01/pin" \
+  -H "x-api-key: ps_your_key_here"
+```
+
+```json Response (200)
+{ "id": "cmmsg_01", "isPinned": true }
+```
+
+</CodeGroup>
+
+`id` is always our message id, also when you called with the WhatsApp message id.
+
+- `404 MESSAGE_NOT_FOUND`: no message with this id on the key's number.
+
+Try it in the Playground: [Pin a message](/playground/messages/pin-message) · [Unpin a message](/playground/messages/unpin-message).
