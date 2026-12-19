@@ -1,0 +1,107 @@
+---
+title: "Rename a line and undo a cancellation"
+sidebarTitle: "Rename and undo cancel"
+description: "PATCH /v1/phone-lines/{id} gives a phone line a name your team recognizes, and POST /v1/phone-lines/{id}/undo-cancel keeps a paid line whose cancellation was scheduled for the end of its period."
+mode: "wide"
+---
+
+# Rename a line and undo a cancellation
+
+Two small writes on one line of your workspace. Neither moves money.
+
+<Note>
+  Both endpoints take a **tenant-scoped** key only. A number-scoped key (or a per-number OAuth grant) gets `403 NUMBER_SCOPE_NOT_ALLOWED`. `{id}` is the line's `id` from [`GET /v1/phone-lines`](/api/phone-lines/list), not the phone number.
+</Note>
+
+## Rename a line
+
+<Tip>
+  Try it in the Playground: [`PATCH /v1/phone-lines/{id}`](/playground/phone-lines/rename-phone-line).
+</Tip>
+
+`PATCH https://pilotstatus.com.br/v1/phone-lines/{id}` sets the line's `name`, the same as **Edit name** on the line's page in the dashboard. It works on a line in any status.
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `name` | string or `null` | Trimmed. Up to 60 characters. `""` or `null` clears the name, so the line shows its formatted number again (`name` equals `display`). |
+
+Any other field answers `400` with the list of accepted fields. With an OAuth / MCP token the user must be an **Owner or Admin** (`phone_lines:read`).
+
+<CodeGroup>
+
+```bash cURL
+curl -X PATCH "https://pilotstatus.com.br/v1/phone-lines/cmg5k2l1n0001pl8example9x" \
+  -H "x-api-key: ps_your_tenant_scoped_key" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "Support SP" }'
+```
+
+```json Response (200)
+{
+  "line": {
+    "id": "cmg5k2l1n0001pl8example9x",
+    "name": "Support SP",
+    "display": "(11) 4863-7200",
+    "status": "ACTIVE",
+    "cancelAtPeriodEnd": false
+  }
+}
+```
+
+</CodeGroup>
+
+The body is the full [line object](/api/phone-lines/list#line-object-fields); the example shows only some fields.
+
+### Errors
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| `400` | `INVALID_LINE_NAME` | `name` is not a string or has more than 60 characters. |
+| `400` | `INVALID_BODY` | The body is not a JSON object. |
+| `400` | `UNKNOWN_FIELDS` | A field other than `name` was sent. |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | Number-scoped key. Use the tenant-scoped key. |
+| `403` | `PERMISSION_DENIED` | OAuth / MCP token of a user below Admin. |
+| `404` | `LINE_NOT_FOUND` | No such line in your workspace. A line of another workspace answers the same. |
+
+## Undo a scheduled cancellation
+
+<Tip>
+  Try it in the Playground: [`POST /v1/phone-lines/{id}/undo-cancel`](/playground/phone-lines/undo-cancel-phone-line).
+</Tip>
+
+`POST https://pilotstatus.com.br/v1/phone-lines/{id}/undo-cancel` keeps an `ACTIVE` line whose cancellation was scheduled with [`DELETE /v1/phone-lines/{id}`](/api/phone-lines/cancel) (`cancelAtPeriodEnd: true`). No body. The line goes back to renewing as usual and the answer is `{ "line": { … } }` with `cancelAtPeriodEnd: false`.
+
+Only the workspace **Owner** may undo (`phone_lines:cancel`), the same as cancelling. It charges nothing, so there is no confirmation step.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST "https://pilotstatus.com.br/v1/phone-lines/cmg5k2l1n0001pl8example9x/undo-cancel" \
+  -H "x-api-key: ps_your_tenant_scoped_key"
+```
+
+```json Response (200)
+{
+  "line": {
+    "id": "cmg5k2l1n0001pl8example9x",
+    "status": "ACTIVE",
+    "cancelAtPeriodEnd": false,
+    "currentPeriodEnd": "2026-11-01T14:03:11.000Z"
+  }
+}
+```
+
+</CodeGroup>
+
+<Note>
+  Undo works while the line is still `ACTIVE`. A line already returned to the carrier (`RETURNED`) or closed (`CANCELED`) cannot come back: see [Cancel a line](/api/phone-lines/cancel).
+</Note>
+
+### Errors
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | Number-scoped key. Use the tenant-scoped key. |
+| `403` | `PERMISSION_DENIED` | OAuth / MCP token of a user who is not the workspace Owner. |
+| `404` | `LINE_NOT_FOUND` | No such line in your workspace. |
+| `409` | `NOT_SCHEDULED_FOR_CANCELLATION` | Nothing to undo: the line has no scheduled cancellation, is not `ACTIVE`, or is already being closed. |

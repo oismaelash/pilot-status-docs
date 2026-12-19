@@ -1,0 +1,107 @@
+---
+title: "Renombrar una línea y deshacer una cancelación"
+sidebarTitle: "Renombrar y deshacer cancelación"
+description: "PATCH /v1/phone-lines/{id} le da a una línea telefónica un nombre que tu equipo reconoce, y POST /v1/phone-lines/{id}/undo-cancel conserva una línea pagada cuya cancelación estaba programada para el final de su período."
+mode: "wide"
+---
+
+# Renombrar una línea y deshacer una cancelación
+
+Dos escrituras pequeñas sobre una línea de tu workspace. Ninguna mueve dinero.
+
+<Note>
+  Ambos endpoints aceptan solo una clave **con alcance de tenant**. Una clave con alcance de número (o un permiso OAuth por número) recibe `403 NUMBER_SCOPE_NOT_ALLOWED`. `{id}` es el `id` de la línea que devuelve [`GET /v1/phone-lines`](/es/api/phone-lines/list), no el número de teléfono.
+</Note>
+
+## Renombrar una línea
+
+<Tip>
+  Pruébalo con tu clave en el Playground: [`PATCH /v1/phone-lines/{id}`](/es/playground/phone-lines/rename-phone-line).
+</Tip>
+
+`PATCH https://pilotstatus.com.br/v1/phone-lines/{id}` define el `name` de la línea, igual que **Edit name** en la página de la línea en el panel. Funciona con una línea en cualquier estado.
+
+| Campo | Tipo | Reglas |
+| --- | --- | --- |
+| `name` | string o `null` | Se recortan los espacios. Hasta 60 caracteres. `""` o `null` borra el nombre, y la línea vuelve a mostrar su número formateado (`name` es igual a `display`). |
+
+Cualquier otro campo responde `400` con la lista de campos aceptados. Con un token OAuth / MCP, el usuario debe ser **Owner o Admin** (`phone_lines:read`).
+
+<CodeGroup>
+
+```bash cURL
+curl -X PATCH "https://pilotstatus.com.br/v1/phone-lines/cmg5k2l1n0001pl8example9x" \
+  -H "x-api-key: ps_your_tenant_scoped_key" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "Support SP" }'
+```
+
+```json Respuesta (200)
+{
+  "line": {
+    "id": "cmg5k2l1n0001pl8example9x",
+    "name": "Support SP",
+    "display": "(11) 4863-7200",
+    "status": "ACTIVE",
+    "cancelAtPeriodEnd": false
+  }
+}
+```
+
+</CodeGroup>
+
+El cuerpo es el [objeto de línea](/es/api/phone-lines/list#campos-del-objeto-de-línea) completo; el ejemplo muestra solo algunos campos.
+
+### Errores
+
+| Estado | `code` | Significado |
+| --- | --- | --- |
+| `400` | `INVALID_LINE_NAME` | `name` no es un string o tiene más de 60 caracteres. |
+| `400` | `INVALID_BODY` | El cuerpo no es un objeto JSON. |
+| `400` | `UNKNOWN_FIELDS` | Se envió un campo distinto de `name`. |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | Clave con alcance de número. Usa la clave con alcance de tenant. |
+| `403` | `PERMISSION_DENIED` | Token OAuth / MCP de un usuario por debajo de Admin. |
+| `404` | `LINE_NOT_FOUND` | No existe esa línea en tu workspace. Una línea de otro workspace responde lo mismo. |
+
+## Deshacer una cancelación programada
+
+<Tip>
+  Pruébalo con tu clave en el Playground: [`POST /v1/phone-lines/{id}/undo-cancel`](/es/playground/phone-lines/undo-cancel-phone-line).
+</Tip>
+
+`POST https://pilotstatus.com.br/v1/phone-lines/{id}/undo-cancel` conserva una línea `ACTIVE` cuya cancelación se programó con [`DELETE /v1/phone-lines/{id}`](/es/api/phone-lines/cancel) (`cancelAtPeriodEnd: true`). Sin cuerpo. La línea vuelve a renovarse con normalidad y la respuesta es `{ "line": { … } }` con `cancelAtPeriodEnd: false`.
+
+Solo el **Owner** del workspace puede deshacer (`phone_lines:cancel`), igual que para cancelar. No cobra nada, por eso no hay paso de confirmación.
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST "https://pilotstatus.com.br/v1/phone-lines/cmg5k2l1n0001pl8example9x/undo-cancel" \
+  -H "x-api-key: ps_your_tenant_scoped_key"
+```
+
+```json Respuesta (200)
+{
+  "line": {
+    "id": "cmg5k2l1n0001pl8example9x",
+    "status": "ACTIVE",
+    "cancelAtPeriodEnd": false,
+    "currentPeriodEnd": "2026-11-01T14:03:11.000Z"
+  }
+}
+```
+
+</CodeGroup>
+
+<Note>
+  Deshacer funciona mientras la línea siga `ACTIVE`. Una línea ya devuelta al operador (`RETURNED`) o cerrada (`CANCELED`) no puede volver: consulta [Cancelar una línea](/es/api/phone-lines/cancel).
+</Note>
+
+### Errores
+
+| Estado | `code` | Significado |
+| --- | --- | --- |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | Clave con alcance de número. Usa la clave con alcance de tenant. |
+| `403` | `PERMISSION_DENIED` | Token OAuth / MCP de un usuario que no es el Owner del workspace. |
+| `404` | `LINE_NOT_FOUND` | No existe esa línea en tu workspace. |
+| `409` | `NOT_SCHEDULED_FOR_CANCELLATION` | No hay nada que deshacer: la línea no tiene una cancelación programada, no está `ACTIVE` o ya se está cerrando. |
