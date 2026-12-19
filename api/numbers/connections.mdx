@@ -7,10 +7,10 @@ mode: "wide"
 
 # Connections of a QR number
 
-A number connected by QR code (an unofficial number) can have up to **4 connections**: each one is a linked device. `GET /v1/numbers/{id}/instances` lists them, `PATCH /v1/numbers/{id}/instances/{instanceId}` renames one, and `POST /v1/numbers/{id}/connect/abandon` gives up a connection that was started and not finished.
+A number connected by QR code (an unofficial number) can have up to **4 connections**: each one is a linked device. `GET` lists them, `POST` adds one, `PATCH` renames one, `DELETE` removes one, and `POST /v1/numbers/{id}/connect/abandon` gives up a connection that was started and not finished.
 
 <Tip>
-  The `{id}` is the number's `id` from [GET /v1/numbers](/api/numbers/list). An official (Meta) number has a single connection managed by Meta, so all three routes answer `409 NUMBER_IS_OFFICIAL` for it.
+  The `{id}` is the number's `id` from [GET /v1/numbers](/api/numbers/list). An official (Meta) number has a single connection managed by Meta, so all these routes answer `409 NUMBER_IS_OFFICIAL` for it.
 </Tip>
 
 ## GET /v1/numbers/{id}/instances
@@ -42,6 +42,21 @@ Response:
 
 Connections are listed oldest first. Replaced connections are not shown. Requires `numbers:read`. A number-scoped key reads only its own number (another id answers `404`).
 
+## POST /v1/numbers/{id}/instances
+
+Adds a connection to a QR number, or gives back a not-connected connection to finish. The body is optional: `name` (1 to 80 characters) names the new connection.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/wa_abc/instances" \
+  -H "x-api-key: ps_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Support 2"}'
+```
+
+Response `201` with `{ "connection": { ... }, "reused": false }` in the same shape as the list, or `200` with `"reused": true` when an existing not-connected connection was given back.
+
+Adding a connection never charges: capacity and charge are per number. A Free plan that reached its ceiling answers `402 PLAN_NUMBER_LIMIT_REACHED`. Requires `numbers:connect`. Errors: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 INVALID_NAME`, `404 NUMBER_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 NUMBER_CONNECTION_LIMIT_REACHED` (already has 4 connections), `409 NO_CONNECTION_YET` (start the number with `POST /v1/numbers/{id}/connect`), `503 CONNECTION_UNAVAILABLE`.
+
 ## PATCH /v1/numbers/{id}/instances/{instanceId}
 
 Renames one connection. Only `name` can be changed: credentials stay managed by Pilot Status.
@@ -60,6 +75,19 @@ Response: `200` with `{ "connection": { ... } }` in the same shape as the list.
 | `name` | string | Yes | 1 to 80 characters after trimming. |
 
 Requires `numbers:update`. Errors: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS` (any field other than `name`), `400 NOTHING_TO_UPDATE`, `400 INVALID_NAME`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND` (the connection must belong to `{id}`), `409 NUMBER_IS_OFFICIAL`.
+
+## DELETE /v1/numbers/{id}/instances/{instanceId}
+
+Removes one connection from a QR number. Answers `204` with no body. The number's last connection cannot be removed (`409 LAST_CONNECTION`; use `DELETE /v1/numbers/{id}` to remove the number). A connected connection requires `confirmNumber` with the number's phone in E.164 (compared by digits); a not-connected one does not.
+
+```bash
+curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wa_abc/instances/ins_2" \
+  -H "x-api-key: ps_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"confirmNumber": "+5511999999999"}'
+```
+
+Requires `numbers:delete`. Errors: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 CONFIRMATION_MISMATCH`, `404 NUMBER_NOT_FOUND`, `404 CONNECTION_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 LAST_CONNECTION`, `502 CONNECTION_REMOVE_FAILED`.
 
 ## POST /v1/numbers/{id}/connect/abandon
 
