@@ -194,6 +194,63 @@
             "description": "Hora programada en UTC, o `null` cuando se publicó de inmediato."
           }
         }
+      },
+      "NumberConnection": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status",
+          "primary",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id de la conexión, usado como `{instanceId}` en las rutas de conexión."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Nombre visible, o `null` cuando nunca se definió."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "connected",
+              "connecting",
+              "disconnected"
+            ],
+            "description": "Estado de la conexión: `connected`, `connecting` o `disconnected`."
+          },
+          "primary": {
+            "type": "boolean",
+            "description": "`true` en la conexión que envía por defecto."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Momento de creación (ISO 8601, UTC)."
+          }
+        }
+      },
+      "NumberConnectionAddResult": {
+        "type": "object",
+        "required": [
+          "connection",
+          "reused"
+        ],
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/NumberConnection"
+          },
+          "reused": {
+            "type": "boolean",
+            "description": "`true` cuando se devolvió una conexión existente aún no conectada en lugar de crear una nueva."
+          }
+        }
       }
     }
   },
@@ -3537,6 +3594,550 @@
                       "error": "WhatsApp provider not configured"
                     }
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/instances": {
+      "post": {
+        "summary": "Agregar una conexión a un número QR",
+        "description": "Agrega una conexión (dispositivo vinculado) a un número QR mediante POST /v1/numbers/{id}/instances, o devuelve una conexión iniciada y aún no conectada para que se pueda terminar. El cuerpo es opcional: `name` (de 1 a 80 caracteres después de quitar los espacios) nombra la conexión. Responde `201` con `{ connection, reused: false }` cuando se agregó una conexión nueva, o `200` con `reused: true` cuando se devolvió una conexión existente aún no conectada. El objeto `connection` tiene el mismo formato que en `GET /v1/numbers/{id}/instances`. Agregar una conexión nunca se cobra: la capacidad y el cobro son por número, y el tope es de 4 conexiones. Después de agregarla, empareja la conexión con `GET /v1/numbers/{connectionId}/connect` (el id de la conexión se acepta como `{id}`).\n\n**Requiere `numbers:connect`** (Owner o Admin con un token OAuth / MCP o una clave de cuenta; las claves de workspace se aceptan y las claves de número actúan solo sobre su propio número). Un número oficial (Meta) responde `409 NUMBER_IS_OFFICIAL`.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "post_numbers_id_instances",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "El `id` de GET /v1/numbers, no el nombre ni el teléfono del número.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cm0numberid000000000000000"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "Opcional. Envía `name` para nombrar la conexión (de 1 a 80 caracteres después de quitar los espacios), o envía sin cuerpo o `{}`.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "Nombre visible de la conexión. De 1 a 80 caracteres después de quitar los espacios."
+                  }
+                }
+              },
+              "examples": {
+                "named": {
+                  "summary": "With a name",
+                  "value": {
+                    "name": "Support 2"
+                  }
+                },
+                "empty": {
+                  "summary": "Without a name",
+                  "value": {}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Se devolvió una conexión existente aún no conectada (`reused: true`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NumberConnectionAddResult"
+                },
+                "example": {
+                  "connection": {
+                    "id": "ins_2",
+                    "name": null,
+                    "status": "connecting",
+                    "primary": false,
+                    "createdAt": "2026-12-10T14:00:00.000Z"
+                  },
+                  "reused": true
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Conexión nueva agregada (`reused: false`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NumberConnectionAddResult"
+                },
+                "example": {
+                  "connection": {
+                    "id": "ins_2",
+                    "name": "Support 2",
+                    "status": "disconnected",
+                    "primary": false,
+                    "createdAt": "2026-12-19T10:00:00.000Z"
+                  },
+                  "reused": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_BODY`: el cuerpo no es un objeto JSON. `UNKNOWN_FIELDS`: se enviaron campos distintos de `name`. `INVALID_NAME`: `name` no es un texto de 1 a 80 caracteres.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "invalidBody": {
+                    "summary": "INVALID_BODY",
+                    "value": {
+                      "error": "The body must be a JSON object | O corpo deve ser um objeto JSON",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "unknownFields": {
+                    "summary": "UNKNOWN_FIELDS",
+                    "value": {
+                      "error": "Only \"name\" is accepted; not accepted: displayName | Só \"name\" é aceito; não aceito: displayName",
+                      "code": "UNKNOWN_FIELDS"
+                    }
+                  },
+                  "invalidName": {
+                    "summary": "INVALID_NAME",
+                    "value": {
+                      "error": "\"name\" must be text from 1 to 80 characters | \"name\" deve ser um texto de 1 a 80 caracteres",
+                      "code": "INVALID_NAME"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Encabezado `x-api-key` ausente o inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`PLAN_NUMBER_LIMIT_REACHED`: el workspace está en el plan Free, su cupo de números está lleno y este número nunca se conectó.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "PLAN_NUMBER_LIMIT_REACHED",
+                  "code": "PLAN_NUMBER_LIMIT_REACHED",
+                  "message": "This workspace's Free plan has no room for another number. Buy an extra number or upgrade the plan to connect this one. | O plano Grátis deste workspace não comporta mais um número. Compre um número extra ou faça upgrade do plano para conectar este.",
+                  "plan": "FREE",
+                  "maxNumbers": 1,
+                  "currentNumberCount": 1
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`: el token OAuth / MCP o la clave de cuenta pertenecen a un usuario por debajo de Admin (Agent o Analyst). `NUMBER_NOT_IN_GRANT`: el token no tiene acceso a ese número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (numbers:connect).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND`: no existe ese número en este workspace, o la clave de número está vinculada a otro número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found | Número não encontrado",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`NUMBER_IS_OFFICIAL`: el número es un número oficial (Meta). `NUMBER_CONNECTION_LIMIT_REACHED`: el número ya tiene 4 conexiones y ninguna se puede reutilizar. `NO_CONNECTION_YET`: el número todavía no tiene una conexión de la cual partir; inícialo con `GET /v1/numbers/{id}/connect`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "numberIsOfficial": {
+                    "summary": "NUMBER_IS_OFFICIAL",
+                    "value": {
+                      "error": "Official numbers have a single connection managed by Meta | Números oficiais têm uma única conexão gerenciada pela Meta",
+                      "code": "NUMBER_IS_OFFICIAL"
+                    }
+                  },
+                  "connectionLimitReached": {
+                    "summary": "NUMBER_CONNECTION_LIMIT_REACHED",
+                    "value": {
+                      "error": "This QR number already has 4 connections. Remove one first | Este número QR já tem 4 conexões. Remova uma antes",
+                      "code": "NUMBER_CONNECTION_LIMIT_REACHED"
+                    }
+                  },
+                  "noConnectionYet": {
+                    "summary": "NO_CONNECTION_YET",
+                    "value": {
+                      "error": "This number has no connection yet | Este número ainda não tem conexão",
+                      "code": "NO_CONNECTION_YET"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`CONNECTION_UNAVAILABLE`: la conexión no se pudo crear ahora. Inténtalo de nuevo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Could not create the connection now, try again | Não foi possível criar a conexão agora, tente novamente",
+                  "code": "CONNECTION_UNAVAILABLE"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/instances/{instanceId}": {
+      "delete": {
+        "summary": "Eliminar una conexión de un número QR",
+        "description": "Elimina una conexión (dispositivo vinculado) de un número QR y cierra la sesión del dispositivo. Responde `204` sin cuerpo. El número y sus otras conexiones siguen funcionando; la conexión eliminada no queda en Eliminados recientemente y no se puede restaurar. Una conexión conectada requiere `confirmNumber` con el teléfono del número en E.164 (comparado solo por los dígitos y nunca devuelto); una conexión no conectada no requiere confirmación. La última conexión del número se rechaza con `409 LAST_CONNECTION`: elimina el número con `DELETE /v1/numbers/{id}`. Llamarla de nuevo para una conexión ya eliminada responde `404 CONNECTION_NOT_FOUND`.\n\n**Requiere `numbers:delete`** (Owner o Admin con un token OAuth / MCP o una clave de cuenta; las claves de workspace se aceptan y las claves de número actúan solo sobre su propio número). Esta ruta está en la lista de operaciones destructivas: una clave `ps_` con las operaciones destructivas bloqueadas responde `403 DESTRUCTIVE_OPERATIONS_BLOCKED`.\n\nUn número oficial (Meta) responde `409 NUMBER_IS_OFFICIAL`. La ruta REST no tiene token de confirmación; la confirmación escrita es `confirmNumber` en la misma solicitud.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "delete_numbers_id_instances_instanceid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "El `id` de GET /v1/numbers, no el nombre ni el teléfono del número.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cm0numberid000000000000000"
+          },
+          {
+            "name": "instanceId",
+            "in": "path",
+            "required": true,
+            "description": "Id de la conexión (instancia), de GET /v1/numbers/{id}/instances.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "ins_2"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "Opcional. Una conexión conectada requiere `confirmNumber`; una conexión no conectada no necesita cuerpo o `{}`.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "confirmNumber": {
+                    "type": "string",
+                    "description": "El teléfono del número en E.164 (por ejemplo +5511999999999), comparado solo por los dígitos. Obligatorio solo cuando la conexión está conectada."
+                  }
+                }
+              },
+              "examples": {
+                "connected": {
+                  "summary": "Connected connection",
+                  "value": {
+                    "confirmNumber": "+5511999999999"
+                  }
+                },
+                "empty": {
+                  "summary": "Not-connected connection",
+                  "value": {}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Conexión eliminada. Sin cuerpo."
+          },
+          "400": {
+            "description": "`INVALID_BODY`: el cuerpo no es un objeto JSON. `UNKNOWN_FIELDS`: se enviaron campos distintos de `confirmNumber`. `CONFIRMATION_MISMATCH`: la conexión está conectada y `confirmNumber` falta o no coincide con el teléfono del número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "invalidBody": {
+                    "summary": "INVALID_BODY",
+                    "value": {
+                      "error": "The body must be a JSON object | O corpo deve ser um objeto JSON",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "unknownFields": {
+                    "summary": "UNKNOWN_FIELDS",
+                    "value": {
+                      "error": "Only \"confirmNumber\" is accepted; not accepted: name | Só \"confirmNumber\" é aceito; não aceito: name",
+                      "code": "UNKNOWN_FIELDS"
+                    }
+                  },
+                  "confirmationMismatch": {
+                    "summary": "CONFIRMATION_MISMATCH",
+                    "value": {
+                      "error": "This connection is connected: send the number's phone in E.164 in confirmNumber to confirm | Esta conexão está conectada: envie o telefone do número em E.164 em confirmNumber para confirmar",
+                      "code": "CONFIRMATION_MISMATCH"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Encabezado `x-api-key` ausente o inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED`: el token OAuth / MCP o la clave de cuenta pertenecen a un usuario por debajo de Admin (Agent o Analyst). `NUMBER_NOT_IN_GRANT`: el token no tiene acceso a ese número. `DESTRUCTIVE_OPERATIONS_BLOCKED`: la clave bloquea las operaciones destructivas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "permissionDenied": {
+                    "summary": "PERMISSION_DENIED",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (numbers:delete).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  },
+                  "destructiveBlocked": {
+                    "summary": "DESTRUCTIVE_OPERATIONS_BLOCKED",
+                    "value": {
+                      "error": "This API key blocks destructive operations (delete, disconnect, archive, overwrite). Allow them on the key in the dashboard (API Keys), or use another key | Esta chave de API bloqueia operações destrutivas (apagar, desconectar, arquivar, sobrescrever). Libere na chave no painel (API Keys), ou use outra chave",
+                      "code": "DESTRUCTIVE_OPERATIONS_BLOCKED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND`: no existe ese número en este workspace, o la clave de número está vinculada a otro número. `CONNECTION_NOT_FOUND`: la conexión no pertenece a este número o ya se eliminó.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "numberNotFound": {
+                    "summary": "NUMBER_NOT_FOUND",
+                    "value": {
+                      "error": "Number not found | Número não encontrado",
+                      "code": "NUMBER_NOT_FOUND"
+                    }
+                  },
+                  "connectionNotFound": {
+                    "summary": "CONNECTION_NOT_FOUND",
+                    "value": {
+                      "error": "Connection not found for this number | Conexão não encontrada para este número",
+                      "code": "CONNECTION_NOT_FOUND"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`NUMBER_IS_OFFICIAL`: el número es un número oficial (Meta). `LAST_CONNECTION`: esta es la única conexión del número; usa `DELETE /v1/numbers/{id}` para eliminar el número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "numberIsOfficial": {
+                    "summary": "NUMBER_IS_OFFICIAL",
+                    "value": {
+                      "error": "Official numbers have a single connection managed by Meta | Números oficiais têm uma única conexão gerenciada pela Meta",
+                      "code": "NUMBER_IS_OFFICIAL"
+                    }
+                  },
+                  "lastConnection": {
+                    "summary": "LAST_CONNECTION",
+                    "value": {
+                      "error": "This is the number's only connection. To remove the number use DELETE /v1/numbers/{id} | Esta é a única conexão do número. Para remover o número use DELETE /v1/numbers/{id}",
+                      "code": "LAST_CONNECTION"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`CONNECTION_REMOVE_FAILED`: la conexión no se pudo eliminar ahora. Inténtalo de nuevo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Could not remove the connection now, try again | Não foi possível remover a conexão agora, tente novamente",
+                  "code": "CONNECTION_REMOVE_FAILED"
                 }
               }
             }

@@ -7,6 +7,15 @@ icon: "clock-rotate-left"
 What's new on the Pilot Status platform — API additions, changes and notable fixes. Subscribe via the RSS icon above.
 
 <Update label="2026-12-19" tags={["API","SDK","MCP","n8n","CLI"]}>
+  ## Add and remove a connection on a QR number
+
+  - **New:** `POST /v1/numbers/{id}/instances` adds a connection (linked device) to a QR number. The body is optional: `name` (1 to 80 characters) names the connection. Answers `201` with `{ connection, reused: false }` when a new connection was added, or `200` with `reused: true` when a connection that was started and is not connected was given back. The cap is 4 connections and adding a connection never charges. [Connections of a QR number](/api/numbers/connections)
+  - **New:** `DELETE /v1/numbers/{id}/instances/{instanceId}` removes one connection and logs the device out (`204`). A connected connection requires `confirmNumber` with the number's phone in E.164 (compared by digits only and never echoed); a not-connected one needs no confirmation. The number's last connection is refused with `409 LAST_CONNECTION` (use `DELETE /v1/numbers/{id}`), and a repeated call answers `404 CONNECTION_NOT_FOUND`.
+  - **Permissions:** `numbers:connect` for `POST` and `numbers:delete` for `DELETE`, Owner or Admin with an OAuth / MCP token or account key. A number-scoped key acts on its own number. `DELETE` is a destructive operation: a key with destructive operations blocked answers `403 DESTRUCTIVE_OPERATIONS_BLOCKED`. Other errors: `400 INVALID_BODY`, `400 UNKNOWN_FIELDS`, `400 INVALID_NAME`, `400 CONFIRMATION_MISMATCH`, `402 PLAN_NUMBER_LIMIT_REACHED` when the Free plan is full, `404 NUMBER_NOT_FOUND`, `409 NUMBER_IS_OFFICIAL`, `409 NUMBER_CONNECTION_LIMIT_REACHED`, `409 NO_CONNECTION_YET`, `502 CONNECTION_REMOVE_FAILED` and `503 CONNECTION_UNAVAILABLE`.
+  - **In the clients:** Node SDK `numbers.instances.create()` and `numbers.instances.delete()`, Python SDK `numbers.instances.create()` and `numbers.instances.delete()`, the MCP tools `numbers_instances_add` and `numbers_instances_delete` (the delete tool is destructive and confirmation-gated with a preview and a `confirm_token`), n8n **Number** → **Add Connection** and **Delete Connection**, and the Skill/CLI (`pilot-status run numbers_instances_add` and `pilot-status run numbers_instances_delete`).
+</Update>
+
+<Update label="2026-12-19" tags={["API","SDK","MCP","n8n","CLI"]}>
   ## History import progress on the number
 
   - **New:** `GET /v1/numbers/{id}` now always returns `historyImport.progress` with `state` (`unknown`, `not_started`, `receiving`, `stalled` or `complete`), `percent` (0 to 100, or `null`) and `updatedAt` (or `null`). It reports how far the transfer from the phone has gone, for QR and official (coexistence) numbers. [Full detail of one number](/api/numbers/list#the-historyimport-block)
