@@ -10,6 +10,10 @@ WhatsApp groups work for **both** unofficial (QR-paired) numbers **and** officia
   When a Meta Cloud API number is not an eligible OBA, Meta refuses the group operation and the endpoint answers with code **`META_GROUPS_NOT_ELIGIBLE`**. The HTTP status is the one Meta returned (usually **400**).
 </Warning>
 
+<Note>
+  **Joining by invite link (`POST /v1/groups/join`) and the [Communities API](/api/communities) are QR-only:** official numbers and QR numbers on the older connection answer `400 FEATURE_NOT_SUPPORTED` for those routes. The other group endpoints keep the official number support described on this page.
+</Note>
+
 ## Group id model
 
 A group is identified everywhere by its **JID ending in `@g.us`**. For Meta Cloud API numbers the group is represented as a **pseudo-JID** `<META_GROUP_ID>@g.us` — you use it exactly like any other group JID (the opaque Meta group id ↔ `@g.us` conversion happens internally at the Meta HTTP boundary). Newsletters/channels (`@newsletter`) remain **unsupported for Meta numbers**.
@@ -43,10 +47,11 @@ Returns `{ "groups": [ { "id": "…@g.us", "name": "…" } ] }` for the number t
 
 ## Group management endpoints
 
-`{groupId}` is the group JID (`…@g.us`), URL-encoded. Request bodies are JSON; fields that are not listed are ignored.
+`{groupId}` is the group JID (`…@g.us`), URL-encoded. Request bodies are JSON. The join route and the community routes reject unknown fields (`400 VALIDATION_FAILED`); the older management routes ignore fields that are not listed.
 
 | Method & path | Body | Response | Description |
 | --- | --- | --- | --- |
+| `POST /v1/groups/join` | `{ inviteLink }` or `{ code }` | `200` `{ id, name, status }` | Join a group by invite link or code. QR numbers on the current connection only. See [Join a group with an invite link or code](#join-a-group-by-invite-link-or-code). |
 | `POST /v1/groups` | `{ subject, participants? }` | `201` `{ id, subject, participants }` | Create a group. `subject` is 1–100 characters (trimmed). `participants` are phone numbers in E.164 digits. `participants` in the response lists the members the provider confirmed. |
 | `GET /v1/groups/{groupId}` | — | `200` `{ id, subject, participants }` | Group info: subject and participants with their roles. |
 | `DELETE /v1/groups/{groupId}` | — | `200` `{ id: "<group jid>" }` | Leave the group (on Meta numbers, the group is closed). |
@@ -87,30 +92,32 @@ Returns `{ "groups": [ { "id": "…@g.us", "name": "…" } ] }` for the number t
 
 ## Join a group by invite link or code
 
-`POST /v1/groups/join` joins a WhatsApp group from its invite link or bare code. It works on **QR numbers on the current QR code connection**; official (Meta) numbers and older QR connections answer `400 FEATURE_NOT_SUPPORTED`.
+`POST /v1/groups/join` joins the number to a group from an invite link or an invite code. It works on **QR numbers on the current connection**; official numbers and QR numbers on the older connection answer `400 FEATURE_NOT_SUPPORTED`.
 
-```bash
-curl -X POST "https://pilotstatus.com.br/v1/groups/join" \
-  -H "x-api-key: ps_number_your_key" \
+- Send **exactly one** of `inviteLink` (an `http(s)://chat.whatsapp.com/<code>` link; the `www.` host is also accepted) or `code` (5 to 64 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`, trimmed). The body is strict: an unknown field, both fields or neither answers `400 VALIDATION_FAILED`.
+- The answer is `200` with `{ id, name, status }`: `id` is the group JID (`…@g.us`); `name` is the group name or `null` when it cannot be read yet; `status` is `joined`, `already_member` or `pending_approval` (the group requires approval from an administrator).
+- After a join, the number's cached `GET /v1/groups` list is invalidated.
+- Invite errors: `400 GROUP_INVITE_INVALID` when WhatsApp rejects the invite link or code as not valid, and `410 GROUP_INVITE_EXPIRED` when it expired or was revoked.
+- The call can take up to about 90 seconds. On timeout it answers `504 GROUP_JOIN_TIMEOUT`: check `GET /v1/groups` before trying again. Any other provider failure answers `502 GROUP_JOIN_FAILED`.
+- The route shares the group write limit: **10 requests per minute per number**, counting the community routes as well. Over it: `429 RATE_LIMITED` with `retryAfterSeconds` in the body and a `Retry-After` header. When WhatsApp itself limits the number: `429 WHATSAPP_RATE_LIMITED`.
+- Optional `Idempotency-Key` header: within 24 hours, the same key with the same body returns the stored `200` response and the header `Idempotent-Replayed: true`. Same key with a different body: `409 IDEMPOTENCY_KEY_REUSED`; while the first call is still running: `409 IDEMPOTENCY_KEY_IN_USE`. Up to 255 characters, no control characters (otherwise `400 IDEMPOTENCY_KEY_INVALID`). If the idempotency check is unavailable: `503 IDEMPOTENCY_UNAVAILABLE` with `Retry-After`. Only 2xx responses are remembered, so an error frees the key.
+
+```bash cURL
+curl -X POST https://pilotstatus.com.br/v1/groups/join \
   -H "Content-Type: application/json" \
-  -d '{"inviteLink": "https://chat.whatsapp.com/AbCdEf12345"}'
+  -H "x-api-key: ps_number_your_key" \
+  -d '{ "inviteLink": "https://chat.whatsapp.com/AbCdEfGhIjK123" }'
 ```
 
-Send **exactly one** of `inviteLink` (`chat.whatsapp.com` group link) or `code` (5–64 characters of `A-Z a-z 0-9 _ -`). Optional `Idempotency-Key` header.
-
-Response `200`:
-
-```json
-{ "id": "120363123456789012@g.us", "name": "Support group", "status": "joined" }
+```json Response (200)
+{
+  "id": "120363123456789012@g.us",
+  "name": "Sales Team",
+  "status": "joined"
+}
 ```
 
-| Field | Description |
-| --- | --- |
-| `id` | The group JID. |
-| `name` | The group name when it can be read, or `null`. |
-| `status` | `joined`, `already_member` or `pending_approval` (the group requires admin approval). |
-
-Requires a number-scoped key with `groups:manage`. Limit: **10 calls per minute** per number. Errors: `400 VALIDATION_FAILED`, `400 FEATURE_NOT_SUPPORTED`, `400 GROUP_INVITE_INVALID`, `410 GROUP_INVITE_EXPIRED`, `429 RATE_LIMITED`, `429 WHATSAPP_RATE_LIMITED`, `502 GROUP_JOIN_FAILED`, `504 GROUP_JOIN_TIMEOUT` (check `GET /v1/groups` before retrying).
+See [Communities](/api/communities) to create communities and add or remove their groups.
 
 ## Example (create a group)
 
@@ -187,26 +194,34 @@ On unofficial numbers the group info goes through a shared cache that backs off 
 
 ## Errors
 
-Validation errors answer `400` with `{ "error": "Validation error", "details": { "formErrors": [...], "fieldErrors": { ... } } }` (no `code`).
+Validation errors answer `400` with `{ "error": "Validation failed | Falha na validação", "code": "VALIDATION_FAILED", "details": { "formErrors": [...], "fieldErrors": { ... } } }`.
 
 | Status | `code` | When |
 | --- | --- | --- |
 | `400` | `INVALID_BODY` | The body is not valid JSON (an empty body is read as `{}`). See [Malformed JSON body](/api/overview#malformed-json-body). |
-| `400` | `FEATURE_NOT_SUPPORTED` | The number's provider does not support the operation (e.g. `pin` on a legacy unofficial number). |
+| `400` | `FEATURE_NOT_SUPPORTED` | The number's provider does not support the operation (e.g. `pin` on a legacy unofficial number, or `POST /v1/groups/join` and the community routes on an official number or an older QR connection). |
 | `400` | `NUMBER_NOT_FOUND` | The credential is not bound to a WhatsApp number with a session (management endpoints). |
+| `400` | `GROUP_INVITE_INVALID` | `POST /v1/groups/join` only: WhatsApp rejects the invite link or code as not valid. |
+| `410` | `GROUP_INVITE_EXPIRED` | `POST /v1/groups/join` only: the invite link expired or was revoked. |
 | usually `400` | `META_GROUPS_NOT_ELIGIBLE` | The Meta Cloud API number is not an approved OBA (or groups are not enabled for it), or the group id is wrong. |
 | `403` | `TENANT_SCOPE_NOT_ALLOWED` | Workspace/account credential without `x-whatsapp-number-id`. |
 | `403` | `PERMISSION_DENIED` | Account key / OAuth user whose role lacks `groups:manage`. |
 | `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | The session is not `OPEN`. |
 | `409` | `LINKED_WHATSAPP_INSTANCE_NOT_FOUND` | The instance linked to the key no longer exists. |
+| `409` | `IDEMPOTENCY_KEY_REUSED` / `IDEMPOTENCY_KEY_IN_USE` | Same `Idempotency-Key` with a different body (`REUSED`), or while the first request is still running (`IN_USE`). See [Join a group with an invite link or code](#join-a-group-by-invite-link-or-code). |
 | provider status | `WHATSAPP_UPSTREAM_ERROR` | The WhatsApp provider refused the call; `details: { status, body }` carries its answer. On Meta numbers the mapped Meta code is used instead. |
 | `502` | `WHATSAPP_INVALID_JSON` | The provider answered with invalid JSON. |
 | `502` | `GROUP_INFO_UNAVAILABLE` | `GET /v1/groups/{groupId}` only, QR Code numbers, from 2026-12-14 (before that: `200` with an empty `participants` list) — the group could not be queried on WhatsApp; retry later. |
+| `502` | `GROUP_JOIN_FAILED` | `POST /v1/groups/join` only: WhatsApp could not join the group or answered with an invalid response. |
 | `503` | `WHATSAPP_SESSION_KEY_MISSING` | The number's session key is not configured. |
 | `503` | `GROUP_INFO_TEMPORARILY_UNAVAILABLE` | `GET /v1/groups/{groupId}` only — retry after `Retry-After` seconds. |
 | `503` | `WHATSAPP_GROUPS_UPSTREAM_TIMEOUT` | `GET /v1/groups` only — provider timeout and no list from the last 24 hours. |
 | `504` | `GROUP_CREATE_TIMEOUT` | `POST /v1/groups` only: WhatsApp did not confirm the group in time (it can take up to ~90 s). The group **may have been created**: list your groups before trying again, or you may create a duplicate. Give this call a client timeout above 90 s. |
+| `504` | `GROUP_JOIN_TIMEOUT` | `POST /v1/groups/join` only: WhatsApp did not confirm the join in time (it can take up to ~90 s). Check `GET /v1/groups` before trying again. |
 | `409` | `PARTICIPANT_NOT_IN_GROUP` | Removing, promoting or demoting a participant who is not a member of the group. Check the group's participants (`GET /v1/groups/{groupId}`) and retry with members only. |
+| `429` | `RATE_LIMITED` | Group write limit: 10 requests per minute per number, shared by join and the community routes. `retryAfterSeconds` in the body and a `Retry-After` header. |
+| `429` | `WHATSAPP_RATE_LIMITED` | WhatsApp is limiting this number right now; try again later. |
+| `503` | `IDEMPOTENCY_UNAVAILABLE` | The idempotency check is unavailable; retry with the same `Idempotency-Key` after `Retry-After` seconds. |
 
 ## Variables in buttons
 

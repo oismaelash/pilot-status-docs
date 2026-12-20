@@ -1,65 +1,120 @@
 ---
-title: "API de Comunidades"
-description: "Crea una comunidad de WhatsApp y agrega o quita sus grupos con la API pública."
+title: "API de comunidades de WhatsApp"
+description: "Crea comunidades de WhatsApp y agrega o elimina sus grupos."
 mode: "wide"
 ---
 
-# Comunidades
+Una comunidad de WhatsApp reúne grupos relacionados. Usa estas rutas para crear una comunidad y para agregar o eliminar sus grupos.
 
-Las comunidades agrupan varios grupos de WhatsApp bajo un canal de anuncios. La API pública crea una comunidad y agrega o quita sus grupos. Estas rutas funcionan en **números QR en la conexión QR actual**; los números oficiales (Meta) y las conexiones QR antiguas responden `400 FEATURE_NOT_SUPPORTED`.
+<Warning>
+  Las comunidades funcionan solo en **números QR en la conexión actual**. Los números oficiales y los números QR en la conexión anterior responden `400 FEATURE_NOT_SUPPORTED`.
+</Warning>
 
 ## Autenticación
 
-Cada llamada actúa sobre **un número de WhatsApp**: envía una **clave de número** (`ps_number_…`), o clave de workspace/cuenta o token OAuth con `x-whatsapp-number-id`. Con clave de workspace/cuenta o token OAuth, el rol del usuario debe incluir `groups:manage` (**AGENT**, **ADMIN** u **OWNER**); si no, `403 PERMISSION_DENIED`.
+Cada ruta de comunidades actúa sobre **un número de WhatsApp**:
 
-Encabezado `Idempotency-Key` opcional en cada llamada. Límite: **10 llamadas por minuto** por número (`429 RATE_LIMITED` con `retryAfterSeconds` y `retry-after`).
+- una **clave de número** (`ps_number_`) actúa sobre su propio número;
+- una **clave de workspace** (`ps_workspace_`), una **clave de cuenta** (`ps_account_`, con `x-workspace-id`) o un **token OAuth** debe indicar el número en el encabezado `x-whatsapp-number-id`. Sin él, la respuesta es `403 TENANT_SCOPE_NOT_ALLOWED`. Consulta [Autenticación](/es/api/authentication).
 
-## POST /v1/communities
+Con una clave de cuenta o un token OAuth, el rol del usuario en el workspace debe incluir `groups:manage`, que es **AGENT**, **ADMIN** u **OWNER**. Cualquier otro rol recibe `403 PERMISSION_DENIED`. Las mismas reglas aplican a [Grupos](/es/api/groups#autenticación).
 
-Crea una comunidad.
+## Id de la comunidad
 
-```bash
-curl -X POST "https://pilotstatus.com.br/v1/communities" \
-  -H "x-api-key: ps_number_your_key" \
-  -H "Content-Type: application/json" \
-  -d '{"name": "Comunidad de soporte"}'
-```
+Una comunidad se identifica por un JID terminado en `@g.us`. En la ruta, codifica el JID para URL: `120363123456789012@g.us` pasa a `120363123456789012%40g.us`. Un id sin sufijo se acepta y se completa con `@g.us`. Cualquier otro valor responde `400 INVALID_COMMUNITY_ID`. Las respuestas siempre devuelven el JID canónico.
 
-| Campo | Tipo | Obligatorio | Descripción |
+## Endpoints
+
+| Método y ruta | Cuerpo | Respuesta | Descripción |
 | --- | --- | --- | --- |
-| `name` | string | Sí | De 1 a 100 caracteres después de quitar los espacios. |
+| `POST /v1/communities` | `{ name }` | `201` `{ id, name }` | Crea una comunidad. `name` tiene de 1 a 100 caracteres después de recortar. El `name` devuelto usa el nombre solicitado cuando el proveedor no devuelve ninguno. |
+| `POST /v1/communities/{communityId}/groups` | `{ groupIds: [...] }` | `200` `{ added, failed }` | Agrega grupos a la comunidad. |
+| `DELETE /v1/communities/{communityId}/groups` | `{ groupIds: [...] }` | `200` `{ removed, failed }` | Elimina grupos de la comunidad. Operación destructiva. |
 
-Respuesta `201`:
+- Los cuerpos son estrictos: los campos desconocidos responden `400 VALIDATION_FAILED`.
+- `groupIds` acepta de 1 a 50 JIDs de grupo únicos (`…@g.us`); un id sin sufijo se acepta y se completa con `@g.us`. Los ids repetidos se deduplican. Una lista vacía, más de 50 ids o un id inválido responden `400 VALIDATION_FAILED`.
+- Una llamada puede tener éxito parcial: `added` (o `removed`) lista los grupos solicitados que el proveedor confirmó, en el orden enviado, y `failed` lista los ids que el proveedor informó como fallo. Revisa las dos listas; la respuesta es `200` aunque algunos ids estén en `failed`.
+- `DELETE /v1/communities/{communityId}/groups` es una **operación destructiva**. Una clave configurada para bloquear operaciones destructivas responde `403 DESTRUCTIVE_OPERATIONS_BLOCKED` (el cuerpo trae `operation`); habilítalas en la clave del panel o usa otra clave. La llamada no pide token de confirmación.
+- Las tres rutas comparten el límite de escritura de grupos con `POST /v1/groups/join`: **10 solicitudes por minuto por número**. Por encima: `429 RATE_LIMITED` con `retryAfterSeconds` en el cuerpo y un encabezado `Retry-After`.
+- Encabezado opcional `Idempotency-Key` en las tres rutas: dentro de 24 horas, la misma clave con el mismo cuerpo devuelve la respuesta 2xx almacenada y el encabezado `Idempotent-Replayed: true`. Misma clave con un cuerpo distinto: `409 IDEMPOTENCY_KEY_REUSED`; mientras la primera llamada sigue en curso: `409 IDEMPOTENCY_KEY_IN_USE`. Hasta 255 caracteres, sin caracteres de control (si no, `400 IDEMPOTENCY_KEY_INVALID`). Si la verificación de idempotencia no está disponible: `503 IDEMPOTENCY_UNAVAILABLE` con `Retry-After`. Solo se recuerdan las respuestas 2xx, así que un error libera la clave.
+- Crear una comunidad puede tardar hasta unos 90 segundos; agregar o eliminar grupos puede tardar hasta unos 120 segundos. Usa un timeout de cliente superior a esos valores. En un timeout, `504 COMMUNITY_CREATE_TIMEOUT` significa que la comunidad pudo haberse creado, y `504 COMMUNITY_GROUPS_TIMEOUT` significa que algunos grupos ya pueden haber cambiado: revisa antes de reintentar. Otras fallas del proveedor responden `502 COMMUNITY_CREATE_FAILED` o `502 COMMUNITY_GROUPS_FAILED`. Cuando WhatsApp mismo limita el número: `429 WHATSAPP_RATE_LIMITED`.
 
-```json
-{ "id": "120363123456789012@g.us", "name": "Comunidad de soporte" }
+## Ejemplos
+
+### Crear una comunidad
+
+```bash cURL
+curl -X POST https://pilotstatus.com.br/v1/communities \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_number_your_key" \
+  -d '{ "name": "Sales Community" }'
 ```
 
-Errores: `400 VALIDATION_FAILED`, `400 FEATURE_NOT_SUPPORTED`, `403 TENANT_SCOPE_NOT_ALLOWED`, `403 PERMISSION_DENIED`, `429 RATE_LIMITED`, `502 COMMUNITY_CREATE_FAILED`, `504 COMMUNITY_CREATE_TIMEOUT` (la comunidad puede haberse creado: consulta antes de reintentar).
+```json Response (201)
+{
+  "id": "120363123456789012@g.us",
+  "name": "Sales Community"
+}
+```
 
-## POST y DELETE /v1/communities/{communityId}/groups
+### Agregar grupos
 
-Agrega grupos a la comunidad (`POST`) o los quita (`DELETE`). `{communityId}` es el id de la comunidad creada, codificado en la URL.
-
-```bash
+```bash cURL
 curl -X POST "https://pilotstatus.com.br/v1/communities/120363123456789012%40g.us/groups" \
-  -H "x-api-key: ps_number_your_key" \
   -H "Content-Type: application/json" \
-  -d '{"groupIds": ["120363000000000001@g.us", "120363000000000002@g.us"]}'
+  -H "x-api-key: ps_number_your_key" \
+  -d '{ "groupIds": ["120363100000000001@g.us", "120363100000000002@g.us"] }'
 ```
 
-| Campo | Tipo | Obligatorio | Descripción |
-| --- | --- | --- | --- |
-| `groupIds` | string[] | Sí | 1 a 50 ids de grupo únicos (JID o id puro). |
-
-Respuesta `200` de `POST`:
-
-```json
-{ "added": ["120363000000000001@g.us"], "failed": ["120363000000000002@g.us"] }
+```json Response (200)
+{
+  "added": ["120363100000000001@g.us", "120363100000000002@g.us"],
+  "failed": []
+}
 ```
 
-La respuesta `200` de `DELETE` tiene el mismo formato con `removed` en lugar de `added`. Los grupos en `failed` no cambiaron; envíalos de nuevo si aún quieres el cambio.
+### Eliminar grupos
 
-`DELETE` es destructivo: una clave con operaciones destructivas bloqueadas responde `403 DESTRUCTIVE_OPERATIONS_BLOCKED`.
+```bash cURL
+curl -X DELETE "https://pilotstatus.com.br/v1/communities/120363123456789012%40g.us/groups" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_number_your_key" \
+  -d '{ "groupIds": ["120363100000000002@g.us"] }'
+```
 
-Errores: `400 VALIDATION_FAILED`, `400 INVALID_COMMUNITY_ID`, `400 FEATURE_NOT_SUPPORTED`, `403 TENANT_SCOPE_NOT_ALLOWED`, `403 PERMISSION_DENIED`, `403 DESTRUCTIVE_OPERATIONS_BLOCKED` (`DELETE`), `429 RATE_LIMITED`, `502 COMMUNITY_GROUPS_FAILED`, `504 COMMUNITY_GROUPS_TIMEOUT` (algunos grupos pueden haber cambiado).
+```json Response (200)
+{
+  "removed": ["120363100000000002@g.us"],
+  "failed": []
+}
+```
+
+## Errores
+
+Los errores de validación responden `400` con `{ "error": "Validation failed | Falha na validação", "code": "VALIDATION_FAILED", "details": { "formErrors": [...], "fieldErrors": { ... } } }`.
+
+| Estado | `code` | Cuándo |
+| --- | --- | --- |
+| `400` | `INVALID_BODY` | El cuerpo no es JSON válido. Consulta [Cuerpo JSON mal formado](/es/api/overview#cuerpo-json-mal-formado). |
+| `400` | `VALIDATION_FAILED` | El cuerpo tiene un campo desconocido, `name` está vacío o supera los 100 caracteres, o `groupIds` está vacío, supera los 50 ids o tiene un id inválido. |
+| `400` | `INVALID_COMMUNITY_ID` | El `communityId` de la ruta no es un id de comunidad válido. |
+| `400` | `FEATURE_NOT_SUPPORTED` | El número es oficial o es un número QR en la conexión anterior. |
+| `400` | `NUMBER_NOT_FOUND` | La credencial no está vinculada a un número de WhatsApp con sesión. |
+| `403` | `TENANT_SCOPE_NOT_ALLOWED` | Credencial de workspace, cuenta u OAuth sin `x-whatsapp-number-id`. |
+| `403` | `PERMISSION_DENIED` | Clave de cuenta o usuario OAuth cuyo rol no tiene `groups:manage`. |
+| `403` | `DESTRUCTIVE_OPERATIONS_BLOCKED` | Solo en el `DELETE`: la clave bloquea operaciones destructivas (`operation` está en el cuerpo). |
+| `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | La sesión no está `OPEN`. |
+| `409` | `LINKED_WHATSAPP_INSTANCE_NOT_FOUND` | La instancia vinculada a la clave ya no existe. |
+| `409` | `IDEMPOTENCY_KEY_REUSED` / `IDEMPOTENCY_KEY_IN_USE` | Misma `Idempotency-Key` con un cuerpo distinto (`REUSED`) o mientras la primera solicitud sigue en curso (`IN_USE`). |
+| `429` | `RATE_LIMITED` | Más de 10 escrituras de grupos por minuto en el número (compartido con `POST /v1/groups/join`). `retryAfterSeconds` en el cuerpo y encabezado `Retry-After`. |
+| `429` | `WHATSAPP_RATE_LIMITED` | WhatsApp está limitando este número en este momento; reintenta más tarde. |
+| `502` | `COMMUNITY_CREATE_FAILED` | Solo en `POST /v1/communities`: WhatsApp no pudo crear la comunidad o respondió con una respuesta inválida. |
+| `502` | `COMMUNITY_GROUPS_FAILED` | `POST` y `DELETE` en la ruta de grupos: WhatsApp no pudo actualizar los grupos de la comunidad o respondió con una respuesta inválida. |
+| `503` | `WHATSAPP_SESSION_KEY_MISSING` | La clave de sesión del número no está configurada. |
+| `503` | `IDEMPOTENCY_UNAVAILABLE` | La verificación de idempotencia no está disponible; reintenta con la misma clave después de `Retry-After` segundos. |
+| `504` | `COMMUNITY_CREATE_TIMEOUT` | Solo en `POST /v1/communities`: WhatsApp no confirmó la comunidad a tiempo (puede tardar hasta ~90 s). **Pudo haberse creado**: revisa antes de reintentar. |
+| `504` | `COMMUNITY_GROUPS_TIMEOUT` | `POST` y `DELETE` en la ruta de grupos: WhatsApp no confirmó la actualización a tiempo (puede tardar hasta ~120 s). Algunos grupos **ya pueden haber cambiado**: revisa antes de reintentar. |
+
+## Relacionado
+
+- [API de grupos](/es/api/groups) para listar grupos, participantes, invitaciones y unirse por enlace de invitación o código.
