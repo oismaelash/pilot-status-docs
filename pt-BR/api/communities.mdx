@@ -1,0 +1,65 @@
+---
+title: "API de Comunidades"
+description: "Crie uma comunidade do WhatsApp e adicione ou remova os grupos dela pela API pública."
+mode: "wide"
+---
+
+# Comunidades
+
+Comunidades agrupam vários grupos do WhatsApp sob um canal de avisos. A API pública cria uma comunidade e adiciona ou remove os grupos dela. Estas rotas funcionam em **números QR na conexão QR atual**; números oficiais (Meta) e conexões QR antigas respondem `400 FEATURE_NOT_SUPPORTED`.
+
+## Autenticação
+
+Cada chamada age em **um número do WhatsApp**: envie uma **chave de número** (`ps_number_…`), ou chave de workspace/conta ou token OAuth com `x-whatsapp-number-id`. Com chave de workspace/conta ou token OAuth, o papel do usuário precisa ter `groups:manage` (**AGENT**, **ADMIN** ou **OWNER**); senão `403 PERMISSION_DENIED`.
+
+Header `Idempotency-Key` opcional em toda chamada. Limite: **10 chamadas por minuto** por número (`429 RATE_LIMITED` com `retryAfterSeconds` e `retry-after`).
+
+## POST /v1/communities
+
+Cria uma comunidade.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/communities" \
+  -H "x-api-key: ps_number_your_key" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Comunidade de suporte"}'
+```
+
+| Campo | Tipo | Obrigatório | Descrição |
+| --- | --- | --- | --- |
+| `name` | string | Sim | De 1 a 100 caracteres depois de remover os espaços. |
+
+Resposta `201`:
+
+```json
+{ "id": "120363123456789012@g.us", "name": "Comunidade de suporte" }
+```
+
+Erros: `400 VALIDATION_FAILED`, `400 FEATURE_NOT_SUPPORTED`, `403 TENANT_SCOPE_NOT_ALLOWED`, `403 PERMISSION_DENIED`, `429 RATE_LIMITED`, `502 COMMUNITY_CREATE_FAILED`, `504 COMMUNITY_CREATE_TIMEOUT` (a comunidade pode ter sido criada: confira antes de tentar de novo).
+
+## POST e DELETE /v1/communities/{communityId}/groups
+
+Adiciona grupos à comunidade (`POST`) ou remove (`DELETE`). `{communityId}` é o id da comunidade criada, codificado na URL.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/communities/120363123456789012%40g.us/groups" \
+  -H "x-api-key: ps_number_your_key" \
+  -H "Content-Type: application/json" \
+  -d '{"groupIds": ["120363000000000001@g.us", "120363000000000002@g.us"]}'
+```
+
+| Campo | Tipo | Obrigatório | Descrição |
+| --- | --- | --- | --- |
+| `groupIds` | string[] | Sim | 1 a 50 ids de grupo únicos (JID ou id puro). |
+
+Resposta `200` do `POST`:
+
+```json
+{ "added": ["120363000000000001@g.us"], "failed": ["120363000000000002@g.us"] }
+```
+
+A resposta `200` do `DELETE` tem o mesmo formato com `removed` no lugar de `added`. Grupos em `failed` não foram alterados; envie de novo se ainda quiser a mudança.
+
+O `DELETE` é destrutivo: uma chave com operações destrutivas bloqueadas responde `403 DESTRUCTIVE_OPERATIONS_BLOCKED`.
+
+Erros: `400 VALIDATION_FAILED`, `400 INVALID_COMMUNITY_ID`, `400 FEATURE_NOT_SUPPORTED`, `403 TENANT_SCOPE_NOT_ALLOWED`, `403 PERMISSION_DENIED`, `403 DESTRUCTIVE_OPERATIONS_BLOCKED` (`DELETE`), `429 RATE_LIMITED`, `502 COMMUNITY_GROUPS_FAILED`, `504 COMMUNITY_GROUPS_TIMEOUT` (alguns grupos já podem ter mudado).
