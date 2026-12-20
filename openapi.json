@@ -251,6 +251,177 @@
             "description": "`true` when an existing not-connected connection was given back instead of creating a new one."
           }
         }
+      },
+      "GroupJoinRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Exactly one of `inviteLink` or `code` (not both, not neither).",
+        "properties": {
+          "inviteLink": {
+            "type": "string",
+            "description": "Invite link from chat.whatsapp.com or www.chat.whatsapp.com.",
+            "example": "https://chat.whatsapp.com/AbCdEfGhIjK123"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{5,64}$",
+            "description": "Bare invite code, 5 to 64 characters of A-Z, a-z, 0-9, _ and -.",
+            "example": "AbCdEfGhIjK123"
+          }
+        }
+      },
+      "GroupJoinResponse": {
+        "type": "object",
+        "description": "Joined group details.",
+        "required": [
+          "id",
+          "name",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Group JID ending in `@g.us`.",
+            "example": "120363123456789012@g.us"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Group name, or `null` when it cannot be read yet.",
+            "example": "Sales Team"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "joined",
+              "already_member",
+              "pending_approval"
+            ],
+            "description": "`joined`, `already_member`, or `pending_approval` when an administrator must approve the entry.",
+            "example": "joined"
+          }
+        }
+      },
+      "CommunityCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Community to create.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Community name (trimmed; 1 to 100 characters).",
+            "example": "Sales Community"
+          }
+        }
+      },
+      "CommunityCreateResponse": {
+        "type": "object",
+        "description": "Created community.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Community JID ending in `@g.us`.",
+            "example": "120363123456789012@g.us"
+          },
+          "name": {
+            "type": "string",
+            "description": "Community name.",
+            "example": "Sales Community"
+          }
+        }
+      },
+      "CommunityGroupsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Groups to add or remove.",
+        "required": [
+          "groupIds"
+        ],
+        "properties": {
+          "groupIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "description": "Group JID ending in `@g.us`.",
+              "example": "120363100000000001@g.us"
+            },
+            "description": "1 to 50 unique group JIDs (bare ids are accepted and completed).",
+            "example": [
+              "120363100000000001@g.us",
+              "120363100000000002@g.us"
+            ]
+          }
+        }
+      },
+      "CommunityGroupsAddResponse": {
+        "type": "object",
+        "description": "Groups added to the community.",
+        "required": [
+          "added",
+          "failed"
+        ],
+        "properties": {
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Requested ids the provider confirmed, in the order sent.",
+            "example": [
+              "120363100000000001@g.us"
+            ]
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids the provider reported as failed.",
+            "example": []
+          }
+        }
+      },
+      "CommunityGroupsRemoveResponse": {
+        "type": "object",
+        "description": "Groups removed from the community.",
+        "required": [
+          "removed",
+          "failed"
+        ],
+        "properties": {
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Requested ids the provider confirmed, in the order sent.",
+            "example": [
+              "120363100000000001@g.us"
+            ]
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids the provider reported as failed.",
+            "example": []
+          }
+        }
       }
     }
   },
@@ -57532,6 +57703,1444 @@
                 "example": {
                   "error": "Your workspace role does not allow this action (numbers:restore).",
                   "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/communities": {
+      "post": {
+        "summary": "Create a community",
+        "description": "Creates a WhatsApp community on the credential's number. Available on QR numbers on the current connection only; official numbers and QR numbers on the older connection answer 400 `FEATURE_NOT_SUPPORTED`. Body `{ name }` (strict): 1 to 100 characters after trimming. Answers 201 with `{ id, name }` (`id` is the community JID ending in `@g.us`; `name` falls back to the requested name). Timeout: 504 `COMMUNITY_CREATE_TIMEOUT` (about 90 s; the community may have been created, check before retrying). Other provider failure: 502 `COMMUNITY_CREATE_FAILED`. Shared group write limit: 10 requests per minute per number (also counting the join and community group routes), else 429 `RATE_LIMITED`; WhatsApp limiting the number is 429 `WHATSAPP_RATE_LIMITED`. Optional `Idempotency-Key` header (24 h; replay carries `Idempotent-Replayed: true`).\n\n**Auth:** a number key (`ps_number_`), or a workspace key (`ps_workspace_`) / account key (`ps_account_`, plus `x-workspace-id`) / OAuth token that names the number in `x-whatsapp-number-id`. Without a number → `403 TENANT_SCOPE_NOT_ALLOWED`. With an account key or OAuth token, the user's workspace role must allow `groups:manage` (AGENT, ADMIN or OWNER) → otherwise `403 PERMISSION_DENIED`.",
+        "tags": [
+          "Communities"
+        ],
+        "operationId": "post_communities",
+        "parameters": [
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Required with a workspace key, an account key or an account-wide OAuth token: the number to act on (its id or instance id from `GET /v1/numbers`). A number key ignores it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Optional.** Makes a retry safe: within 24 hours, the same key with the same body returns the stored 2xx response (`Idempotent-Replayed: true`). Same key with a different body is 409 `IDEMPOTENCY_KEY_REUSED`; while the first call is still running, 409 `IDEMPOTENCY_KEY_IN_USE`. Errors free the key. Up to 255 characters, no control characters (400 `IDEMPOTENCY_KEY_INVALID`). If the store is unavailable: 503 `IDEMPOTENCY_UNAVAILABLE` with `Retry-After`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "join-group-2026-12-20"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Community created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommunityCreateResponse"
+                },
+                "example": {
+                  "id": "120363123456789012@g.us",
+                  "name": "Sales Community"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error (`VALIDATION_FAILED`) or `INVALID_BODY` when the body is not valid JSON; `FEATURE_NOT_SUPPORTED` on official numbers and older QR connections; `NUMBER_NOT_FOUND`; `IDEMPOTENCY_KEY_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "validationFailed": {
+                    "summary": "VALIDATION_FAILED",
+                    "value": {
+                      "error": "Validation failed | Falha na validação",
+                      "code": "VALIDATION_FAILED",
+                      "details": {
+                        "formErrors": [],
+                        "fieldErrors": {
+                          "name": [
+                            "name is required"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "invalidBody": {
+                    "summary": "INVALID_BODY",
+                    "value": {
+                      "error": "The request body is not valid JSON | O corpo da requisição não é um JSON válido",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "featureNotSupported": {
+                    "summary": "FEATURE_NOT_SUPPORTED",
+                    "value": {
+                      "error": "Communities are not supported for this number's connection type | Comunidades não são suportadas para o tipo de conexão deste número",
+                      "code": "FEATURE_NOT_SUPPORTED"
+                    }
+                  },
+                  "numberNotFound": {
+                    "summary": "NUMBER_NOT_FOUND",
+                    "value": {
+                      "error": "This API key is not bound to a WhatsApp number",
+                      "code": "NUMBER_NOT_FOUND"
+                    }
+                  },
+                  "idempotencyKeyInvalid": {
+                    "summary": "IDEMPOTENCY_KEY_INVALID",
+                    "value": {
+                      "error": "Idempotency-Key must have at most 255 characters and no control characters. | Idempotency-Key deve ter no máximo 255 caracteres e nenhum caractere de controle.",
+                      "code": "IDEMPOTENCY_KEY_INVALID",
+                      "details": {
+                        "maxLength": 255
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "source": "base",
+            "description": "Credential not allowed: no number named (`TENANT_SCOPE_NOT_ALLOWED`), role without the permission (`PERMISSION_DENIED`), or a number outside an OAuth per-number grant (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "tenantScope": {
+                    "summary": "TENANT_SCOPE_NOT_ALLOWED",
+                    "value": {
+                      "error": "This endpoint acts on a single WhatsApp number: send the x-whatsapp-number-id header naming the number to act on (its id or instance id from GET /v1/numbers) | Este endpoint atua sobre um único número de WhatsApp: envie o header x-whatsapp-number-id indicando o número desejado (o id dele ou o id da instância, obtidos em GET /v1/numbers)",
+                      "code": "TENANT_SCOPE_NOT_ALLOWED"
+                    }
+                  },
+                  "permissionDenied": {
+                    "summary": "PERMISSION_DENIED",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (groups:manage).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The number's WhatsApp session is not connected (`WHATSAPP_INSTANCE_NOT_CONNECTED`) or the key's linked instance no longer exists (`LINKED_WHATSAPP_INSTANCE_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "notConnected": {
+                    "summary": "WHATSAPP_INSTANCE_NOT_CONNECTED",
+                    "value": {
+                      "error": "WhatsApp instance is not connected",
+                      "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                    }
+                  },
+                  "linkedInstanceNotFound": {
+                    "summary": "LINKED_WHATSAPP_INSTANCE_NOT_FOUND",
+                    "value": {
+                      "error": "A instância WhatsApp vinculada à API key não existe ou foi removida. Atualize a API key para apontar para um número válido.",
+                      "code": "LINKED_WHATSAPP_INSTANCE_NOT_FOUND"
+                    }
+                  },
+                  "idempotencyKeyReused": {
+                    "summary": "IDEMPOTENCY_KEY_REUSED",
+                    "value": {
+                      "error": "This Idempotency-Key was already used with a different body in the last 24 hours. Use a new key for a new request. | Esta Idempotency-Key já foi usada com outro corpo nas últimas 24 horas. Use uma chave nova para uma nova requisição.",
+                      "code": "IDEMPOTENCY_KEY_REUSED"
+                    }
+                  },
+                  "idempotencyKeyInUse": {
+                    "summary": "IDEMPOTENCY_KEY_IN_USE",
+                    "value": {
+                      "error": "A request with this Idempotency-Key is still being processed. Retry in a few seconds with the same key. | Uma requisição com esta Idempotency-Key ainda está em processamento. Tente de novo em alguns segundos com a mesma chave.",
+                      "code": "IDEMPOTENCY_KEY_IN_USE"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded: `RATE_LIMITED` (10 group changes per minute per number, shared by the join and community routes; `retryAfterSeconds` in the body and `Retry-After` header) or `WHATSAPP_RATE_LIMITED` (WhatsApp is limiting the number)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "rateLimited": {
+                    "summary": "RATE_LIMITED",
+                    "value": {
+                      "error": "Too many group changes; try again in a moment | Muitas alterações de grupo; tente de novo em instantes",
+                      "code": "RATE_LIMITED",
+                      "retryAfterSeconds": 12
+                    }
+                  },
+                  "whatsappRateLimited": {
+                    "summary": "WHATSAPP_RATE_LIMITED",
+                    "value": {
+                      "error": "WhatsApp is limiting this number right now; try again later | O WhatsApp está limitando este número no momento; tente novamente mais tarde",
+                      "code": "WHATSAPP_RATE_LIMITED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Community creation failed (`COMMUNITY_CREATE_FAILED`): WhatsApp could not create the community or answered with an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp could not create the community; try again | O WhatsApp não conseguiu criar a comunidade; tente novamente",
+                  "code": "COMMUNITY_CREATE_FAILED"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Session key not configured (`WHATSAPP_SESSION_KEY_MISSING`) or idempotency check unavailable (`IDEMPOTENCY_UNAVAILABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "sessionKeyMissing": {
+                    "summary": "WHATSAPP_SESSION_KEY_MISSING",
+                    "value": {
+                      "error": "Session key not configured for this number",
+                      "code": "WHATSAPP_SESSION_KEY_MISSING"
+                    }
+                  },
+                  "idempotencyUnavailable": {
+                    "summary": "IDEMPOTENCY_UNAVAILABLE",
+                    "value": {
+                      "error": "The idempotency check is temporarily unavailable; nothing was sent. Retry with the same Idempotency-Key. | A verificação de idempotência está indisponível no momento; nada foi enviado. Tente de novo com a mesma Idempotency-Key.",
+                      "code": "IDEMPOTENCY_UNAVAILABLE"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Community creation timeout (`COMMUNITY_CREATE_TIMEOUT`): WhatsApp did not confirm the community in time (about 90 s). It may have been created: check before trying again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp did not confirm the community in time. It may have been created: check before trying again | O WhatsApp não confirmou a comunidade a tempo. Ela pode ter sido criada: confira antes de tentar de novo",
+                  "code": "COMMUNITY_CREATE_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/groups": {
+      "post": {
+        "summary": "Add groups to a community",
+        "description": "Adds groups to a WhatsApp community. `{communityId}` is the community JID (or bare id, URL-encoded); an invalid value answers 400 `INVALID_COMMUNITY_ID`. Body `{ groupIds }` (strict): 1 to 50 unique group JIDs (bare ids are accepted and completed with `@g.us`; repeated ids are deduplicated). Answers 200 with `{ added, failed }`: `added` lists the requested ids the provider confirmed in the order sent, and `failed` lists the ids the provider reported as failed. Available on QR numbers on the current connection only; official numbers and QR numbers on the older connection answer 400 `FEATURE_NOT_SUPPORTED`. Timeout: 504 `COMMUNITY_GROUPS_TIMEOUT` (about 120 s; some groups may already have changed). Other provider failure: 502 `COMMUNITY_GROUPS_FAILED`. Shared group write limit: 10 requests per minute per number (also counting join and community create), else 429 `RATE_LIMITED`; WhatsApp limiting the number is 429 `WHATSAPP_RATE_LIMITED`. Optional `Idempotency-Key` header (24 h; replay carries `Idempotent-Replayed: true`).\n\n**Auth:** a number key (`ps_number_`), or a workspace key (`ps_workspace_`) / account key (`ps_account_`, plus `x-workspace-id`) / OAuth token that names the number in `x-whatsapp-number-id`. Without a number → `403 TENANT_SCOPE_NOT_ALLOWED`. With an account key or OAuth token, the user's workspace role must allow `groups:manage` (AGENT, ADMIN or OWNER) → otherwise `403 PERMISSION_DENIED`.",
+        "tags": [
+          "Communities"
+        ],
+        "operationId": "post_communities_communityId_groups",
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "description": "Community JID (ending in `@g.us`; a bare id is accepted and completed with `@g.us`), URL-encoded (`@` becomes `%40`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "120363123456789012@g.us"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Required with a workspace key, an account key or an account-wide OAuth token: the number to act on (its id or instance id from `GET /v1/numbers`). A number key ignores it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Optional.** Makes a retry safe: within 24 hours, the same key with the same body returns the stored 2xx response (`Idempotent-Replayed: true`). Same key with a different body is 409 `IDEMPOTENCY_KEY_REUSED`; while the first call is still running, 409 `IDEMPOTENCY_KEY_IN_USE`. Errors free the key. Up to 255 characters, no control characters (400 `IDEMPOTENCY_KEY_INVALID`). If the store is unavailable: 503 `IDEMPOTENCY_UNAVAILABLE` with `Retry-After`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "join-group-2026-12-20"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityGroupsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Groups added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommunityGroupsAddResponse"
+                },
+                "example": {
+                  "added": [
+                    "120363100000000001@g.us",
+                    "120363100000000002@g.us"
+                  ],
+                  "failed": []
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error (`VALIDATION_FAILED`); `INVALID_BODY`; `INVALID_COMMUNITY_ID`; `FEATURE_NOT_SUPPORTED` on official numbers and older QR connections; `NUMBER_NOT_FOUND`; `IDEMPOTENCY_KEY_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "validationFailed": {
+                    "summary": "VALIDATION_FAILED",
+                    "value": {
+                      "error": "Validation failed | Falha na validação",
+                      "code": "VALIDATION_FAILED",
+                      "details": {
+                        "formErrors": [],
+                        "fieldErrors": {
+                          "groupIds": [
+                            "groupIds must have 1-50 unique ids"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "invalidBody": {
+                    "summary": "INVALID_BODY",
+                    "value": {
+                      "error": "The request body is not valid JSON | O corpo da requisição não é um JSON válido",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "invalidCommunityId": {
+                    "summary": "INVALID_COMMUNITY_ID",
+                    "value": {
+                      "error": "The communityId in the path is not a valid community id | O communityId no caminho não é um id de comunidade válido",
+                      "code": "INVALID_COMMUNITY_ID"
+                    }
+                  },
+                  "featureNotSupported": {
+                    "summary": "FEATURE_NOT_SUPPORTED",
+                    "value": {
+                      "error": "Communities are not supported for this number's connection type | Comunidades não são suportadas para o tipo de conexão deste número",
+                      "code": "FEATURE_NOT_SUPPORTED"
+                    }
+                  },
+                  "numberNotFound": {
+                    "summary": "NUMBER_NOT_FOUND",
+                    "value": {
+                      "error": "This API key is not bound to a WhatsApp number",
+                      "code": "NUMBER_NOT_FOUND"
+                    }
+                  },
+                  "idempotencyKeyInvalid": {
+                    "summary": "IDEMPOTENCY_KEY_INVALID",
+                    "value": {
+                      "error": "Idempotency-Key must have at most 255 characters and no control characters. | Idempotency-Key deve ter no máximo 255 caracteres e nenhum caractere de controle.",
+                      "code": "IDEMPOTENCY_KEY_INVALID",
+                      "details": {
+                        "maxLength": 255
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "source": "base",
+            "description": "Credential not allowed: no number named (`TENANT_SCOPE_NOT_ALLOWED`), role without the permission (`PERMISSION_DENIED`), or a number outside an OAuth per-number grant (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "tenantScope": {
+                    "summary": "TENANT_SCOPE_NOT_ALLOWED",
+                    "value": {
+                      "error": "This endpoint acts on a single WhatsApp number: send the x-whatsapp-number-id header naming the number to act on (its id or instance id from GET /v1/numbers) | Este endpoint atua sobre um único número de WhatsApp: envie o header x-whatsapp-number-id indicando o número desejado (o id dele ou o id da instância, obtidos em GET /v1/numbers)",
+                      "code": "TENANT_SCOPE_NOT_ALLOWED"
+                    }
+                  },
+                  "permissionDenied": {
+                    "summary": "PERMISSION_DENIED",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (groups:manage).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The number's WhatsApp session is not connected (`WHATSAPP_INSTANCE_NOT_CONNECTED`) or the key's linked instance no longer exists (`LINKED_WHATSAPP_INSTANCE_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "notConnected": {
+                    "summary": "WHATSAPP_INSTANCE_NOT_CONNECTED",
+                    "value": {
+                      "error": "WhatsApp instance is not connected",
+                      "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                    }
+                  },
+                  "linkedInstanceNotFound": {
+                    "summary": "LINKED_WHATSAPP_INSTANCE_NOT_FOUND",
+                    "value": {
+                      "error": "A instância WhatsApp vinculada à API key não existe ou foi removida. Atualize a API key para apontar para um número válido.",
+                      "code": "LINKED_WHATSAPP_INSTANCE_NOT_FOUND"
+                    }
+                  },
+                  "idempotencyKeyReused": {
+                    "summary": "IDEMPOTENCY_KEY_REUSED",
+                    "value": {
+                      "error": "This Idempotency-Key was already used with a different body in the last 24 hours. Use a new key for a new request. | Esta Idempotency-Key já foi usada com outro corpo nas últimas 24 horas. Use uma chave nova para uma nova requisição.",
+                      "code": "IDEMPOTENCY_KEY_REUSED"
+                    }
+                  },
+                  "idempotencyKeyInUse": {
+                    "summary": "IDEMPOTENCY_KEY_IN_USE",
+                    "value": {
+                      "error": "A request with this Idempotency-Key is still being processed. Retry in a few seconds with the same key. | Uma requisição com esta Idempotency-Key ainda está em processamento. Tente de novo em alguns segundos com a mesma chave.",
+                      "code": "IDEMPOTENCY_KEY_IN_USE"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded: `RATE_LIMITED` (10 group changes per minute per number, shared by the join and community routes; `retryAfterSeconds` in the body and `Retry-After` header) or `WHATSAPP_RATE_LIMITED` (WhatsApp is limiting the number)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "rateLimited": {
+                    "summary": "RATE_LIMITED",
+                    "value": {
+                      "error": "Too many group changes; try again in a moment | Muitas alterações de grupo; tente de novo em instantes",
+                      "code": "RATE_LIMITED",
+                      "retryAfterSeconds": 12
+                    }
+                  },
+                  "whatsappRateLimited": {
+                    "summary": "WHATSAPP_RATE_LIMITED",
+                    "value": {
+                      "error": "WhatsApp is limiting this number right now; try again later | O WhatsApp está limitando este número no momento; tente novamente mais tarde",
+                      "code": "WHATSAPP_RATE_LIMITED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Community groups update failed (`COMMUNITY_GROUPS_FAILED`): WhatsApp could not update the community's groups or answered with an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp could not update the community's groups; try again | O WhatsApp não conseguiu atualizar os grupos da comunidade; tente novamente",
+                  "code": "COMMUNITY_GROUPS_FAILED"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Session key not configured (`WHATSAPP_SESSION_KEY_MISSING`) or idempotency check unavailable (`IDEMPOTENCY_UNAVAILABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "sessionKeyMissing": {
+                    "summary": "WHATSAPP_SESSION_KEY_MISSING",
+                    "value": {
+                      "error": "Session key not configured for this number",
+                      "code": "WHATSAPP_SESSION_KEY_MISSING"
+                    }
+                  },
+                  "idempotencyUnavailable": {
+                    "summary": "IDEMPOTENCY_UNAVAILABLE",
+                    "value": {
+                      "error": "The idempotency check is temporarily unavailable; nothing was sent. Retry with the same Idempotency-Key. | A verificação de idempotência está indisponível no momento; nada foi enviado. Tente de novo com a mesma Idempotency-Key.",
+                      "code": "IDEMPOTENCY_UNAVAILABLE"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Community groups timeout (`COMMUNITY_GROUPS_TIMEOUT`): WhatsApp did not confirm the update in time (about 120 s). Some groups may already have changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp did not confirm the community update in time; some groups may already have changed | O WhatsApp não confirmou a atualização da comunidade a tempo; alguns grupos já podem ter mudado",
+                  "code": "COMMUNITY_GROUPS_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove groups from a community",
+        "description": "Removes groups from a WhatsApp community. Destructive operation: a key configured to block destructive operations answers 403 `DESTRUCTIVE_OPERATIONS_BLOCKED`; no confirmation token is required. `{communityId}` is the community JID (or bare id, URL-encoded); an invalid value answers 400 `INVALID_COMMUNITY_ID`. Body `{ groupIds }` (strict): 1 to 50 unique group JIDs (bare ids are accepted and completed with `@g.us`; repeated ids are deduplicated). Answers 200 with `{ removed, failed }`: `removed` lists the requested ids the provider confirmed in the order sent, and `failed` lists the ids the provider reported as failed. Available on QR numbers on the current connection only; official numbers and QR numbers on the older connection answer 400 `FEATURE_NOT_SUPPORTED`. Timeout: 504 `COMMUNITY_GROUPS_TIMEOUT` (about 120 s; some groups may already have changed). Other provider failure: 502 `COMMUNITY_GROUPS_FAILED`. Shared group write limit: 10 requests per minute per number (also counting join and community create), else 429 `RATE_LIMITED`; WhatsApp limiting the number is 429 `WHATSAPP_RATE_LIMITED`. Optional `Idempotency-Key` header (24 h; replay carries `Idempotent-Replayed: true`).\n\n**Auth:** a number key (`ps_number_`), or a workspace key (`ps_workspace_`) / account key (`ps_account_`, plus `x-workspace-id`) / OAuth token that names the number in `x-whatsapp-number-id`. Without a number → `403 TENANT_SCOPE_NOT_ALLOWED`. With an account key or OAuth token, the user's workspace role must allow `groups:manage` (AGENT, ADMIN or OWNER) → otherwise `403 PERMISSION_DENIED`.",
+        "tags": [
+          "Communities"
+        ],
+        "operationId": "delete_communities_communityId_groups",
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "description": "Community JID (ending in `@g.us`; a bare id is accepted and completed with `@g.us`), URL-encoded (`@` becomes `%40`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "120363123456789012@g.us"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Required with a workspace key, an account key or an account-wide OAuth token: the number to act on (its id or instance id from `GET /v1/numbers`). A number key ignores it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Optional.** Makes a retry safe: within 24 hours, the same key with the same body returns the stored 2xx response (`Idempotent-Replayed: true`). Same key with a different body is 409 `IDEMPOTENCY_KEY_REUSED`; while the first call is still running, 409 `IDEMPOTENCY_KEY_IN_USE`. Errors free the key. Up to 255 characters, no control characters (400 `IDEMPOTENCY_KEY_INVALID`). If the store is unavailable: 503 `IDEMPOTENCY_UNAVAILABLE` with `Retry-After`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "join-group-2026-12-20"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityGroupsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Groups removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommunityGroupsRemoveResponse"
+                },
+                "example": {
+                  "removed": [
+                    "120363100000000002@g.us"
+                  ],
+                  "failed": []
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error (`VALIDATION_FAILED`); `INVALID_BODY`; `INVALID_COMMUNITY_ID`; `FEATURE_NOT_SUPPORTED` on official numbers and older QR connections; `NUMBER_NOT_FOUND`; `IDEMPOTENCY_KEY_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "validationFailed": {
+                    "summary": "VALIDATION_FAILED",
+                    "value": {
+                      "error": "Validation failed | Falha na validação",
+                      "code": "VALIDATION_FAILED",
+                      "details": {
+                        "formErrors": [],
+                        "fieldErrors": {
+                          "groupIds": [
+                            "groupIds must have 1-50 unique ids"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "invalidBody": {
+                    "summary": "INVALID_BODY",
+                    "value": {
+                      "error": "The request body is not valid JSON | O corpo da requisição não é um JSON válido",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "invalidCommunityId": {
+                    "summary": "INVALID_COMMUNITY_ID",
+                    "value": {
+                      "error": "The communityId in the path is not a valid community id | O communityId no caminho não é um id de comunidade válido",
+                      "code": "INVALID_COMMUNITY_ID"
+                    }
+                  },
+                  "featureNotSupported": {
+                    "summary": "FEATURE_NOT_SUPPORTED",
+                    "value": {
+                      "error": "Communities are not supported for this number's connection type | Comunidades não são suportadas para o tipo de conexão deste número",
+                      "code": "FEATURE_NOT_SUPPORTED"
+                    }
+                  },
+                  "numberNotFound": {
+                    "summary": "NUMBER_NOT_FOUND",
+                    "value": {
+                      "error": "This API key is not bound to a WhatsApp number",
+                      "code": "NUMBER_NOT_FOUND"
+                    }
+                  },
+                  "idempotencyKeyInvalid": {
+                    "summary": "IDEMPOTENCY_KEY_INVALID",
+                    "value": {
+                      "error": "Idempotency-Key must have at most 255 characters and no control characters. | Idempotency-Key deve ter no máximo 255 caracteres e nenhum caractere de controle.",
+                      "code": "IDEMPOTENCY_KEY_INVALID",
+                      "details": {
+                        "maxLength": 255
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential not allowed: no number named (`TENANT_SCOPE_NOT_ALLOWED`), role without `groups:manage` (`PERMISSION_DENIED`), or a key that blocks destructive operations (`DESTRUCTIVE_OPERATIONS_BLOCKED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "tenantScope": {
+                    "summary": "TENANT_SCOPE_NOT_ALLOWED",
+                    "value": {
+                      "error": "This endpoint acts on a single WhatsApp number: send the x-whatsapp-number-id header naming the number to act on (its id or instance id from GET /v1/numbers) | Este endpoint atua sobre um único número de WhatsApp: envie o header x-whatsapp-number-id indicando o número desejado (o id dele ou o id da instância, obtidos em GET /v1/numbers)",
+                      "code": "TENANT_SCOPE_NOT_ALLOWED"
+                    }
+                  },
+                  "permissionDenied": {
+                    "summary": "PERMISSION_DENIED",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (groups:manage).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  },
+                  "destructiveBlocked": {
+                    "summary": "DESTRUCTIVE_OPERATIONS_BLOCKED",
+                    "value": {
+                      "error": "This API key blocks destructive operations (delete, disconnect, archive, overwrite). Allow them on the key in the dashboard (API Keys), or use another key | Esta chave de API bloqueia operações destrutivas (apagar, desconectar, arquivar, sobrescrever). Libere na chave no painel (API Keys), ou use outra chave",
+                      "code": "DESTRUCTIVE_OPERATIONS_BLOCKED",
+                      "operation": "DELETE /v1/communities/[communityId]/groups"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The number's WhatsApp session is not connected (`WHATSAPP_INSTANCE_NOT_CONNECTED`) or the key's linked instance no longer exists (`LINKED_WHATSAPP_INSTANCE_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "notConnected": {
+                    "summary": "WHATSAPP_INSTANCE_NOT_CONNECTED",
+                    "value": {
+                      "error": "WhatsApp instance is not connected",
+                      "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                    }
+                  },
+                  "linkedInstanceNotFound": {
+                    "summary": "LINKED_WHATSAPP_INSTANCE_NOT_FOUND",
+                    "value": {
+                      "error": "A instância WhatsApp vinculada à API key não existe ou foi removida. Atualize a API key para apontar para um número válido.",
+                      "code": "LINKED_WHATSAPP_INSTANCE_NOT_FOUND"
+                    }
+                  },
+                  "idempotencyKeyReused": {
+                    "summary": "IDEMPOTENCY_KEY_REUSED",
+                    "value": {
+                      "error": "This Idempotency-Key was already used with a different body in the last 24 hours. Use a new key for a new request. | Esta Idempotency-Key já foi usada com outro corpo nas últimas 24 horas. Use uma chave nova para uma nova requisição.",
+                      "code": "IDEMPOTENCY_KEY_REUSED"
+                    }
+                  },
+                  "idempotencyKeyInUse": {
+                    "summary": "IDEMPOTENCY_KEY_IN_USE",
+                    "value": {
+                      "error": "A request with this Idempotency-Key is still being processed. Retry in a few seconds with the same key. | Uma requisição com esta Idempotency-Key ainda está em processamento. Tente de novo em alguns segundos com a mesma chave.",
+                      "code": "IDEMPOTENCY_KEY_IN_USE"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded: `RATE_LIMITED` (10 group changes per minute per number, shared by the join and community routes; `retryAfterSeconds` in the body and `Retry-After` header) or `WHATSAPP_RATE_LIMITED` (WhatsApp is limiting the number)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "rateLimited": {
+                    "summary": "RATE_LIMITED",
+                    "value": {
+                      "error": "Too many group changes; try again in a moment | Muitas alterações de grupo; tente de novo em instantes",
+                      "code": "RATE_LIMITED",
+                      "retryAfterSeconds": 12
+                    }
+                  },
+                  "whatsappRateLimited": {
+                    "summary": "WHATSAPP_RATE_LIMITED",
+                    "value": {
+                      "error": "WhatsApp is limiting this number right now; try again later | O WhatsApp está limitando este número no momento; tente novamente mais tarde",
+                      "code": "WHATSAPP_RATE_LIMITED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Community groups update failed (`COMMUNITY_GROUPS_FAILED`): WhatsApp could not update the community's groups or answered with an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp could not update the community's groups; try again | O WhatsApp não conseguiu atualizar os grupos da comunidade; tente novamente",
+                  "code": "COMMUNITY_GROUPS_FAILED"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Session key not configured (`WHATSAPP_SESSION_KEY_MISSING`) or idempotency check unavailable (`IDEMPOTENCY_UNAVAILABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "sessionKeyMissing": {
+                    "summary": "WHATSAPP_SESSION_KEY_MISSING",
+                    "value": {
+                      "error": "Session key not configured for this number",
+                      "code": "WHATSAPP_SESSION_KEY_MISSING"
+                    }
+                  },
+                  "idempotencyUnavailable": {
+                    "summary": "IDEMPOTENCY_UNAVAILABLE",
+                    "value": {
+                      "error": "The idempotency check is temporarily unavailable; nothing was sent. Retry with the same Idempotency-Key. | A verificação de idempotência está indisponível no momento; nada foi enviado. Tente de novo com a mesma Idempotency-Key.",
+                      "code": "IDEMPOTENCY_UNAVAILABLE"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Community groups timeout (`COMMUNITY_GROUPS_TIMEOUT`): WhatsApp did not confirm the update in time (about 120 s). Some groups may already have changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp did not confirm the community update in time; some groups may already have changed | O WhatsApp não confirmou a atualização da comunidade a tempo; alguns grupos já podem ter mudado",
+                  "code": "COMMUNITY_GROUPS_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/groups/join": {
+      "post": {
+        "summary": "Join a group by invite link or code",
+        "description": "Joins the credential's number to a WhatsApp group from an invite link or invite code. Available on QR numbers on the current connection only; official numbers and QR numbers on the older connection answer 400 `FEATURE_NOT_SUPPORTED`. Body: exactly one of `inviteLink` (an http(s) chat.whatsapp.com link; `www.` is also accepted) or `code` (5 to 64 characters of A-Z, a-z, 0-9, _ and -). Strict schema: unknown fields answer 400 `VALIDATION_FAILED`. Answers 200 with `{ id, name, status }`: `id` is the group JID, `name` may be `null` when it cannot be read yet, and `status` is `joined`, `already_member` or `pending_approval`. Invalidates the cached `GET /v1/groups` list. Invite errors: 400 `GROUP_INVITE_INVALID`, 410 `GROUP_INVITE_EXPIRED`. Timeout: 504 `GROUP_JOIN_TIMEOUT` (about 90 s; check `GET /v1/groups` before retrying). Other provider failure: 502 `GROUP_JOIN_FAILED`. Shared group write limit: 10 requests per minute per number (also counting the community routes), else 429 `RATE_LIMITED` with `retryAfterSeconds` and `Retry-After`; WhatsApp limiting the number is 429 `WHATSAPP_RATE_LIMITED`. Optional `Idempotency-Key` header (24 h; replay carries `Idempotent-Replayed: true`).\n\n**Auth:** a number key (`ps_number_`), or a workspace key (`ps_workspace_`) / account key (`ps_account_`, plus `x-workspace-id`) / OAuth token that names the number in `x-whatsapp-number-id`. Without a number → `403 TENANT_SCOPE_NOT_ALLOWED`. With an account key or OAuth token, the user's workspace role must allow `groups:manage` (AGENT, ADMIN or OWNER) → otherwise `403 PERMISSION_DENIED`.",
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "post_groups_join",
+        "parameters": [
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Required with a workspace key, an account key or an account-wide OAuth token: the number to act on (its id or instance id from `GET /v1/numbers`). A number key ignores it.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Optional.** Makes a retry safe: within 24 hours, the same key with the same body returns the stored 2xx response (`Idempotent-Replayed: true`). Same key with a different body is 409 `IDEMPOTENCY_KEY_REUSED`; while the first call is still running, 409 `IDEMPOTENCY_KEY_IN_USE`. Errors free the key. Up to 255 characters, no control characters (400 `IDEMPOTENCY_KEY_INVALID`). If the store is unavailable: 503 `IDEMPOTENCY_UNAVAILABLE` with `Retry-After`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "join-group-2026-12-20"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupJoinRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Group joined",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupJoinResponse"
+                },
+                "example": {
+                  "id": "120363123456789012@g.us",
+                  "name": "Sales Team",
+                  "status": "joined"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error (`VALIDATION_FAILED`) or `INVALID_BODY` when the body is not valid JSON; `FEATURE_NOT_SUPPORTED` on official numbers and older QR connections; `GROUP_INVITE_INVALID`; `NUMBER_NOT_FOUND`; `IDEMPOTENCY_KEY_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "validationFailed": {
+                    "summary": "VALIDATION_FAILED",
+                    "value": {
+                      "error": "Validation failed | Falha na validação",
+                      "code": "VALIDATION_FAILED",
+                      "details": {
+                        "formErrors": [],
+                        "fieldErrors": {
+                          "code": [
+                            "code must be 5-64 characters of A-Za-z0-9_-"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "invalidBody": {
+                    "summary": "INVALID_BODY",
+                    "value": {
+                      "error": "The request body is not valid JSON | O corpo da requisição não é um JSON válido",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "featureNotSupported": {
+                    "summary": "FEATURE_NOT_SUPPORTED",
+                    "value": {
+                      "error": "Joining groups by invite link is not supported for this number's connection type | Entrar em grupos por link de convite não é suportado para o tipo de conexão deste número",
+                      "code": "FEATURE_NOT_SUPPORTED"
+                    }
+                  },
+                  "groupInviteInvalid": {
+                    "summary": "GROUP_INVITE_INVALID",
+                    "value": {
+                      "error": "This group invite link is not valid | Este link de convite de grupo não é válido",
+                      "code": "GROUP_INVITE_INVALID"
+                    }
+                  },
+                  "numberNotFound": {
+                    "summary": "NUMBER_NOT_FOUND",
+                    "value": {
+                      "error": "This API key is not bound to a WhatsApp number",
+                      "code": "NUMBER_NOT_FOUND"
+                    }
+                  },
+                  "idempotencyKeyInvalid": {
+                    "summary": "IDEMPOTENCY_KEY_INVALID",
+                    "value": {
+                      "error": "Idempotency-Key must have at most 255 characters and no control characters. | Idempotency-Key deve ter no máximo 255 caracteres e nenhum caractere de controle.",
+                      "code": "IDEMPOTENCY_KEY_INVALID",
+                      "details": {
+                        "maxLength": 255
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "source": "base",
+            "description": "Credential not allowed: no number named (`TENANT_SCOPE_NOT_ALLOWED`), role without the permission (`PERMISSION_DENIED`), or a number outside an OAuth per-number grant (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "tenantScope": {
+                    "summary": "TENANT_SCOPE_NOT_ALLOWED",
+                    "value": {
+                      "error": "This endpoint acts on a single WhatsApp number: send the x-whatsapp-number-id header naming the number to act on (its id or instance id from GET /v1/numbers) | Este endpoint atua sobre um único número de WhatsApp: envie o header x-whatsapp-number-id indicando o número desejado (o id dele ou o id da instância, obtidos em GET /v1/numbers)",
+                      "code": "TENANT_SCOPE_NOT_ALLOWED"
+                    }
+                  },
+                  "permissionDenied": {
+                    "summary": "PERMISSION_DENIED",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (groups:manage).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The number's WhatsApp session is not connected (`WHATSAPP_INSTANCE_NOT_CONNECTED`) or the key's linked instance no longer exists (`LINKED_WHATSAPP_INSTANCE_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "notConnected": {
+                    "summary": "WHATSAPP_INSTANCE_NOT_CONNECTED",
+                    "value": {
+                      "error": "WhatsApp instance is not connected",
+                      "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                    }
+                  },
+                  "linkedInstanceNotFound": {
+                    "summary": "LINKED_WHATSAPP_INSTANCE_NOT_FOUND",
+                    "value": {
+                      "error": "A instância WhatsApp vinculada à API key não existe ou foi removida. Atualize a API key para apontar para um número válido.",
+                      "code": "LINKED_WHATSAPP_INSTANCE_NOT_FOUND"
+                    }
+                  },
+                  "idempotencyKeyReused": {
+                    "summary": "IDEMPOTENCY_KEY_REUSED",
+                    "value": {
+                      "error": "This Idempotency-Key was already used with a different body in the last 24 hours. Use a new key for a new request. | Esta Idempotency-Key já foi usada com outro corpo nas últimas 24 horas. Use uma chave nova para uma nova requisição.",
+                      "code": "IDEMPOTENCY_KEY_REUSED"
+                    }
+                  },
+                  "idempotencyKeyInUse": {
+                    "summary": "IDEMPOTENCY_KEY_IN_USE",
+                    "value": {
+                      "error": "A request with this Idempotency-Key is still being processed. Retry in a few seconds with the same key. | Uma requisição com esta Idempotency-Key ainda está em processamento. Tente de novo em alguns segundos com a mesma chave.",
+                      "code": "IDEMPOTENCY_KEY_IN_USE"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Group invite link expired or was revoked (`GROUP_INVITE_EXPIRED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This group invite link has expired or was revoked | Este link de convite de grupo expirou ou foi revogado",
+                  "code": "GROUP_INVITE_EXPIRED"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded: `RATE_LIMITED` (10 group changes per minute per number, shared by the join and community routes; `retryAfterSeconds` in the body and `Retry-After` header) or `WHATSAPP_RATE_LIMITED` (WhatsApp is limiting the number)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "rateLimited": {
+                    "summary": "RATE_LIMITED",
+                    "value": {
+                      "error": "Too many group changes; try again in a moment | Muitas alterações de grupo; tente de novo em instantes",
+                      "code": "RATE_LIMITED",
+                      "retryAfterSeconds": 12
+                    }
+                  },
+                  "whatsappRateLimited": {
+                    "summary": "WHATSAPP_RATE_LIMITED",
+                    "value": {
+                      "error": "WhatsApp is limiting this number right now; try again later | O WhatsApp está limitando este número no momento; tente novamente mais tarde",
+                      "code": "WHATSAPP_RATE_LIMITED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Join failed (`GROUP_JOIN_FAILED`): WhatsApp could not join the group or answered with an invalid response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp could not join the group; try again | O WhatsApp não conseguiu entrar no grupo; tente novamente",
+                  "code": "GROUP_JOIN_FAILED"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Session key not configured (`WHATSAPP_SESSION_KEY_MISSING`) or idempotency check unavailable (`IDEMPOTENCY_UNAVAILABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "sessionKeyMissing": {
+                    "summary": "WHATSAPP_SESSION_KEY_MISSING",
+                    "value": {
+                      "error": "Session key not configured for this number",
+                      "code": "WHATSAPP_SESSION_KEY_MISSING"
+                    }
+                  },
+                  "idempotencyUnavailable": {
+                    "summary": "IDEMPOTENCY_UNAVAILABLE",
+                    "value": {
+                      "error": "The idempotency check is temporarily unavailable; nothing was sent. Retry with the same Idempotency-Key. | A verificação de idempotência está indisponível no momento; nada foi enviado. Tente de novo com a mesma Idempotency-Key.",
+                      "code": "IDEMPOTENCY_UNAVAILABLE"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Join timeout (`GROUP_JOIN_TIMEOUT`): WhatsApp did not confirm the join in time (about 90 s). Check `GET /v1/groups` before trying again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp did not confirm joining the group in time. Check GET /v1/groups before trying again | O WhatsApp não confirmou a entrada no grupo a tempo. Confira GET /v1/groups antes de tentar de novo",
+                  "code": "GROUP_JOIN_TIMEOUT"
                 }
               }
             }

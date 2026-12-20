@@ -1,0 +1,120 @@
+---
+title: "WhatsApp Communities API"
+description: "Create WhatsApp communities and add or remove their groups."
+mode: "wide"
+---
+
+A WhatsApp community brings related groups together. Use these routes to create a community and to add or remove its groups.
+
+<Warning>
+  Communities work only on **QR numbers on the current connection**. Official numbers and QR numbers on the older connection answer `400 FEATURE_NOT_SUPPORTED`.
+</Warning>
+
+## Authentication
+
+Every community route acts on **one WhatsApp number**:
+
+- a **number key** (`ps_number_`) acts on its own number;
+- a **workspace key** (`ps_workspace_`), an **account key** (`ps_account_`, with `x-workspace-id`) or an **OAuth token** must name the number in the `x-whatsapp-number-id` header. Without it the answer is `403 TENANT_SCOPE_NOT_ALLOWED`. See [Authentication](/api/authentication).
+
+With an account key or an OAuth token, the user's workspace role must include `groups:manage`, which is **AGENT**, **ADMIN** or **OWNER**. Any other role gets `403 PERMISSION_DENIED`. The same rules apply to [Groups](/api/groups#authentication).
+
+## Community id
+
+A community is identified by a JID ending in `@g.us`. In the path, URL-encode the JID: `120363123456789012@g.us` becomes `120363123456789012%40g.us`. A bare id is accepted and completed with `@g.us`. Any other value answers `400 INVALID_COMMUNITY_ID`. Responses always return the canonical JID.
+
+## Endpoints
+
+| Method & path | Body | Response | Description |
+| --- | --- | --- | --- |
+| `POST /v1/communities` | `{ name }` | `201` `{ id, name }` | Create a community. `name` is 1 to 100 characters after trimming. The returned `name` falls back to the requested name when the provider returns none. |
+| `POST /v1/communities/{communityId}/groups` | `{ groupIds: [...] }` | `200` `{ added, failed }` | Add groups to the community. |
+| `DELETE /v1/communities/{communityId}/groups` | `{ groupIds: [...] }` | `200` `{ removed, failed }` | Remove groups from the community. Destructive operation. |
+
+- Request bodies are strict: unknown fields answer `400 VALIDATION_FAILED`.
+- `groupIds` takes 1 to 50 unique Group JIDs (`…@g.us`); a bare id is accepted and completed with `@g.us`. Repeated ids are deduplicated. An empty list, more than 50 ids or an invalid id answer `400 VALIDATION_FAILED`.
+- A call can succeed partially: `added` (or `removed`) lists the requested groups the provider confirmed, in the order sent, and `failed` lists the ids the provider reported as failed. Check both lists; the answer is `200` even when some ids are in `failed`.
+- `DELETE /v1/communities/{communityId}/groups` is a **destructive operation**. A key configured to block destructive operations answers `403 DESTRUCTIVE_OPERATIONS_BLOCKED` (the body carries `operation`); allow them on the key in the dashboard or use another key. The call needs no confirmation token.
+- The three routes share the group write limit with `POST /v1/groups/join`: **10 requests per minute per number**. Over it: `429 RATE_LIMITED` with `retryAfterSeconds` in the body and a `Retry-After` header.
+- Optional `Idempotency-Key` header on all three routes: within 24 hours, the same key with the same body returns the stored 2xx response and the header `Idempotent-Replayed: true`. Same key with a different body: `409 IDEMPOTENCY_KEY_REUSED`; while the first call is still running: `409 IDEMPOTENCY_KEY_IN_USE`. Up to 255 characters, no control characters (otherwise `400 IDEMPOTENCY_KEY_INVALID`). If the idempotency check is unavailable: `503 IDEMPOTENCY_UNAVAILABLE` with `Retry-After`. Only 2xx responses are remembered, so an error frees the key.
+- Creating a community can take up to about 90 seconds; adding or removing groups can take up to about 120 seconds. Give the call a client timeout above those values. On timeout, `504 COMMUNITY_CREATE_TIMEOUT` means the community may have been created, and `504 COMMUNITY_GROUPS_TIMEOUT` means some groups may already have changed: check before trying again. Other provider failures answer `502 COMMUNITY_CREATE_FAILED` or `502 COMMUNITY_GROUPS_FAILED`. When WhatsApp itself limits the number: `429 WHATSAPP_RATE_LIMITED`.
+
+## Examples
+
+### Create a community
+
+```bash cURL
+curl -X POST https://pilotstatus.com.br/v1/communities \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_number_your_key" \
+  -d '{ "name": "Sales Community" }'
+```
+
+```json Response (201)
+{
+  "id": "120363123456789012@g.us",
+  "name": "Sales Community"
+}
+```
+
+### Add groups
+
+```bash cURL
+curl -X POST "https://pilotstatus.com.br/v1/communities/120363123456789012%40g.us/groups" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_number_your_key" \
+  -d '{ "groupIds": ["120363100000000001@g.us", "120363100000000002@g.us"] }'
+```
+
+```json Response (200)
+{
+  "added": ["120363100000000001@g.us", "120363100000000002@g.us"],
+  "failed": []
+}
+```
+
+### Remove groups
+
+```bash cURL
+curl -X DELETE "https://pilotstatus.com.br/v1/communities/120363123456789012%40g.us/groups" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_number_your_key" \
+  -d '{ "groupIds": ["120363100000000002@g.us"] }'
+```
+
+```json Response (200)
+{
+  "removed": ["120363100000000002@g.us"],
+  "failed": []
+}
+```
+
+## Errors
+
+Validation errors answer `400` with `{ "error": "Validation failed | Falha na validação", "code": "VALIDATION_FAILED", "details": { "formErrors": [...], "fieldErrors": { ... } } }`.
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `INVALID_BODY` | The body is not valid JSON. See [Malformed JSON body](/api/overview#malformed-json-body). |
+| `400` | `VALIDATION_FAILED` | The body has an unknown field, `name` is empty or over 100 characters, or `groupIds` is empty, over 50 ids or has an invalid id. |
+| `400` | `INVALID_COMMUNITY_ID` | The `communityId` in the path is not a valid community id. |
+| `400` | `FEATURE_NOT_SUPPORTED` | The number is an official number or a QR number on the older connection. |
+| `400` | `NUMBER_NOT_FOUND` | The credential is not bound to a WhatsApp number with a session. |
+| `403` | `TENANT_SCOPE_NOT_ALLOWED` | Workspace, account or OAuth credential without `x-whatsapp-number-id`. |
+| `403` | `PERMISSION_DENIED` | Account key or OAuth user whose role lacks `groups:manage`. |
+| `403` | `DESTRUCTIVE_OPERATIONS_BLOCKED` | `DELETE` only: the key blocks destructive operations (`operation` is in the body). |
+| `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | The session is not `OPEN`. |
+| `409` | `LINKED_WHATSAPP_INSTANCE_NOT_FOUND` | The instance linked to the key no longer exists. |
+| `409` | `IDEMPOTENCY_KEY_REUSED` / `IDEMPOTENCY_KEY_IN_USE` | Same `Idempotency-Key` with a different body (`REUSED`), or while the first request is still running (`IN_USE`). |
+| `429` | `RATE_LIMITED` | More than 10 group writes per minute on the number (shared with `POST /v1/groups/join`). `retryAfterSeconds` in the body and a `Retry-After` header. |
+| `429` | `WHATSAPP_RATE_LIMITED` | WhatsApp is limiting this number right now; try again later. |
+| `502` | `COMMUNITY_CREATE_FAILED` | `POST /v1/communities` only: WhatsApp could not create the community or answered with an invalid response. |
+| `502` | `COMMUNITY_GROUPS_FAILED` | `POST` and `DELETE` on the groups route: WhatsApp could not update the community's groups or answered with an invalid response. |
+| `503` | `WHATSAPP_SESSION_KEY_MISSING` | The number's session key is not configured. |
+| `503` | `IDEMPOTENCY_UNAVAILABLE` | The idempotency check is unavailable; retry with the same key after `Retry-After` seconds. |
+| `504` | `COMMUNITY_CREATE_TIMEOUT` | `POST /v1/communities` only: WhatsApp did not confirm the community in time (it can take up to ~90 s). It **may have been created**: check before trying again. |
+| `504` | `COMMUNITY_GROUPS_TIMEOUT` | `POST` and `DELETE` on the groups route: WhatsApp did not confirm the update in time (it can take up to ~120 s). Some groups **may already have changed**: check before trying again. |
+
+## Related
+
+- [Groups API](/api/groups) for listing groups, participants, invites and joining by invite link or code.

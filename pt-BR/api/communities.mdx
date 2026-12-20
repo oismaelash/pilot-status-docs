@@ -1,0 +1,120 @@
+---
+title: "API de Comunidades do WhatsApp"
+description: "Crie comunidades do WhatsApp e adicione ou remova os grupos delas."
+mode: "wide"
+---
+
+Uma comunidade do WhatsApp reúne grupos relacionados. Use estas rotas para criar uma comunidade e para adicionar ou remover os grupos dela.
+
+<Warning>
+  As comunidades funcionam apenas em **números QR na conexão atual**. Números oficiais e números QR na conexão anterior respondem `400 FEATURE_NOT_SUPPORTED`.
+</Warning>
+
+## Autenticação
+
+Toda rota de comunidade atua sobre **um número de WhatsApp**:
+
+- uma **chave de número** (`ps_number_`) atua sobre o próprio número;
+- uma **chave de workspace** (`ps_workspace_`), uma **chave de conta** (`ps_account_`, com `x-workspace-id`) ou um **token OAuth** precisa indicar o número no cabeçalho `x-whatsapp-number-id`. Sem ele, a resposta é `403 TENANT_SCOPE_NOT_ALLOWED`. Veja [Autenticação](/pt-BR/api/authentication).
+
+Com chave de conta ou token OAuth, o papel do usuário no workspace precisa incluir `groups:manage`, que é **AGENT**, **ADMIN** ou **OWNER**. Qualquer outro papel recebe `403 PERMISSION_DENIED`. As mesmas regras valem para [Grupos](/pt-BR/api/groups#autenticação).
+
+## Id da comunidade
+
+Uma comunidade é identificada por um JID terminando em `@g.us`. No caminho, codifique o JID na URL: `120363123456789012@g.us` vira `120363123456789012%40g.us`. Um id sem o sufixo é aceito e completado com `@g.us`. Qualquer outro valor responde `400 INVALID_COMMUNITY_ID`. As respostas sempre devolvem o JID canônico.
+
+## Endpoints
+
+| Método e caminho | Corpo | Resposta | Descrição |
+| --- | --- | --- | --- |
+| `POST /v1/communities` | `{ name }` | `201` `{ id, name }` | Cria uma comunidade. `name` tem de 1 a 100 caracteres depois do trim. O `name` devolvido usa o nome pedido quando o provedor não devolve nenhum. |
+| `POST /v1/communities/{communityId}/groups` | `{ groupIds: [...] }` | `200` `{ added, failed }` | Adiciona grupos à comunidade. |
+| `DELETE /v1/communities/{communityId}/groups` | `{ groupIds: [...] }` | `200` `{ removed, failed }` | Remove grupos da comunidade. Operação destrutiva. |
+
+- Os corpos são estritos: campos desconhecidos respondem `400 VALIDATION_FAILED`.
+- `groupIds` aceita de 1 a 50 JIDs de grupo únicos (`…@g.us`); um id sem sufixo é aceito e completado com `@g.us`. Ids repetidos são deduplicados. Lista vazia, mais de 50 ids ou um id inválido respondem `400 VALIDATION_FAILED`.
+- A chamada pode ter sucesso parcial: `added` (ou `removed`) lista os grupos pedidos que o provedor confirmou, na ordem enviada, e `failed` lista os ids que o provedor informou como falha. Confira as duas listas; a resposta é `200` mesmo quando alguns ids estão em `failed`.
+- `DELETE /v1/communities/{communityId}/groups` é uma **operação destrutiva**. Uma chave configurada para bloquear operações destrutivas responde `403 DESTRUCTIVE_OPERATIONS_BLOCKED` (o corpo traz `operation`); libere essas operações na chave no painel ou use outra chave. A chamada não pede token de confirmação.
+- As três rotas compartilham o limite de escrita em grupos com `POST /v1/groups/join`: **10 requisições por minuto por número**. Acima disso: `429 RATE_LIMITED` com `retryAfterSeconds` no corpo e um cabeçalho `Retry-After`.
+- Cabeçalho opcional `Idempotency-Key` nas três rotas: em 24 horas, a mesma chave com o mesmo corpo devolve a resposta 2xx armazenada e o cabeçalho `Idempotent-Replayed: true`. Mesma chave com corpo diferente: `409 IDEMPOTENCY_KEY_REUSED`; enquanto a primeira chamada ainda está rodando: `409 IDEMPOTENCY_KEY_IN_USE`. Até 255 caracteres, sem caracteres de controle (senão `400 IDEMPOTENCY_KEY_INVALID`). Se a verificação de idempotência estiver indisponível: `503 IDEMPOTENCY_UNAVAILABLE` com `Retry-After`. Só respostas 2xx são lembradas, então um erro libera a chave.
+- Criar uma comunidade pode levar até cerca de 90 segundos; adicionar ou remover grupos pode levar até cerca de 120 segundos. Use um timeout de cliente acima desses valores. No timeout, `504 COMMUNITY_CREATE_TIMEOUT` quer dizer que a comunidade pode ter sido criada, e `504 COMMUNITY_GROUPS_TIMEOUT` quer dizer que alguns grupos já podem ter mudado: confira antes de tentar de novo. Outras falhas do provedor respondem `502 COMMUNITY_CREATE_FAILED` ou `502 COMMUNITY_GROUPS_FAILED`. Quando o próprio WhatsApp limita o número: `429 WHATSAPP_RATE_LIMITED`.
+
+## Exemplos
+
+### Criar uma comunidade
+
+```bash cURL
+curl -X POST https://pilotstatus.com.br/v1/communities \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_number_your_key" \
+  -d '{ "name": "Sales Community" }'
+```
+
+```json Response (201)
+{
+  "id": "120363123456789012@g.us",
+  "name": "Sales Community"
+}
+```
+
+### Adicionar grupos
+
+```bash cURL
+curl -X POST "https://pilotstatus.com.br/v1/communities/120363123456789012%40g.us/groups" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_number_your_key" \
+  -d '{ "groupIds": ["120363100000000001@g.us", "120363100000000002@g.us"] }'
+```
+
+```json Response (200)
+{
+  "added": ["120363100000000001@g.us", "120363100000000002@g.us"],
+  "failed": []
+}
+```
+
+### Remover grupos
+
+```bash cURL
+curl -X DELETE "https://pilotstatus.com.br/v1/communities/120363123456789012%40g.us/groups" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_number_your_key" \
+  -d '{ "groupIds": ["120363100000000002@g.us"] }'
+```
+
+```json Response (200)
+{
+  "removed": ["120363100000000002@g.us"],
+  "failed": []
+}
+```
+
+## Erros
+
+Erros de validação respondem `400` com `{ "error": "Validation failed | Falha na validação", "code": "VALIDATION_FAILED", "details": { "formErrors": [...], "fieldErrors": { ... } } }`.
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `INVALID_BODY` | O corpo não é JSON válido. Veja [Corpo JSON malformado](/pt-BR/api/overview#corpo-json-malformado). |
+| `400` | `VALIDATION_FAILED` | O corpo tem um campo desconhecido, `name` está vazio ou passa de 100 caracteres, ou `groupIds` está vazio, passa de 50 ids ou tem um id inválido. |
+| `400` | `INVALID_COMMUNITY_ID` | O `communityId` no caminho não é um id de comunidade válido. |
+| `400` | `FEATURE_NOT_SUPPORTED` | O número é oficial ou é um número QR na conexão anterior. |
+| `400` | `NUMBER_NOT_FOUND` | A credencial não está vinculada a um número de WhatsApp com sessão. |
+| `403` | `TENANT_SCOPE_NOT_ALLOWED` | Credencial de workspace, conta ou OAuth sem `x-whatsapp-number-id`. |
+| `403` | `PERMISSION_DENIED` | Chave de conta ou usuário OAuth cujo papel não tem `groups:manage`. |
+| `403` | `DESTRUCTIVE_OPERATIONS_BLOCKED` | Só no `DELETE`: a chave bloqueia operações destrutivas (`operation` está no corpo). |
+| `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | A sessão não está `OPEN`. |
+| `409` | `LINKED_WHATSAPP_INSTANCE_NOT_FOUND` | A instância vinculada à chave não existe mais. |
+| `409` | `IDEMPOTENCY_KEY_REUSED` / `IDEMPOTENCY_KEY_IN_USE` | Mesma `Idempotency-Key` com corpo diferente (`REUSED`) ou enquanto a primeira requisição ainda está rodando (`IN_USE`). |
+| `429` | `RATE_LIMITED` | Mais de 10 escritas em grupos por minuto no número (compartilhado com `POST /v1/groups/join`). `retryAfterSeconds` no corpo e cabeçalho `Retry-After`. |
+| `429` | `WHATSAPP_RATE_LIMITED` | O WhatsApp está limitando este número no momento; tente novamente mais tarde. |
+| `502` | `COMMUNITY_CREATE_FAILED` | Só em `POST /v1/communities`: o WhatsApp não conseguiu criar a comunidade ou respondeu com uma resposta inválida. |
+| `502` | `COMMUNITY_GROUPS_FAILED` | `POST` e `DELETE` na rota de grupos: o WhatsApp não conseguiu atualizar os grupos da comunidade ou respondeu com uma resposta inválida. |
+| `503` | `WHATSAPP_SESSION_KEY_MISSING` | A chave de sessão do número não está configurada. |
+| `503` | `IDEMPOTENCY_UNAVAILABLE` | A verificação de idempotência está indisponível; tente de novo com a mesma chave após `Retry-After` segundos. |
+| `504` | `COMMUNITY_CREATE_TIMEOUT` | Só em `POST /v1/communities`: o WhatsApp não confirmou a comunidade a tempo (pode levar até ~90 s). Ela **pode ter sido criada**: confira antes de tentar de novo. |
+| `504` | `COMMUNITY_GROUPS_TIMEOUT` | `POST` e `DELETE` na rota de grupos: o WhatsApp não confirmou a atualização a tempo (pode levar até ~120 s). Alguns grupos **já podem ter mudado**: confira antes de tentar de novo. |
+
+## Relacionado
+
+- [API de Grupos](/pt-BR/api/groups) para listar grupos, participantes, convites e entrar por link de convite ou código.
