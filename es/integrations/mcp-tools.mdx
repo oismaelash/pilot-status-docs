@@ -11,7 +11,7 @@ Las 233 herramientas del [servidor MCP alojado](/es/integrations/mcp-server), ag
 
 - **`whatsappNumberId`.** Todas las herramientas excepto `docs_search` y `dashboard_map` también aceptan `whatsappNumberId`, el id del número sobre el que actuar (obtenido de `numbers_list`). Con una conexión OAuth o una clave de todo el workspace es **obligatorio para las herramientas con alcance de número** (mensajes, conversaciones, grupos, plantillas, webhooks, llamadas, Chatwoot…); se ignora cuando la API key ya está vinculada a un número. No aparece en las tablas de abajo.
 - **Quién puede llamar.** "ADMIN or OWNER", "OWNER only" y "OAuth only" son los roles del workspace y los tipos de credencial que exige la API; los demás llamadores reciben `403`. Con una conexión OAuth, el rol se lee en vivo en cada llamada.
-- **Token de confirmación.** `templates_delete`, `numbers_purge`, `api_keys_regenerate`, `api_keys_regenerate_number`, `number_api_key_create`, `number_api_key_revoke`, `workspace_webhooks_rotate_secret`, `phone_lines_purchase`, `phone_lines_cancel`, `subscription_cancel`, `workspace_archive`, `workspace_transfer_ownership` y `workspace_members_remove` se ejecutan en dos llamadas: la primera devuelve una vista previa y un `confirm_token`, la segunda (los mismos argumentos más `confirm_token`) ejecuta la acción. [Cómo funciona](/es/integrations/mcp-server#confirmación-para-herramientas-destructivas)
+- **Token de confirmación.** `templates_delete`, `numbers_purge`, `numbers_instances_delete`, `numbers_connect_abandon`, `api_keys_regenerate`, `api_keys_regenerate_number`, `number_api_key_create`, `number_api_key_revoke`, `workspace_webhooks_rotate_secret`, `phone_lines_purchase`, `phone_lines_cancel`, `phone_lines_billing_keep`, `phone_lines_billing_retry`, `subscription_plan_subscribe`, `subscription_plan_schedule_downgrade`, `subscription_plan_cancel_downgrade`, `subscription_cancel`, `workspace_archive`, `workspace_transfer_ownership` y `workspace_members_remove` se ejecutan en dos llamadas: la primera devuelve una vista previa y un `confirm_token`, la segunda (los mismos argumentos más `confirm_token`) ejecuta la acción. [Cómo funciona](/es/integrations/mcp-server#confirmación-para-herramientas-destructivas)
 - **`confirm: true`.** `flows_publish`, `flows_endpoint_key_rotate` (cuando ya hay una clave registrada) y `subscription_extra_numbers_add` (en un plan FREE) se niegan a ejecutarse sin el booleano `confirm: true`. Envíalo solo después de que el usuario haya dicho que sí.
 - **Anotaciones.** Cada herramienta declara las pistas MCP `readOnlyHint`, `destructiveHint`, `idempotentHint` y `openWorldHint`, para que los clientes puedan omitir la solicitud de aprobación en las lecturas y avisar antes de las llamadas destructivas. Toda herramienta con token de confirmación está marcada como destructiva.
 - **Autorización por número.** Una conexión OAuth que autorizó solo algunos números no puede usar herramientas de nivel de cuenta como `billing_checkout`, `api_keys_*` y `numbers_create`.
@@ -31,6 +31,9 @@ Las 233 herramientas del [servidor MCP alojado](/es/integrations/mcp-server), ag
 | `messages_mark_read` | Envía una confirmación de lectura del último mensaje entrante del contacto y pone en cero el contador de no leídos de la conversación. | `to` o `conversationId` (uno de los dos) |
 | `messages_typing` | Muestra un indicador de escribiendo o grabando a un contacto, sin enviar nada. | `to` |
 | `messages_react` | Reacciona a un mensaje con un emoji. | `id`, `emoji` |
+| `messages_forward` | Reenvía UN mensaje a 1 a 5 conversaciones del mismo número. Cada reenvío es un envío nuevo (cobrado): confirma antes. `idempotencyKey` opcional. | `id`, `conversationIds` |
+| `messages_pin` | Fija un mensaje en su conversación. | `id` |
+| `messages_unpin` | Desfija un mensaje fijado. | `id` |
 | `messages_unreact` | Quita la reacción de este número a un mensaje. | `id` |
 | `messages_delete` | Elimina un mensaje para todos (números QR, hasta 48 horas; requiere `messages:delete`). Destructiva: confirma antes. | `id` |
 | `messages_resend` | Vuelve a enviar un mensaje FAILED o CANCELED, como un mensaje nuevo. | `id` |
@@ -43,6 +46,7 @@ Las 233 herramientas del [servidor MCP alojado](/es/integrations/mcp-server), ag
 | Herramienta | Qué hace | Argumentos obligatorios |
 | --- | --- | --- |
 | `conversations_list` | Lista las conversaciones del número, por último mensaje. | — |
+| `conversations_update` | Archiva, fija, marca como no leída, limpia o elimina una conversación (estado local; como máximo 3 fijadas por número). | `id`, más al menos uno de `archived`, `pinned`, `unread`, `cleared`, `deleted` |
 
 ### Referencias de anuncios (Click-to-WhatsApp) (`referrals`)
 
@@ -90,6 +94,10 @@ Las 233 herramientas del [servidor MCP alojado](/es/integrations/mcp-server), ag
 | `group_invite` | Obtiene (o restablece) el enlace de invitación del grupo. | `groupId` |
 | `group_pin` | Fija o desfija un mensaje en un grupo. | `groupId`, `messageId`, `action` |
 | `group_leave` | Sale de un grupo (lo cierra, en un número de Meta). | `groupId` |
+| `group_join` | Se une a un grupo por enlace de invitación o código de invitación (números QR; `joined`, `already_member` o `pending_approval`). | `inviteLink` o `code` (uno de los dos) |
+| `community_create` | Crea una comunidad; devuelve `{ id, name }`. Solo números QR. | `name` |
+| `community_groups_add` | Agrega de 1 a 50 grupos a una comunidad; devuelve `{ added, failed }`. Solo números QR. | `communityId`, `groupIds` |
+| `community_groups_remove` | Quita de 1 a 50 grupos de una comunidad (los grupos siguen existiendo); devuelve `{ removed, failed }`. Destructiva: confirma antes. Solo números QR. | `communityId`, `groupIds` |
 | `newsletters_list` | Lista los canales (newsletters) del número. No disponible en números de Meta. | — |
 
 ### Historias (`stories`)
@@ -109,16 +117,28 @@ Las 233 herramientas del [servidor MCP alojado](/es/integrations/mcp-server), ag
 | `numbers_get` | Detalle completo de un número: conexión, salud y configuración. | `id` |
 | `numbers_create` | Crea un número no oficial (QR) y obtiene su QR / código de vinculación. | `name`, `number` |
 | `numbers_meta_create` | Agrega un número oficial de Meta con credenciales que ya tienes (onboarding manual). ADMIN u OWNER, auditado vía OAuth. | `name`, `number`, `metaPhoneId`, `metaWabaId`, `metaAccessToken`, `metaAppSecret`, `metaAppId` |
+| `numbers_meta_lookup` | Comprueba un Phone Number ID y un access token de Meta en Meta antes de `numbers_meta_create`; no guarda nada. | `phoneId`, `accessToken` |
+| `numbers_history_sync` | Pide a Meta que vuelva a enviar el historial de chats de un número en coexistencia (Meta lo entrega una vez). ADMIN u OWNER. | `id` |
+| `numbers_meta_health_check` | Programa un chequeo nuevo de salud de un número oficial en Meta. | `id` |
+| `numbers_webhook_verify_token` | Vuelve a leer el verify token del webhook y la URL de callback de un número agregado con sus propias credenciales de Meta. Solo OWNER; OAuth o clave de cuenta, auditado. | `id` |
+| `numbers_cloud_api_register` | Registra o vuelve a registrar un número oficial de Meta en WhatsApp Cloud API (`pin` opcional en `PIN_MISMATCH`; como máximo 5 intentos por hora). | `id` |
 | `numbers_delete` | Elimina un número de forma reversible durante 30 días (deshazlo con `numbers_restore`). | `id` |
 | `numbers_restore` | Deshace un `numbers_delete` dentro de la ventana de 30 días. | `id` |
+| `numbers_deleted_list` | Lista los números eliminados que aún se pueden recuperar (ventana de 30 días). Credencial del workspace. | — |
 | `numbers_purge` | Destruye un número de forma permanente (irreversible). Solo OWNER por OAuth. | `id` |
 | `numbers_pay` | Paga el cargo pendiente de número extra de un número y reanuda los envíos. Cobra dinero; OWNER por OAuth. | `id` |
+| `numbers_resume_sending` | Reanuda el envío de un número cuyo envío se detuvo (los mensajes en cola se liberan con calentamiento gradual). ADMIN u OWNER. | `id` |
 | `numbers_status` | Estado de conexión en vivo de un número. | `id` |
 | `numbers_wait_connected` | Espera a que el número se conecte (hasta 55 s por llamada) y devuelve `{ connected, status, waitedSeconds }`. Llámala justo después de compartir el código de vinculación o el enlace de registro y avisa a la persona que su WhatsApp se conectó. | `id` |
 | `numbers_connect` | Obtiene el QR y el código de vinculación para conectar un número no oficial, con cuándo vencen. Mientras un código siga vigente, devuelve el mismo código. | `id` |
 | `numbers_pairing_code` | Genera un nuevo código de vinculación para un número QR, con los segundos que faltan (`expiresInSeconds`). Antes, pide a la persona que abra Vincular con el número de teléfono; cada código nuevo invalida el anterior. | `id` |
 | `numbers_logout` | Cierra la sesión del dispositivo vinculado sin borrar el número. ADMIN u OWNER. | `id` |
 | `numbers_remote_pairing` | Inicia el onboarding remoto y obtiene un enlace que el usuario abre para conectar. | — |
+| `numbers_instances_list` | Lista las conexiones (dispositivos vinculados) de un número QR; `limit` es el tope de 4. | `id` |
+| `numbers_instances_add` | Agrega una conexión (dispositivo vinculado) a un número QR; `name` opcional (1 a 80 caracteres). Nunca cobra. | `id` |
+| `numbers_instances_rename` | Renombra una conexión de un número QR. | `id`, `instanceId`, `name` |
+| `numbers_instances_delete` | Quita una conexión de un número QR (cerrada la sesión; irreversible). Una conectada requiere `confirmNumber`. Token de confirmación, ADMIN u OWNER. | `id`, `instanceId` |
+| `numbers_connect_abandon` | Desiste de una conexión iniciada y no terminada en un número QR (`instanceId` opcional cuando hay varias pendientes). Token de confirmación. | `id` |
 | `numbers_check` | Verifica si números de teléfono existen en WhatsApp (solo números no oficiales). | `number` o `numbers` |
 | `numbers_settings_update` | Actualiza la configuración de un número, o lo renombra con `displayName`. | `id` |
 
@@ -204,6 +224,10 @@ Las 233 herramientas del [servidor MCP alojado](/es/integrations/mcp-server), ag
 | Herramienta | Qué hace | Argumentos obligatorios |
 | --- | --- | --- |
 | `subscription_get` | Lee el estado completo de la suscripción: plan, estado, período, límites, uso, billetera y cambio programado. Requiere `billing:read`. | — |
+| `subscription_plan_options` | Lista los planes a los que el workspace puede cambiar y si la billetera puede pagar cada uno. Requiere `billing:read`. | — |
+| `subscription_plan_subscribe` | Compra o cambia el plan con `wallet`, `card` (checkout alojado o upgrade en la tarjeta guardada) o `pix`. Confirmada por el servidor: vista previa, luego `confirm_token`. | `plan`, `interval`, `method` |
+| `subscription_plan_schedule_downgrade` | Programa un plan menor para el final del período pagado (no se cobra nada ahora). Confirmada por el servidor: vista previa, luego `confirm_token`. | `plan`, `interval` |
+| `subscription_plan_cancel_downgrade` | Cancela el cambio de plan programado para el final del período pagado. Confirmada por el servidor: vista previa, luego `confirm_token`. | — |
 | `subscription_extra_numbers_get` | Previsualiza el costo de N números extra. | — |
 | `subscription_extra_numbers_add` | Compra N números extra; en un plan FREE necesita `confirm: true`. | — (`confirm: true` en un plan FREE) |
 | `subscription_extra_numbers_remove` | Programa la devolución de N espacios de número extra para el próximo ciclo. | — |
@@ -319,6 +343,8 @@ Sin `intent` en `wallet_topup` la respuesta es `400 INTENT_REQUIRED`; cualquier 
 | `phone_lines_available` | Números disponibles para comprar ahora en un código de área. Solo OWNER. | `ddd` |
 | `phone_lines_purchase` | Compra de 1 a 10 líneas (suscripción mensual, cobrada en el momento). Solo OWNER, token de confirmación. | `numbers` |
 | `phone_lines_cancel` | Cancela una línea (una línea pagada sigue usable hasta el fin del período). Solo OWNER, token de confirmación. | `id` |
+| `phone_lines_rename` | Nombra una línea telefónica (hasta 60 caracteres; vacío borra el nombre). ADMIN u OWNER. | `id`, `name` |
+| `phone_lines_undo_cancel` | Deshace la cancelación programada de una línea pagada, que vuelve a renovarse. Solo OWNER. | `id` |
 | `phone_lines_activations_list` | Las solicitudes de código de verificación de una línea, de la más nueva a la más antigua, con los códigos. ADMIN u OWNER. | `id` |
 | `phone_lines_activation_request` | Prepara una línea para capturar una nueva llamada de verificación de WhatsApp. ADMIN u OWNER. | `id` |
 | `phone_lines_activation_get` | Lee una solicitud de código: su estado y, una vez transcrito, el código. ADMIN u OWNER. | `activationId` |
@@ -329,6 +355,11 @@ Sin `intent` en `wallet_topup` la respuesta es `400 INTENT_REQUIRED`; cualquier 
 | `phone_lines_verification_resend_contact` | Envía un código nuevo a un canal de contacto. OWNER only. | `channel` |
 | `phone_lines_verification_resend_document` | Envía un nuevo documento de identidad. OWNER only. | `document` |
 | `phone_lines_activation_audio` | Ubica la grabación de la llamada de una activación (metadatos y URL). | `activationId` |
+| `phone_lines_billing_outlook` | Lee quién paga la próxima renovación de cada línea abierta y si el saldo cubre los próximos días. Requiere `billing:read`. | — |
+| `phone_lines_billing_charges` | Lista todos los cobros de todas las líneas telefónicas, del más reciente al más antiguo (`limit` de 1 a 50, predeterminado 20; paginación por cursor). Requiere `billing:read`. | — |
+| `phone_lines_statement` | Lee el extracto de la billetera con el producto de cada movimiento (`limit` de 1 a 500, predeterminado 100). Requiere `billing:read`. | — |
+| `phone_lines_billing_keep` | Conserva las líneas impagas listadas y las cobra ahora; toda línea impaga fuera de la lista se devuelve a la operadora (irreversible). Solo OWNER, token de confirmación. | `lineIds` |
+| `phone_lines_billing_retry` | Paga ahora las líneas telefónicas impagas (billetera primero, luego la tarjeta guardada; `lineId` opcional). Solo OWNER, token de confirmación. | — |
 
 ### Webhooks de workspace (`workspace-webhooks`)
 
