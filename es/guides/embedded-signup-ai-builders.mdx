@@ -346,14 +346,16 @@ el sobre nativo de Meta para un número META.
 
 Otras cosas que hay que hacer bien:
 
-- Un webhook creado con POST /v1/webhooks no tiene secreto, así que estas
-  entregas NO llevan header de firma: no escribas verificación de firma y no
-  asumas que la solicitud está autenticada. (Si más adelante se define un
-  secreto en el webhook, las entregas incluyen un header
-  x-pilot-status-signature con un HMAC-SHA256 del cuerpo crudo de la
-  solicitud; verifícalo solo cuando realmente hayas definido un secreto.) Usa
-  un segmento de ruta imposible de adivinar en la URL del webhook, o una lista
-  de IPs permitidas, si necesitas reforzarlo.
+- Crear un webhook con POST /v1/webhooks genera un secreto de firma y lo
+  devuelve en claro solo en la respuesta 201. Guárdalo: las entregas llevan el
+  header x-pilot-status-signature, el HMAC-SHA256 en hexadecimal del cuerpo
+  crudo de la solicitud usando ese secreto como clave, incluidos los sobres
+  nativos de Meta (messages, smb_message_echoes), cuyo cuerpo se reenvía sin
+  cambios. Los webhooks creados antes del 15/09/2026 no tienen secreto y siguen
+  sin firma hasta que rotes el secreto
+  (POST /v1/webhooks/{id}/rotate-secret). Usa un segmento de ruta imposible de
+  adivinar en la URL del webhook, o una lista de IPs permitidas, si necesitas
+  reforzarlo aún más.
 - Devuelve HTTP 200 de inmediato y luego procesa de forma asíncrona. Las
   entregas fallidas se reintentan 5 veces con backoff exponencial a partir de
   5 segundos, así que los handlers lentos o con fallas generan duplicados.
