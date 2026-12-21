@@ -96,6 +96,25 @@ const pages = await client.leadPages.list();          // GET /v1/lead-pages
 
 `client.phoneLines.webhooks` (adicionado na 0.18.0) chamava `/v1/phone-lines/webhooks`, que foi removido em 2026-12-04; ele também foi removido do SDK. Gerencie esses webhooks — as mesmas linhas, ids e segredos `plwh_` — com [`/v1/workspace/webhooks`](/pt-BR/api/workspace-webhooks). O `verifyWebhookSignature` com o segredo `plwh_` continua funcionando sem mudança.
 
+### Webhooks de número no Node (`client.webhooks`)
+
+`client.webhooks` encapsula `/v1/webhooks`. `create(input)` e `update(id, input)` aceitam o booleano opcional `bearerAuth`: `true` cunha um token `Authorization: Bearer` gerado pelo servidor (`pswh_…`) devolvido uma vez como `bearerToken` (no `update`, `true` exige uma URL `https://` — `400 WEBHOOK_HTTPS_REQUIRED` — e um webhook sem token — senão `409 WEBHOOK_BEARER_ALREADY_SET`); `false` limpa o token; omiti-lo o deixa intacto. As leituras (`list`, `get`, `update`) expõem `hasBearerToken`, nunca o token. `rotateBearer(id)` (`POST /v1/webhooks/{id}/rotate-bearer`) devolve `{ id, hasBearerToken: true, bearerToken }` uma vez e invalida o token anterior na hora. `rotateSecret(id)` devolve o novo segredo de assinatura `whsec_…` uma vez.
+
+```typescript
+const created = await client.webhooks.create({
+  url: "https://example.com/hooks/in",
+  events: ["message.received"],
+  bearerAuth: true,
+});
+// created.secret (uma vez), created.hasSecret, created.hasBearerToken, created.bearerToken (uma vez)
+
+const updated = await client.webhooks.update("wh_abc", { bearerAuth: false });
+const rotated = await client.webhooks.rotateBearer("wh_abc"); // { id, hasBearerToken: true, bearerToken }
+const rotatedSecret = await client.webhooks.rotateSecret("wh_abc"); // { secret }
+```
+
+Entregas assinadas carregam `x-pilot-status-signature` e `X-Hub-Signature-256`; com um segredo `whsec_` elas também carregam os cabeçalhos Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`) — veja [Verificar a assinatura](/pt-BR/api/webhooks/configure#verifique-a-assinatura). `verifyWebhookSignature({ payload, signature, secret })` valida `x-pilot-status-signature` nos dois formatos de segredo.
+
 ## Python
 
 Pacote: [`pilot-status`](https://pypi.org/project/pilot-status/)
@@ -168,6 +187,25 @@ if not verify_webhook_signature(raw, request.headers.get(WEBHOOK_SIGNATURE_HEADE
 event = parse_customer_webhook(json.loads(raw))
 ```
 
+### Webhooks de número no Python (`client.webhooks`)
+
+`client.webhooks` encapsula `/v1/webhooks`. `create` e `update` aceitam `bearer_auth` (bool): `True` cunha um token `Authorization: Bearer` gerado pelo servidor (`pswh_…`) devolvido uma vez como `bearerToken` (no `update`, `True` exige uma URL `https://` — `400 WEBHOOK_HTTPS_REQUIRED` — e um webhook sem token — senão `409 WEBHOOK_BEARER_ALREADY_SET`); `False` limpa o token; omiti-lo o deixa intacto. `list()`, `get(id)` e `update(...)` expõem `hasBearerToken`, nunca o token. `rotate_bearer(id)` devolve `{ "id", "hasBearerToken": True, "bearerToken" }` uma vez e invalida o token anterior na hora. `rotate_secret(id)` devolve o novo segredo de assinatura `whsec_…` uma vez.
+
+```python
+created = client.webhooks.create(
+    url="https://example.com/hooks/in",
+    events=["message.received"],
+    bearer_auth=True,
+)
+# created["secret"] (uma vez), created["hasSecret"], created["hasBearerToken"], created["bearerToken"] (uma vez)
+
+updated = client.webhooks.update("wh_abc", bearer_auth=False)
+rotated = client.webhooks.rotate_bearer("wh_abc")        # {id, hasBearerToken, bearerToken}
+rotated_secret = client.webhooks.rotate_secret("wh_abc")  # {secret}
+```
+
+Entregas assinadas carregam `x-pilot-status-signature` e `X-Hub-Signature-256`; com um segredo `whsec_` elas também carregam os cabeçalhos Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`) — veja [Verificar a assinatura](/pt-BR/api/webhooks/configure#verifique-a-assinatura). `verify_webhook_signature` confere `x-pilot-status-signature`.
+
 ### Esperar até um número conectar
 
 `waitConnected` (Node) e `wait_connected` (Python) chamam [`GET /v1/numbers/{id}/status?waitFor=connected`](/pt-BR/api/numbers/status). Voltam na hora quando o número já está conectado; senão o servidor segura a requisição por até `timeoutSeconds` (1–90, padrão 60):
@@ -226,6 +264,8 @@ Instale pela interface do n8n: **Settings → Community Nodes → Install → `n
 A partir da **2.8.0**, o node ganha os recursos **Referral** (Get Many, Summary), **Ads Summary** (Get), **Ad Account** (Get Many, Link, Unlink), **Lead Page** (Get Many, Link, Update, Unlink, Resync) e **Lead Form** (Get Many, Update). **Lead Page → Unlink** é destrutivo: apaga todo lead captado pela Página e as configurações de formulário dela.
 
 O recurso **Phone Line Webhook** (adicionado na 2.10.0) chamava `/v1/phone-lines/webhooks`, que foi removido em 2026-12-04; ele também foi removido do node. Gerencie esses webhooks com [`/v1/workspace/webhooks`](/pt-BR/api/workspace-webhooks).
+
+O recurso **Webhook** do node **Pilot Status** gerencia webhooks de número: **Update** tem o campo **Bearer Auth**, e **Rotate Bearer** cunha um novo token `Authorization: Bearer` (`pswh_…`) uma vez. Veja [Webhooks de número no node](/pt-BR/integrations/n8n#webhooks-de-número-no-node).
 
 Em **Message → Send**, o campo opcional **Idempotency Key** é enviado no header [`Idempotency-Key`](/pt-BR/api/messages/send#idempotência). Use uma expressão que continue a **mesma** quando o n8n repetir o item (por exemplo, um id dos seus dados de entrada, como `{{ $json.orderId }}-{{ $json.phone }}`): uma execução repetida então devolve a primeira resposta em vez de enviar a mensagem duas vezes.
 
