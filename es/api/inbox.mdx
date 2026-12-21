@@ -83,6 +83,16 @@ Sin el número, la llamada responde `403 TENANT_SCOPE_NOT_ALLOWED`. Para seguir 
 - `hasMore: true` significa que hay más eventos esperando: vuelve a llamar enseguida con el nuevo `cursor`.
 - Los eventos aparecen unos 2 segundos después de ocurrir. El historial importado cuando el número se conecta no se incluye.
 
+## Placeholder no soportado y texto del mensaje
+
+Meta puede entregar el mismo mensaje dos veces: primero un placeholder con `type: "unsupported"` (error `131060`, "This message is unavailable.", sin texto) y, poco después — o nunca — el mensaje real con el mismo `id`. El inbox mantiene **un evento por id de mensaje**:
+
+- Mientras solo llegó el placeholder, el evento tiene `message.type: "unsupported"` y no tiene `text` (ni medios).
+- Cuando llega el mensaje real, el evento almacenado se **actualiza en el lugar**: `message.type`, `text`, campos de medios y `fromName` pasan a ser los reales. Su `seq` no cambia, así que un cursor que ya pasó por él no lo recibe de nuevo: vuelve a leer con `since` o usa [`GET /v1/messages/history`](/es/api/messages/history) (filtrando por `contact` o `conversationId`) para leer el contenido.
+- Un placeholder que llega después de un mensaje real nunca lo sobrescribe.
+- Si el mensaje real nunca llega, Meta no entregó el contenido: no se puede obtener por la API y solo se ve en la app de WhatsApp. Reconectar, importar historial o marcar la conversación como leída no hace que Meta lo reenvíe.
+- El dispositivo del remitente (WhatsApp Web/Desktop o teléfono) no cambia el tipo: un texto simple enviado desde cualquiera de ellos llega como `type: "text"` cuando Meta entrega el mensaje real.
+
 ## Errores comunes
 
 - `400 INVALID_CURSOR` — `cursor` no es un valor devuelto por este endpoint.

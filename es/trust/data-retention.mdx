@@ -26,8 +26,8 @@ Cada número de WhatsApp se configura de forma independiente con uno de tres mod
 | Modo | Comportamiento |
 | --- | --- |
 | `STORE_INDEFINITE` | **(Predeterminado)** Todos los mensajes de chat entrantes y salientes y las conversaciones se almacenan indefinidamente. |
-| `STORE_X_DAYS` | Los mensajes y conversaciones se almacenan solo durante los últimos N días (`piiRetentionDays`, entero obligatorio \> 0). Un proceso diario elimina definitivamente los registros de chat anteriores al corte y redacta la PII de las entradas más antiguas del log de envíos. |
-| `RELAY_ONLY` | **El contenido de las conversaciones no se almacena.** Los mensajes entrantes se siguen retransmitiendo (los webhooks se disparan y la integración con Chatwoot sigue funcionando), pero las conversaciones y los mensajes se registran sin contenido ni datos del contacto. Las filas del log saliente se conservan solo para facturación/estado, con payload `null` y `destinationNumber` en blanco. |
+| `STORE_X_DAYS` | Los mensajes y conversaciones se conservan durante los últimos N días (`piiRetentionDays`, entero obligatorio \> 0). Una ejecución horaria de retención redacta en el lugar los registros anteriores al corte (contenido, referencias de medios, datos del contacto y PII del log de envíos) y borra sus archivos públicos de medios; el sobre redactado (fecha, dirección, tipo, estado) permanece. |
+| `RELAY_ONLY` | **El contenido de las conversaciones no se almacena.** Los mensajes entrantes se siguen retransmitiendo (los webhooks se disparan y la integración con Chatwoot sigue funcionando), pero las conversaciones y los mensajes se registran sin contenido ni datos del contacto. Las filas del log saliente se conservan solo para facturación/estado, con payload `null` y `destinationNumber` en blanco. El contenido ya almacenado del número se redacta en el lugar en la siguiente ejecución horaria; consulta [Cambiar de modo en un número existente](#cambiar-de-modo-en-un-número-existente). |
 
 En los números `RELAY_ONLY`, si falla la entrega de un webhook, guardamos el contenido hasta 48 horas para poder reenviarlo y luego lo borramos.
 
@@ -49,6 +49,23 @@ Los números configurados para no guardar contenido conservan los archivos envia
 | `STORE_INDEFINITE` | Resultados normales. |
 | `STORE_X_DAYS` | Solo registros dentro de la ventana: para consultas por rango de fechas, el límite inferior efectivo es `max(startDate, now − piiRetentionDays)`. |
 | `RELAY_ONLY` | Todas las filas vuelven con `redacted: true`, sin contenido ni datos del contacto, y la respuesta trae `"notice": "PII_RELAY_ONLY"`. |
+
+### Cambiar de modo en un número existente
+
+Cambiar el `piiMode` se aplica de inmediato al tráfico nuevo y, a las filas ya almacenadas, en la siguiente ejecución horaria de retención (normalmente en menos de una hora). El número sigue conectado.
+
+- `RELAY_ONLY` redacta en el lugar todo el historial almacenado del número: cada mensaje de chat y conversación (contenido, referencias de medios y datos del contacto; la clave del contacto se convierte en hash), los archivos públicos de medios de esos mensajes, las filas del log de envíos, los datos de llamadas y los registros de leads. El sobre redactado (fecha, dirección, tipo, estado) permanece; no es un borrado definitivo de la fila.
+- `STORE_X_DAYS` hace lo mismo con los registros anteriores a `piiRetentionDays` (el contacto de la conversación sigue visible mientras haya mensajes recientes).
+
+Esto aplica a todo el historial almacenado del número, no solo al historial importado del dispositivo. Para eliminar las filas en sí de forma definitiva, consulta [Dejar Pilot Status](/es/trust/leaving): eliminar/borrar definitivamente el número borra el historial pero desconecta el número; borrar solo un subconjunto manteniendo la conexión pasa por soporte/LGPD.
+
+### Historial importado en la conexión
+
+`settings.historyImportEnabled` decide si el historial del dispositivo que WhatsApp envía justo después de la conexión se almacena (predeterminado `true`). Ponlo en `false` antes de conectar — por ejemplo en el bloque `settings` de `POST /v1/numbers` — para que la ráfaga nunca se guarde. Si el número ya está conectado y la ráfaga sigue llegando, un `PATCH /v1/numbers/{id}` con `settings.historyImportEnabled: false` descarta los mensajes históricos que lleguen después del cambio; no borra lo que ya se almacenó, y Meta no vuelve a enviar el historial. `settings.webhookHistoricalMessages: false` (predeterminado) mantiene los mensajes históricos fuera de tus webhooks. Desactivar la importación no es un comando de eliminación.
+
+### Marketing y compartición de datos
+
+Pilot Status no comparte ni vende datos para marketing y no envía eventos de conversión o de marketing a Meta. Los datos de clientes salen de la plataforma solo hacia destinos que el propio cliente configura (webhooks, Chatwoot) y hacia subprocesadores necesarios para operar el servicio, según la Política de Privacidad. Cualquier compartición de eventos configurada en el lado de Meta (por ejemplo Conversions API o ajustes de herramientas de negocio en el portafolio/WABA del cliente) pertenece a la cuenta de Meta del cliente y se cambia en la configuración de Meta Business, no en Pilot Status.
 
 ## Datos de Flows
 
@@ -81,6 +98,7 @@ Una referencia rápida de cuánto tiempo queda disponible cada tipo de dato. Est
 | **Archivos en números configurados para no guardar contenido** | Como máximo 48 horas | Descarga lo que necesites mientras esté disponible. |
 | **Mensajes y conversaciones** | Depende del modo del número | Consulta la sección "Modo de PII por número" de arriba. |
 | **Respuestas de Flows** | 30 días | Consulta la sección "Datos de Flows" de arriba. |
+| **Copias de seguridad** | Hasta 30 días | Caducan automáticamente en el ciclo de copias; consulta [Seguridad](/es/trust/security). |
 
 ## El reenvío siempre está activo
 

@@ -83,6 +83,16 @@ Without the number, the call answers `403 TENANT_SCOPE_NOT_ALLOWED`. To follow s
 - `hasMore: true` means more events are waiting: call again right away with the new `cursor`.
 - Events show up about 2 seconds after they happen. History imported when a number connects is not included.
 
+## Unsupported placeholder and message text
+
+Meta can deliver the same message twice: first a placeholder with `type: "unsupported"` (error `131060`, "This message is unavailable.", no text), and shortly after — or never — the real message with the same `id`. The inbox keeps **one event per message id**:
+
+- While only the placeholder has arrived, the event has `message.type: "unsupported"` and no `text` (and no media).
+- When the real message arrives, the stored event is **updated in place**: `message.type`, `text`, media fields and `fromName` become the real ones. Its `seq` does not change, so a cursor already past it will not receive it again — re-read with `since`, or use [`GET /v1/messages/history`](/api/messages/history) (filter by `contact` or `conversationId`) to read the content.
+- A placeholder that arrives after a real message never overwrites it.
+- If the real message never arrives, Meta did not deliver the content: it cannot be retrieved through the API and is visible only in the WhatsApp app. Reconnecting, importing history or marking the conversation as read does not make Meta resend it.
+- The sender's device (WhatsApp Web/Desktop or phone) does not change the type: a plain text sent from either arrives as `type: "text"` once Meta delivers the real message.
+
 ## Common errors
 
 - `400 INVALID_CURSOR` — `cursor` is not a value this endpoint returned.
