@@ -333,13 +333,15 @@ número META é sempre o envelope nativo da Meta.
 
 Outros pontos para acertar:
 
-- Um webhook criado via POST /v1/webhooks não tem secret, então essas entregas
-  NÃO trazem header de assinatura — não escreva verificação de assinatura e não
-  assuma que a requisição está autenticada. (Se um secret for definido depois no
-  webhook, as entregas passam a incluir um header x-pilot-status-signature com um
-  HMAC-SHA256 do corpo cru da requisição; só verifique isso depois de ter de fato
-  definido um secret.) Use um segmento imprevisível no path da URL do webhook, ou
-  uma allowlist de IP, se precisar endurecer isso.
+- Criar um webhook via POST /v1/webhooks gera um segredo de assinatura e o
+  devolve em claro somente na resposta 201. Guarde-o: as entregas passam a levar o
+  header x-pilot-status-signature, o HMAC-SHA256 em hexadecimal do corpo bruto da
+  requisição usando esse segredo como chave — inclusive os envelopes nativos da
+  Meta (messages, smb_message_echoes), cujo corpo é encaminhado sem alterações.
+  Webhooks criados antes de 15/09/2026 não têm secret e continuam sem assinatura
+  até você rotacionar o segredo (POST /v1/webhooks/{id}/rotate-secret). Use um
+  segmento imprevisível no path da URL do webhook, ou uma allowlist de IP, se
+  precisar endurecer ainda mais.
 - Responda HTTP 200 imediatamente e processe de forma assíncrona. Entregas com
   falha são retentadas 5 vezes com backoff exponencial a partir de 5 segundos,
   então handlers lentos ou que falham geram duplicatas.

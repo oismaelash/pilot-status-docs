@@ -336,13 +336,14 @@ either — it is always Meta's native envelope for a META number.
 
 Other things to get right:
 
-- A webhook created via POST /v1/webhooks has no secret, so these deliveries
-  carry NO signature header — do not write signature verification and do not
-  assume the request is authenticated. (If a secret is later set on the webhook,
-  deliveries include an x-pilot-status-signature header holding an HMAC-SHA256 of
-  the raw request body; only verify it once you have actually set a secret.) Use
-  an unguessable path segment in the webhook URL, or an IP allowlist, if you need
-  to harden it.
+- Creating a webhook via POST /v1/webhooks mints a signing secret and returns it
+  in clear only in the 201 response. Store it: deliveries then carry the
+  x-pilot-status-signature header, the hex-encoded HMAC-SHA256 of the raw request
+  body keyed with that secret — including the native Meta envelopes (messages,
+  smb_message_echoes), whose body is forwarded verbatim. Webhooks created before
+  2026-09-15 have no secret and stay unsigned until you rotate it
+  (POST /v1/webhooks/{id}/rotate-secret). Use an unguessable path segment in the
+  webhook URL, or an IP allowlist, if you need to harden it further.
 - Return HTTP 200 immediately, then process asynchronously. Failed deliveries
   are retried 5 times with exponential backoff starting at 5 seconds, so slow
   or failing handlers cause duplicates.
