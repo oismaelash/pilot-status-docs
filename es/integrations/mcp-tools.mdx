@@ -5,13 +5,14 @@ description: "Cada herramienta del servidor MCP de Pilot Status, por tema: qué 
 mode: "wide"
 ---
 
-Las 233 herramientas del [servidor MCP alojado](/es/integrations/mcp-server), agrupadas por los mismos temas que usa el `describe` de [Code Mode](/es/integrations/mcp-code-mode). Cada fila da el propósito en una línea y los argumentos **sin los que la herramienta no puede ejecutarse**; todo lo demás es opcional. Tu cliente MCP muestra la descripción completa y el esquema de cada herramienta, y en Code Mode `describe({ theme })` los devuelve como TypeScript.
+Las 234 herramientas del [servidor MCP alojado](/es/integrations/mcp-server), agrupadas por los mismos temas que usa el `describe` de [Code Mode](/es/integrations/mcp-code-mode). Cada fila da el propósito en una línea y los argumentos **sin los que la herramienta no puede ejecutarse**; todo lo demás es opcional. Tu cliente MCP muestra la descripción completa y el esquema de cada herramienta, y en Code Mode `describe({ theme })` los devuelve como TypeScript.
 
 ## Lee esto primero
 
 - **`whatsappNumberId`.** Todas las herramientas excepto `docs_search` y `dashboard_map` también aceptan `whatsappNumberId`, el id del número sobre el que actuar (obtenido de `numbers_list`). Con una conexión OAuth o una clave de todo el workspace es **obligatorio para las herramientas con alcance de número** (mensajes, conversaciones, grupos, plantillas, webhooks, llamadas, Chatwoot…); se ignora cuando la API key ya está vinculada a un número. No aparece en las tablas de abajo.
 - **Quién puede llamar.** "ADMIN or OWNER", "OWNER only" y "OAuth only" son los roles del workspace y los tipos de credencial que exige la API; los demás llamadores reciben `403`. Con una conexión OAuth, el rol se lee en vivo en cada llamada.
 - **Token de confirmación.** `templates_delete`, `numbers_purge`, `numbers_instances_delete`, `numbers_connect_abandon`, `api_keys_regenerate`, `api_keys_regenerate_number`, `number_api_key_create`, `number_api_key_revoke`, `workspace_webhooks_rotate_secret`, `phone_lines_purchase`, `phone_lines_cancel`, `phone_lines_billing_keep`, `phone_lines_billing_retry`, `subscription_plan_subscribe`, `subscription_plan_schedule_downgrade`, `subscription_plan_cancel_downgrade`, `subscription_cancel`, `workspace_archive`, `workspace_transfer_ownership` y `workspace_members_remove` se ejecutan en dos llamadas: la primera devuelve una vista previa y un `confirm_token`, la segunda (los mismos argumentos más `confirm_token`) ejecuta la acción. [Cómo funciona](/es/integrations/mcp-server#confirmación-para-herramientas-destructivas)
+- **`bearerAuth`.** `webhooks_create` y `webhooks_update` aceptan el booleano opcional `bearerAuth`: `true` genera un token `Authorization: Bearer` (`pswh_…`) del servidor que lleva cada entrega, devuelto una sola vez como `bearerToken`; un segundo `true` en un webhook que ya tiene uno da `409 WEBHOOK_BEARER_ALREADY_SET` (usa `webhooks_rotate_bearer`), `false` borra el token y omitirlo lo deja intacto. La URL del webhook debe ser `https://` (`400 WEBHOOK_HTTPS_REQUIRED`). Las lecturas exponen solo `hasBearerToken`; el token nunca se devuelve de nuevo.
 - **`confirm: true`.** `flows_publish`, `flows_endpoint_key_rotate` (cuando ya hay una clave registrada) y `subscription_extra_numbers_add` (en un plan FREE) se niegan a ejecutarse sin el booleano `confirm: true`. Envíalo solo después de que el usuario haya dicho que sí.
 - **Anotaciones.** Cada herramienta declara las pistas MCP `readOnlyHint`, `destructiveHint`, `idempotentHint` y `openWorldHint`, para que los clientes puedan omitir la solicitud de aprobación en las lecturas y avisar antes de las llamadas destructivas. Toda herramienta con token de confirmación está marcada como destructiva.
 - **Autorización por número.** Una conexión OAuth que autorizó solo algunos números no puede usar herramientas de nivel de cuenta como `billing_checkout`, `api_keys_*` y `numbers_create`.
@@ -269,13 +270,14 @@ Sin `intent` en `wallet_topup` la respuesta es `400 INTENT_REQUIRED`; cualquier 
 
 | Herramienta | Qué hace | Argumentos obligatorios |
 | --- | --- | --- |
-| `webhooks_list` | Lista los webhooks del número. | — |
-| `webhook_get` | Lee un webhook y su estado de entrega. | `id` |
-| `webhooks_create` | Crea un webhook; devuelve el secreto de firma una sola vez (auditado por OAuth). | `url` |
-| `webhooks_update` | Actualiza un webhook (nombre, URL, eventos, activo). `targetWhatsappNumberId` mueve el webhook a otro número activo del workspace (mismo id, secreto y logs). | `id` |
+| `webhooks_list` | Lista los webhooks del número (cada uno con `hasSecret` y `hasBearerToken`; el secreto y el token en sí nunca se devuelven). | — |
+| `webhook_get` | Lee un webhook y su estado de entrega (`hasSecret`, `hasBearerToken`). | `id` |
+| `webhooks_create` | Crea un webhook; devuelve el secreto de firma una sola vez (auditado por OAuth). `bearerAuth: true` opcional también genera un token `Authorization: Bearer` (`pswh_…`), devuelto una vez como `bearerToken`; las URL `http://` responden `400 WEBHOOK_HTTPS_REQUIRED`. | `url` |
+| `webhooks_update` | Actualiza un webhook (nombre, URL, eventos, activo, `bearerAuth`). `bearerAuth: true` genera un token Bearer una vez (`409 WEBHOOK_BEARER_ALREADY_SET` si ya hay uno — usa `webhooks_rotate_bearer`); `false` borra el token. `targetWhatsappNumberId` mueve el webhook a otro número activo del workspace (mismo id, secreto y logs). | `id` |
 | `webhooks_delete` | Elimina un webhook y sus logs (irreversible). | `id` |
 | `webhook_events` | Intentos de entrega recientes de un webhook. | `id` |
-| `webhooks_rotate_secret` | Genera un nuevo secreto de firma; el anterior deja de funcionar de inmediato. ADMIN or OWNER, auditado por OAuth. | `id` |
+| `webhooks_rotate_secret` | Genera un nuevo secreto de firma `whsec_`; el anterior deja de funcionar de inmediato. ADMIN or OWNER, auditado por OAuth. | `id` |
+| `webhooks_rotate_bearer` | Genera un nuevo token `Authorization: Bearer` (`pswh_…`) y lo devuelve una vez; el anterior deja de funcionar de inmediato. Requiere una URL `https://`. ADMIN or OWNER, auditado por OAuth. | `id` |
 | `webhooks_reactivate` | Reanuda un webhook pausado por el circuit breaker. ADMIN or OWNER. | `id` |
 | `webhooks_redeliver` | Reenvía entregas guardadas (un log, o todas las fallidas en una ventana de hasta 30 días, como máximo 1000 por llamada); los logs sin payload guardado se omiten, y un webhook pausado responde `409 WEBHOOK_PAUSED` hasta `webhooks_reactivate`. ADMIN u OWNER. | `id`, más `logId` o `from` + `to` |
 

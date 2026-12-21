@@ -23657,7 +23657,7 @@
     "/v1/webhooks": {
       "get": {
         "summary": "List webhooks",
-        "description": "Lists the webhooks visible to the caller. A workspace-wide credential sees ALL of the workspace's webhooks; with number context (a number-scoped key or the `x-whatsapp-number-id` header) it sees STRICTLY the webhooks subscribed to that number. The signing `secret` is NEVER returned — `hasSecret` says whether deliveries are signed. Each item also carries the automatic-pause status (`circuitOpen`, `heldCount`, …). A per-number OAuth grant must send `x-whatsapp-number-id` (otherwise `400 NUMBER_REQUIRED`).\n\nPermissions: `webhooks:read`. A classic `ps_` key is limited by its scope only; with an account key or an OAuth/MCP token the user must be **Owner or Admin** (`403 PERMISSION_DENIED` otherwise).",
+        "description": "Lists the webhooks visible to the caller. A workspace-wide credential sees ALL of the workspace's webhooks; with number context (a number-scoped key or the `x-whatsapp-number-id` header) it sees STRICTLY the webhooks subscribed to that number. The signing `secret` and the bearer token are NEVER returned — `hasSecret` says whether deliveries are signed (`x-pilot-status-signature`), and `hasBearerToken` whether deliveries carry `Authorization: Bearer`. Each item also carries the automatic-pause status (`circuitOpen`, `heldCount`, …). A per-number OAuth grant must send `x-whatsapp-number-id` (otherwise `400 NUMBER_REQUIRED`).\n\nPermissions: `webhooks:read`. A classic `ps_` key is limited by its scope only; with an account key or an OAuth/MCP token the user must be **Owner or Admin** (`403 PERMISSION_DENIED` otherwise).",
         "tags": [
           "Webhooks"
         ],
@@ -23742,7 +23742,11 @@
                       },
                       "hasSecret": {
                         "type": "boolean",
-                        "description": "`true` when deliveries are signed (`x-pilot-status-signature`). The secret itself is never returned by a read."
+                        "description": "`true` when deliveries are signed (`x-pilot-status-signature` and `X-Hub-Signature-256`; a `whsec_` secret also sends the Standard Webhooks headers). The secret itself is never returned by a read."
+                      },
+                      "hasBearerToken": {
+                        "type": "boolean",
+                        "description": "`true` when deliveries carry `Authorization: Bearer <token>`. The token itself is never returned by a read."
                       },
                       "lastTriggered": {
                         "type": [
@@ -23816,6 +23820,7 @@
                     "createdAt": "2026-06-01T11:59:00.000Z",
                     "updatedAt": "2026-06-01T12:00:00.000Z",
                     "hasSecret": true,
+                    "hasBearerToken": false,
                     "lastTriggered": "2026-06-28T09:59:00.000Z",
                     "whatsappInstanceIds": [],
                     "whatsappNumberIds": [
@@ -23974,7 +23979,7 @@
       },
       "post": {
         "summary": "Create webhook",
-        "description": "Creates a webhook subscribed to ONE WhatsApp number. The number comes from the key scope (number key), the `x-whatsapp-number-id` header or the `whatsappNumberId` body field — if the body contradicts the key scope → `400 NUMBER_MISMATCH`; no resolvable number → `400 NUMBER_REQUIRED`; another workspace's number → `404 NUMBER_NOT_FOUND`. `events` picks what gets delivered: an empty/omitted list dispatches NOTHING (there is no implicit \"subscribe to all\"; use `\"*\"` for all — every event, `lead.received` included) and events the number's provider cannot emit are silently dropped. Unknown body fields are ignored.\n\n**The `201` carries the signing `secret` in clear, together with `hasSecret: true` — the only response that ever does, apart from `rotate-secret`.** Store it right away (the response is sent with `Cache-Control: no-store`). Over OAuth/MCP the creation is recorded in the audit trail first; if that record cannot be written the webhook is still created, but `secret` comes back `null` with `secretWithheld: true`, `secretWithheldReason` and `secretWithheldCode: \"OAUTH_SECRET_AUDIT_UNAVAILABLE\"` — rotate it to get one.\n\nLimits: the same `url` twice on the same number → `409 WEBHOOK_DUPLICATE`; at most 50 webhooks per workspace → `409 WEBHOOK_LIMIT_REACHED`.\n\nPermissions: `webhooks:manage` (Owner or Admin with an account key or OAuth/MCP token).",
+        "description": "Creates a webhook subscribed to ONE WhatsApp number. The number comes from the key scope (number key), the `x-whatsapp-number-id` header or the `whatsappNumberId` body field — if the body contradicts the key scope → `400 NUMBER_MISMATCH`; no resolvable number → `400 NUMBER_REQUIRED`; another workspace's number → `404 NUMBER_NOT_FOUND`. `events` picks what gets delivered: an empty/omitted list dispatches NOTHING (there is no implicit \"subscribe to all\"; use `\"*\"` for all — every event, `lead.received` included) and events the number's provider cannot emit are silently dropped. Unknown body fields are ignored.\n\n**The `201` carries the signing `secret` in clear, together with `hasSecret: true` and `hasBearerToken` — the only response that ever returns the secret, apart from `rotate-secret`.** New secrets use the Standard Webhooks format (`whsec_…`); signed deliveries carry `x-pilot-status-signature`, `X-Hub-Signature-256` and, for a `whsec_` secret, the Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`). Store it right away (the response is sent with `Cache-Control: no-store`). With `bearerAuth: true` (requires an `https://` URL; an `http://` URL → `400 WEBHOOK_HTTPS_REQUIRED`), creation also mints an `Authorization: Bearer` token (`pswh_…`), returned once in `bearerToken`, and every delivery carries it. Over OAuth/MCP the creation is recorded in the audit trail first; if that record cannot be written the webhook is still created, but `secret` (and `bearerToken` when requested) comes back `null` with `secretWithheld: true` / `bearerTokenWithheld: true`, the matching `*WithheldReason` and `*WithheldCode: \"OAUTH_SECRET_AUDIT_UNAVAILABLE\"` — rotate it to get one.\n\nLimits: the same `url` twice on the same number → `409 WEBHOOK_DUPLICATE`; at most 50 webhooks per workspace → `409 WEBHOOK_LIMIT_REACHED`.\n\nPermissions: `webhooks:manage` (Owner or Admin with an account key or OAuth/MCP token).",
         "tags": [
           "Webhooks"
         ],
@@ -24029,6 +24034,11 @@
                       "message.received",
                       "message.delivered"
                     ]
+                  },
+                  "bearerAuth": {
+                    "type": "boolean",
+                    "description": "When true, mints a server-generated `Authorization: Bearer` token (`pswh_…`) returned once in `bearerToken`; every delivery then sends `Authorization: Bearer <token>`. Requires an `https://` URL (`400 WEBHOOK_HTTPS_REQUIRED` for `http://`). Default `false`: no token.",
+                    "example": false
                   },
                   "whatsappNumberId": {
                     "type": "string",
@@ -24116,14 +24126,25 @@
                     },
                     "hasSecret": {
                       "type": "boolean",
-                      "description": "`true` when deliveries are signed (`x-pilot-status-signature`). The secret itself is never returned by a read."
+                      "description": "`true` when deliveries are signed (`x-pilot-status-signature` and `X-Hub-Signature-256`; a `whsec_` secret also sends the Standard Webhooks headers). The secret itself is never returned by a read."
+                    },
+                    "hasBearerToken": {
+                      "type": "boolean",
+                      "description": "`true` when deliveries carry `Authorization: Bearer <token>`. The token itself is never returned by a read."
                     },
                     "secret": {
                       "type": [
                         "string",
                         "null"
                       ],
-                      "description": "The signing secret (64 hex characters), in clear. **Returned only here and by `rotate-secret`.** `null` when withheld (see `secretWithheld`)."
+                      "description": "The signing secret, in clear. New secrets use the Standard Webhooks format (`whsec_` followed by base64 of 32 random bytes); legacy secrets are 64 hex characters. **Returned only here and by `rotate-secret`.** `null` when withheld (see `secretWithheld`)."
+                    },
+                    "bearerToken": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The `Authorization: Bearer` token (`pswh_…`), in clear. Present only when `bearerAuth: true` — returned once, here and by `rotate-bearer`; `null` when withheld (see `bearerTokenWithheld`)."
                     },
                     "secretWithheld": {
                       "type": "boolean",
@@ -24136,6 +24157,18 @@
                     "secretWithheldCode": {
                       "type": "string",
                       "description": "`OAUTH_SECRET_AUDIT_UNAVAILABLE`, present with `secretWithheld`."
+                    },
+                    "bearerTokenWithheld": {
+                      "type": "boolean",
+                      "description": "Present (`true`) only when, over OAuth/MCP, issuing the bearer token could not be written to the audit trail: the webhook was created with the token, but it is not returned. Call `POST /v1/webhooks/{id}/rotate-bearer` to get one."
+                    },
+                    "bearerTokenWithheldReason": {
+                      "type": "string",
+                      "description": "Explanation, present with `bearerTokenWithheld`."
+                    },
+                    "bearerTokenWithheldCode": {
+                      "type": "string",
+                      "description": "`OAUTH_SECRET_AUDIT_UNAVAILABLE`, present with `bearerTokenWithheld`."
                     }
                   }
                 },
@@ -24156,7 +24189,8 @@
                       "createdAt": "2026-07-03T12:00:00.000Z",
                       "updatedAt": "2026-07-03T12:00:00.000Z",
                       "hasSecret": true,
-                      "secret": "9f2c4e6a8b0d1f3a5c7e9b1d3f5a7c9e2b4d6f8a0c1e3b5d7f9a1c3e5b7d9f1a"
+                      "hasBearerToken": false,
+                      "secret": "whsec_nyxOaosNHzpcfpsdP1p8nitNb4oMHjtdf5ocPlt9nxo="
                     }
                   },
                   "secretWithheld": {
@@ -24175,10 +24209,32 @@
                       "createdAt": "2026-07-03T12:00:00.000Z",
                       "updatedAt": "2026-07-03T12:00:00.000Z",
                       "hasSecret": true,
+                      "hasBearerToken": false,
                       "secret": null,
                       "secretWithheld": true,
                       "secretWithheldReason": "The secret could not be recorded in the audit trail, so it was not returned. Rotate it to obtain a new one | Não foi possível registrar o segredo na auditoria, então ele não foi devolvido. Rotacione-o para obter um novo",
                       "secretWithheldCode": "OAUTH_SECRET_AUDIT_UNAVAILABLE"
+                    }
+                  },
+                  "createdWithBearer": {
+                    "summary": "Created with bearer auth",
+                    "value": {
+                      "id": "wh_01HZX...",
+                      "tenantId": "tenant_01HZX...",
+                      "name": "n8n",
+                      "url": "https://hooks.acme.com/whatsapp",
+                      "environment": "LIVE",
+                      "deliveryTimeoutMs": null,
+                      "active": true,
+                      "events": [
+                        "message.received"
+                      ],
+                      "createdAt": "2026-07-03T12:00:00.000Z",
+                      "updatedAt": "2026-07-03T12:00:00.000Z",
+                      "hasSecret": true,
+                      "hasBearerToken": true,
+                      "secret": "whsec_nyxOaosNHzpcfpsdP1p8nitNb4oMHjtdf5ocPlt9nxo=",
+                      "bearerToken": "pswh_nyxOaosNHzpcfpsdP1p8nitNb4oMHjtdf5ocPlt9nxo"
                     }
                   }
                 }
@@ -24258,6 +24314,13 @@
                     "value": {
                       "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
                       "code": "WORKSPACE_ID_REQUIRED"
+                    }
+                  },
+                  "webhookHttpsRequired": {
+                    "summary": "Bearer auth on an `http://` URL",
+                    "value": {
+                      "error": "A bearer token requires an https webhook URL. | Um token Bearer exige uma URL https para o webhook. | Un token Bearer requiere una URL https para el webhook.",
+                      "code": "WEBHOOK_HTTPS_REQUIRED"
                     }
                   }
                 }
@@ -24434,7 +24497,7 @@
     "/v1/webhooks/{id}": {
       "get": {
         "summary": "Get webhook",
-        "description": "Returns ONE webhook by id, with `hasSecret` and the automatic-pause status. `404 WEBHOOK_NOT_FOUND` if the webhook isn't visible to the caller — same number scope as `GET /v1/webhooks`. The signing `secret` is NEVER returned.\n\nPermissions: `webhooks:read` (Owner or Admin with an account key or OAuth/MCP token).",
+        "description": "Returns ONE webhook by id, with `hasSecret`, `hasBearerToken` and the automatic-pause status. `404 WEBHOOK_NOT_FOUND` if the webhook isn't visible to the caller — same number scope as `GET /v1/webhooks`. The signing `secret` and the bearer token are NEVER returned.\n\nPermissions: `webhooks:read` (Owner or Admin with an account key or OAuth/MCP token).",
         "tags": [
           "Webhooks"
         ],
@@ -24527,7 +24590,11 @@
                     },
                     "hasSecret": {
                       "type": "boolean",
-                      "description": "`true` when deliveries are signed (`x-pilot-status-signature`). The secret itself is never returned by a read."
+                      "description": "`true` when deliveries are signed (`x-pilot-status-signature` and `X-Hub-Signature-256`; a `whsec_` secret also sends the Standard Webhooks headers). The secret itself is never returned by a read."
+                    },
+                    "hasBearerToken": {
+                      "type": "boolean",
+                      "description": "`true` when deliveries carry `Authorization: Bearer <token>`. The token itself is never returned by a read."
                     },
                     "lastTriggered": {
                       "type": [
@@ -24595,6 +24662,7 @@
                   "createdAt": "2026-06-01T11:59:00.000Z",
                   "updatedAt": "2026-06-01T12:00:00.000Z",
                   "hasSecret": true,
+                  "hasBearerToken": false,
                   "lastTriggered": "2026-06-28T09:59:00.000Z",
                   "whatsappInstanceIds": [],
                   "whatsappNumberIds": [
@@ -24773,7 +24841,7 @@
       },
       "patch": {
         "summary": "Update webhook",
-        "description": "Updates a webhook: any subset of `name`, `url`, `active` (`false` stops deliveries without deleting) and `events`. `events` REPLACES the full subscription list — empty list = dispatches nothing; `\"*\"` = all events, `lead.received` included; events the number's provider cannot emit are dropped. Unknown body fields are ignored. `whatsappNumberId` moves the webhook to another live number of the workspace, keeping the same id, signing secret, delivery logs and redelivery; only numbers the key can reach (a number-scoped key or a key narrowed to a number cannot leave it → `403 NUMBER_MISMATCH`), a deleted or unknown number → `404 NUMBER_NOT_FOUND`, and the same URL already linked to the target number by another webhook → `409 WEBHOOK_DUPLICATE`. Repointing onto a URL another webhook already uses on the same number → `409 WEBHOOK_DUPLICATE`. `404 WEBHOOK_NOT_FOUND` if not visible to the caller.\n\nAnswers the updated webhook row — without `secret`, and without `hasSecret` or the pause status (read them with `GET`). Editing never changes the secret.\n\nPermissions: `webhooks:manage` (Owner or Admin with an account key or OAuth/MCP token).",
+        "description": "Updates a webhook: any subset of `name`, `url`, `active` (`false` stops deliveries without deleting), `events` and `bearerAuth`. `events` REPLACES the full subscription list — empty list = dispatches nothing; `\"*\"` = all events, `lead.received` included; events the number's provider cannot emit are dropped. Unknown body fields are ignored. `whatsappNumberId` moves the webhook to another live number of the workspace, keeping the same id, signing secret, delivery logs and redelivery; only numbers the key can reach (a number-scoped key or a key narrowed to a number cannot leave it → `403 NUMBER_MISMATCH`), a deleted or unknown number → `404 NUMBER_NOT_FOUND`, and the same URL already linked to the target number by another webhook → `409 WEBHOOK_DUPLICATE`. Repointing onto a URL another webhook already uses on the same number → `409 WEBHOOK_DUPLICATE`. `404 WEBHOOK_NOT_FOUND` if not visible to the caller. `bearerAuth: true` mints an `Authorization: Bearer` token (`pswh_…`) when the webhook has none and returns it once as `bearerToken`; when one already exists → `409 WEBHOOK_BEARER_ALREADY_SET` (use `rotate-bearer`); `false` clears the token; omitting it leaves the token untouched. A bearer token requires an `https://` URL: enabling it on `http://`, keeping an existing token while moving to `http://`, or rotating it on `http://` → `400 WEBHOOK_HTTPS_REQUIRED`.\n\nAnswers the updated webhook row plus `hasBearerToken` — without `secret`, without `hasSecret` and without the pause status or number ids (read them with `GET`). When this call mints a bearer token it also returns `bearerToken` once, in clear. Editing never changes the signing secret.\n\nPermissions: `webhooks:manage` (Owner or Admin with an account key or OAuth/MCP token).",
         "tags": [
           "Webhooks"
         ],
@@ -24843,6 +24911,11 @@
                       "message.received"
                     ]
                   },
+                  "bearerAuth": {
+                    "type": "boolean",
+                    "description": "`true` mints an `Authorization: Bearer` token (`pswh_…`) when the webhook has none and returns it once as `bearerToken`; `409 WEBHOOK_BEARER_ALREADY_SET` when one already exists (use `rotate-bearer`). `false` clears the token; omitting it leaves it untouched. Requires an `https://` URL (`400 WEBHOOK_HTTPS_REQUIRED`).",
+                    "example": false
+                  },
                   "deliveryTimeoutMs": {
                     "type": [
                       "integer",
@@ -24880,7 +24953,8 @@
                     "message.delivered"
                   ],
                   "createdAt": "2026-06-01T11:59:00.000Z",
-                  "updatedAt": "2026-07-03T12:05:00.000Z"
+                  "updatedAt": "2026-07-03T12:05:00.000Z",
+                  "hasBearerToken": false
                 },
                 "schema": {
                   "type": "object",
@@ -24930,6 +25004,29 @@
                     "updatedAt": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "hasBearerToken": {
+                      "type": "boolean",
+                      "description": "`true` when deliveries carry `Authorization: Bearer <token>`. The token itself is never returned by a read."
+                    },
+                    "bearerToken": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Present only when this call minted the bearer token (`bearerAuth: true` on a webhook without one): the `pswh_…` token in clear, once. `null` when withheld (see `bearerTokenWithheld`)."
+                    },
+                    "bearerTokenWithheld": {
+                      "type": "boolean",
+                      "description": "Present (`true`) only when, over OAuth/MCP, issuing the bearer token could not be written to the audit trail: the webhook was created with the token, but it is not returned. Call `POST /v1/webhooks/{id}/rotate-bearer` to get one."
+                    },
+                    "bearerTokenWithheldReason": {
+                      "type": "string",
+                      "description": "Explanation, present with `bearerTokenWithheld`."
+                    },
+                    "bearerTokenWithheldCode": {
+                      "type": "string",
+                      "description": "`OAUTH_SECRET_AUDIT_UNAVAILABLE`, present with `bearerTokenWithheld`."
                     }
                   }
                 }
@@ -25002,6 +25099,13 @@
                     "value": {
                       "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
                       "code": "WORKSPACE_ID_REQUIRED"
+                    }
+                  },
+                  "webhookHttpsRequired": {
+                    "summary": "Bearer auth on an `http://` URL",
+                    "value": {
+                      "error": "A bearer token requires an https webhook URL. | Um token Bearer exige uma URL https para o webhook. | Un token Bearer requiere una URL https para el webhook.",
+                      "code": "WEBHOOK_HTTPS_REQUIRED"
                     }
                   }
                 }
@@ -25138,6 +25242,13 @@
                     "value": {
                       "error": "Já existe um webhook com esta URL para este número. Atualize o existente em vez de criar outro.",
                       "code": "WEBHOOK_DUPLICATE"
+                    }
+                  },
+                  "webhookBearerAlreadySet": {
+                    "summary": "Bearer auth already set on this webhook",
+                    "value": {
+                      "error": "This webhook already has a bearer token; rotate it instead. | Este webhook já tem um token Bearer; rotacione-o em vez disso. | Este webhook ya tiene un token Bearer; rótalo en su lugar.",
+                      "code": "WEBHOOK_BEARER_ALREADY_SET"
                     }
                   }
                 }
@@ -25686,7 +25797,7 @@
     "/v1/webhooks/{id}/rotate-secret": {
       "post": {
         "summary": "Rotate webhook signing secret",
-        "description": "⚠️ **Real side effect.** Mints a NEW signing secret for the webhook and returns it in clear, **once**: `{ \"secret\" }` (64 hex characters). The previous secret stops verifying immediately — there is no overlap window; deliveries already in flight sign with whichever value their dispatch loaded. It is also how a webhook created before 2026-09-15 (`hasSecret: false`, unsigned deliveries) starts being signed, and the only way to recover a lost secret. No request body.\n\nOver OAuth/MCP the rotation is recorded in the audit trail BEFORE it happens; if that record cannot be written the rotation is refused with `500 OAUTH_SECRET_AUDIT_UNAVAILABLE` and the old secret stays valid.\n\nPermissions: `webhooks:manage` (Owner or Admin with an account key or OAuth/MCP token). Same number scope as `GET /v1/webhooks/{id}`: a webhook not visible to the caller → `404 WEBHOOK_NOT_FOUND`.",
+        "description": "⚠️ **Real side effect.** Mints a NEW signing secret for the webhook and returns it in clear, **once**: `{ \"id\", \"hasSecret\": true, \"secret\" }`. New secrets use the Standard Webhooks format (`whsec_` followed by base64 of 32 random bytes); a legacy hex secret is replaced too, and after rotation deliveries also carry the Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`). The previous secret stops verifying immediately — there is no overlap window; deliveries already in flight sign with whichever value their dispatch loaded. It is also how a webhook created before 2026-09-15 (`hasSecret: false`, unsigned deliveries) starts being signed, and the only way to recover a lost secret. No request body.\n\nOver OAuth/MCP the rotation is recorded in the audit trail BEFORE it happens; if that record cannot be written the rotation is refused with `500 OAUTH_SECRET_AUDIT_UNAVAILABLE` and the old secret stays valid.\n\nPermissions: `webhooks:manage` (Owner or Admin with an account key or OAuth/MCP token). Same number scope as `GET /v1/webhooks/{id}`: a webhook not visible to the caller → `404 WEBHOOK_NOT_FOUND`.",
         "tags": [
           "Webhooks"
         ],
@@ -25731,14 +25842,24 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Webhook id."
+                    },
+                    "hasSecret": {
+                      "type": "boolean",
+                      "description": "Always `true` after a successful rotation."
+                    },
                     "secret": {
                       "type": "string",
-                      "description": "The signing secret (64 hex characters), in clear. **Returned only here and by `rotate-secret`.**"
+                      "description": "The new signing secret (`whsec_` followed by base64 of 32 random bytes), in clear. **Returned only here and by `POST /v1/webhooks`.**"
                     }
                   }
                 },
                 "example": {
-                  "secret": "9f2c4e6a8b0d1f3a5c7e9b1d3f5a7c9e2b4d6f8a0c1e3b5d7f9a1c3e5b7d9f1a"
+                  "id": "wh_01HZX...",
+                  "hasSecret": true,
+                  "secret": "whsec_nyxOaosNHzpcfpsdP1p8nitNb4oMHjtdf5ocPlt9nxo="
                 }
               }
             }
@@ -25774,6 +25895,258 @@
                     "value": {
                       "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
                       "code": "WORKSPACE_ID_REQUIRED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "missing": {
+                    "summary": "No credential",
+                    "value": {
+                      "error": "Missing x-api-key or Authorization Bearer token"
+                    }
+                  },
+                  "invalid": {
+                    "summary": "Invalid API key",
+                    "value": {
+                      "error": "Invalid API key"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "permissionDenied": {
+                    "summary": "Account key / OAuth user who is not Owner or Admin",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (webhooks:manage).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  },
+                  "notMember": {
+                    "summary": "Account key / OAuth user who is not an active member",
+                    "value": {
+                      "error": "The user behind this token is not an active member of this workspace.",
+                      "code": "WORKSPACE_MEMBERSHIP_REQUIRED"
+                    }
+                  },
+                  "tenantRequired": {
+                    "summary": "Credential not bound to a workspace",
+                    "value": {
+                      "error": "This credential is not bound to a workspace.",
+                      "code": "TENANT_REQUIRED"
+                    }
+                  },
+                  "archived": {
+                    "summary": "Workspace archived",
+                    "value": {
+                      "error": "This workspace has been archived and its API is closed. | Este workspace foi arquivado e sua API está encerrada.",
+                      "code": "WORKSPACE_ARCHIVED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Webhook not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Webhook not found",
+                  "code": "WEBHOOK_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "auditUnavailable": {
+                    "summary": "OAuth/MCP: the audit row could not be written, nothing was rotated",
+                    "value": {
+                      "error": "Could not record this access in the audit trail, so it was not performed. Try again | Não foi possível registrar este acesso na auditoria, então ele não foi realizado. Tente novamente",
+                      "code": "OAUTH_SECRET_AUDIT_UNAVAILABLE"
+                    }
+                  },
+                  "internal": {
+                    "summary": "Unexpected error",
+                    "value": {
+                      "error": "Internal server error"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/webhooks/{id}/rotate-bearer": {
+      "post": {
+        "summary": "Rotate webhook bearer token",
+        "description": "⚠️ **Real side effect.** Mints (or replaces) the optional `Authorization: Bearer` token for the webhook and returns it in clear, **once**: `{ \"id\", \"hasBearerToken\": true, \"bearerToken\" }`. The token (`pswh_…`) is sent on every delivery as `Authorization: Bearer <token>`; it is never returned by a read (`hasBearerToken` only) and is never logged. The previous token stops working immediately — there is no overlap window; deliveries already in flight may still carry it. The webhook URL must be `https://` (`400 WEBHOOK_HTTPS_REQUIRED` on `http://`). No request body.\n\nOver OAuth/MCP the rotation is recorded in the audit trail BEFORE it happens; if that record cannot be written the rotation is refused with `500 OAUTH_SECRET_AUDIT_UNAVAILABLE` and the old token stays valid.\n\nPermissions: `webhooks:manage` (Owner or Admin with an account key or OAuth/MCP token). Same number scope as `GET /v1/webhooks/{id}`: a webhook not visible to the caller → `404 WEBHOOK_NOT_FOUND`.",
+        "tags": [
+          "Webhooks"
+        ],
+        "operationId": "post_webhooks_id_rotate_bearer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Webhook id.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "wh_01HZX..."
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Scopes to a single number (required for per-number OAuth grants).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "num_01HZX..."
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only with an account key (`ps_account_`): the workspace to act on, from `GET /v1/workspaces`. Without it an account key gets `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "New bearer token, in clear, once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Webhook id."
+                    },
+                    "hasBearerToken": {
+                      "type": "boolean",
+                      "description": "Always `true` after a successful rotation."
+                    },
+                    "bearerToken": {
+                      "type": "string",
+                      "description": "The new `Authorization: Bearer` token (`pswh_…`), in clear. **Returned only here, by `POST /v1/webhooks` when `bearerAuth: true`, and by a `PATCH` that mints one.**"
+                    }
+                  }
+                },
+                "example": {
+                  "id": "wh_01HZX...",
+                  "hasBearerToken": true,
+                  "bearerToken": "pswh_nyxOaosNHzpcfpsdP1p8nitNb4oMHjtdf5ocPlt9nxo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "examples": {
+                  "numberRequired": {
+                    "summary": "Per-number OAuth grant without `x-whatsapp-number-id`",
+                    "value": {
+                      "error": "Provide x-whatsapp-number-id for a per-number connection",
+                      "code": "NUMBER_REQUIRED"
+                    }
+                  },
+                  "workspaceIdRequired": {
+                    "summary": "Account key without `x-workspace-id`",
+                    "value": {
+                      "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
+                      "code": "WORKSPACE_ID_REQUIRED"
+                    }
+                  },
+                  "webhookHttpsRequired": {
+                    "summary": "Bearer auth on an `http://` URL",
+                    "value": {
+                      "error": "A bearer token requires an https webhook URL. | Um token Bearer exige uma URL https para o webhook. | Un token Bearer requiere una URL https para el webhook.",
+                      "code": "WEBHOOK_HTTPS_REQUIRED"
                     }
                   }
                 }
