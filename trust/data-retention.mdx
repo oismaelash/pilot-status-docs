@@ -26,8 +26,8 @@ Each WhatsApp number is configured independently with one of three modes (set on
 | Mode | Behavior |
 | --- | --- |
 | `STORE_INDEFINITE` | **(Default)** All inbound and outbound chat messages and conversations are stored indefinitely. |
-| `STORE_X_DAYS` | Messages and conversations are stored only for the last N days (`piiRetentionDays`, required integer \> 0). A daily job hard-deletes chat records older than the cutoff and redacts PII from older send-log entries. |
-| `RELAY_ONLY` | **Conversation content is not stored.** Inbound messages are still relayed — webhooks fire and the Chatwoot integration keeps working — but conversations and messages are recorded without content or contact details. Outbound log rows are kept for billing/status only, with `null` payload and blank `destinationNumber`. |
+| `STORE_X_DAYS` | Messages and conversations are kept for the last N days (`piiRetentionDays`, required integer \> 0). An hourly retention run redacts records older than the cutoff in place (content, media references, contact details and send-log PII) and deletes their public media files; the redacted envelope (time, direction, type, status) stays. |
+| `RELAY_ONLY` | **Conversation content is not stored.** Inbound messages are still relayed — webhooks fire and the Chatwoot integration keeps working — but conversations and messages are recorded without content or contact details. Outbound log rows are kept for billing/status only, with `null` payload and blank `destinationNumber`. Existing stored content of the number is redacted in place by the next hourly run — see [Switching modes on an existing number](#switching-modes-on-an-existing-number). |
 
 On `RELAY_ONLY` numbers, if a webhook delivery fails, we keep its content for up to 48 hours so it can be redelivered, then erase it.
 
@@ -49,6 +49,23 @@ Numbers set not to store content keep sent and received files only temporarily: 
 | `STORE_INDEFINITE` | Normal results. |
 | `STORE_X_DAYS` | Only records within the window — for date-range queries the effective lower bound is `max(startDate, now − piiRetentionDays)`. |
 | `RELAY_ONLY` | Every row comes back with `redacted: true`, without content or contact details, and the response carries `"notice": "PII_RELAY_ONLY"`. |
+
+### Switching modes on an existing number
+
+Changing `piiMode` applies to new traffic immediately and to rows already stored on the next hourly retention run (usually within one hour). The number stays connected.
+
+- `RELAY_ONLY` redacts the number's whole stored history in place: every chat message and conversation (content, media references and contact details; the peer key is hashed), public media files associated with those messages, outbound send-log rows, call data and lead records. The redacted envelope (time, direction, type, status) stays; it is not a hard delete of the row.
+- `STORE_X_DAYS` does the same for records older than `piiRetentionDays` (the conversation peer stays visible while recent messages exist).
+
+This applies to all stored history of the number, not only history imported from the phone. To remove the rows themselves permanently, see [Leaving Pilot Status](/trust/leaving): deleting/permanently removing the number erases its history but disconnects the number; deleting only a subset while keeping the connection goes through support/LGPD.
+
+### History imported on connection
+
+`settings.historyImportEnabled` decides whether the device history WhatsApp sends right after connection is stored (default `true`). Set it to `false` before connecting — for example in the `settings` block of `POST /v1/numbers` — so the burst is never stored. If the number is already connected and the burst is still arriving, a `PATCH /v1/numbers/{id}` with `settings.historyImportEnabled: false` discards the historical messages that arrive after the change; it does not delete what was already stored, and Meta does not send the history again. `settings.webhookHistoricalMessages: false` (default) keeps historical messages out of your webhooks. Turning import off is not a deletion command.
+
+### Marketing and data sharing
+
+Pilot Status does not share or sell data for marketing and does not send conversion or marketing events to Meta. Customer data leaves the platform only to destinations the customer configures (webhooks, Chatwoot) and to subprocessors needed to operate the service, as described in the Privacy Policy. Any event sharing configured on Meta's side (for example Conversions API or business-tool settings in the customer's Business portfolio/WABA) belongs to the customer's Meta account and is changed in Meta Business settings, not in Pilot Status.
 
 ## Flow data
 
@@ -81,6 +98,7 @@ A quick reference for how long each kind of data stays available. These are curr
 | **Files on numbers set not to store content** | At most 48 hours | Download what you need while it is available. |
 | **Messages and conversations** | Depends on the number's mode | See [Per-number PII mode](#per-number-pii-mode). |
 | **Flow responses** | 30 days | See [Flow data](#flow-data). |
+| **Backups** | Up to 30 days | Expire automatically on the backup cycle; see [Security](/trust/security). |
 
 ## Forwarding is always active
 
