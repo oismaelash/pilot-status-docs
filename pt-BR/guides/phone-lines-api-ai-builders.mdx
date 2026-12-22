@@ -46,7 +46,7 @@ Sua página (qualquer domínio)
    ▼
 Seu backend ── x-api-key: ps_ ──►  https://pilotstatus.com.br/v1/phone-lines…
    ▲
-   │ 5. POST /api/pilot/phone-lines-webhook   (x-pilot-status-signature)
+   │ 5. POST /api/pilot/phone-lines-webhook   (x-pilot-status-signature / X-Hub-Signature-256)
    └──────────────────────────────── Pilot Status
 ```
 
@@ -392,7 +392,9 @@ b) Senão, chama:
 c) A resposta 201 traz { "webhook": { "id", ..., "secret": "plwh_..." } }.
    O SECRET APARECE UMA ÚNICA VEZ, NESTA RESPOSTA. Guarde-o na hora num lugar
    só do servidor (uma variável de ambiente PILOT_PHONE_LINES_WEBHOOK_SECRET, ou
-   cifrado no banco). Nenhuma leitura o devolve depois e não há rotação. Nunca
+   cifrado no banco). Nenhuma leitura o devolve depois; para trocá-lo,
+   rotacione-o com POST /v1/workspace/webhooks/{id}/rotate-secret (o novo
+   segredo é mostrado uma vez, e o antigo para de funcionar na hora). Nunca
    devolva o secret ao frontend, nunca use prefixo VITE_/NEXT_PUBLIC_, nunca
    registre em log.
 
@@ -405,9 +407,12 @@ a) Leia o CORPO BRUTO (os bytes exatamente como chegaram), ANTES de qualquer
 
 b) Verifique o header x-pilot-status-signature: é o HMAC-SHA256 do corpo bruto,
    em hexadecimal, usando como chave o secret inteiro (incluindo o prefixo
-   "plwh_"). Compare em tempo constante (crypto.timingSafeEqual, conferindo
-   antes que os tamanhos são iguais). Assinatura ausente ou inválida -> 401 e
-   pare. Não existe header de timestamp.
+   "plwh_"). Toda entrega também traz X-Hub-Signature-256: sha256=<hex> com o
+   mesmo digest (estilo Meta); valide qualquer um dos dois. Compare em tempo
+   constante (crypto.timingSafeEqual, conferindo antes que os tamanhos são
+   iguais). Assinatura ausente ou inválida -> 401 e pare. Os webhooks do
+   workspace enviam só esses dois cabeçalhos de assinatura — sem cabeçalhos
+   Standard Webhooks e sem token Bearer. Não existe header de timestamp.
 
 c) Faça o parse. O corpo é:
      { "id": "...", "event": "phone_line.code_received",
@@ -476,7 +481,7 @@ Estes respondem por quase toda integração quebrada. Se algo não funcionar, co
   </Accordion>
 
   <Accordion title="Verificar a assinatura sobre o JSON já interpretado">
-    O framework faz o parse do corpo antes do handler, e a IA calcula o HMAC sobre `JSON.stringify(req.body)`. O resultado nunca bate. A assinatura é sobre os **bytes recebidos**: leia o corpo bruto (`express.raw`, `request.text()`) só nessa rota, verifique, e só então faça o parse.
+    O framework faz o parse do corpo antes do handler, e a IA calcula o HMAC sobre `JSON.stringify(req.body)`. O resultado nunca bate. A assinatura é sobre os **bytes recebidos** (em `x-pilot-status-signature` ou `X-Hub-Signature-256`): leia o corpo bruto (`express.raw`, `request.text()`) só nessa rota, verifique, e só então faça o parse.
   </Accordion>
 </AccordionGroup>
 

@@ -333,15 +333,23 @@ número META é sempre o envelope nativo da Meta.
 
 Outros pontos para acertar:
 
-- Criar um webhook via POST /v1/webhooks gera um segredo de assinatura e o
+- Criar um webhook via POST /v1/webhooks gera um segredo de assinatura
+  (segredos novos e rotacionados usam o formato Standard Webhooks whsec_...) e o
   devolve em claro somente na resposta 201. Guarde-o: as entregas passam a levar o
   header x-pilot-status-signature, o HMAC-SHA256 em hexadecimal do corpo bruto da
-  requisição usando esse segredo como chave — inclusive os envelopes nativos da
-  Meta (messages, smb_message_echoes), cujo corpo é encaminhado sem alterações.
-  Webhooks criados antes de 15/09/2026 não têm secret e continuam sem assinatura
-  até você rotacionar o segredo (POST /v1/webhooks/{id}/rotate-secret). Use um
-  segmento imprevisível no path da URL do webhook, ou uma allowlist de IP, se
-  precisar endurecer ainda mais.
+  requisição usando esse segredo como chave, e X-Hub-Signature-256: sha256=<hex>
+  (o mesmo digest, no estilo Meta) — inclusive os envelopes nativos da Meta
+  (messages, smb_message_echoes), cujo corpo é encaminhado sem alterações. Quando
+  o segredo começa com whsec_, as entregas trazem também os cabeçalhos Standard
+  Webhooks webhook-id, webhook-timestamp e webhook-signature; segredos hex legados
+  passam a enviá-los depois de POST /v1/webhooks/{id}/rotate-secret. Um
+  bearerAuth: true opcional acrescenta o header Authorization: Bearer <token>
+  (pswh_..., mostrado uma vez). Webhooks criados antes de 15/09/2026 não têm
+  secret e continuam sem assinatura até você rotacionar o segredo
+  (POST /v1/webhooks/{id}/rotate-secret). Detalhes de verificação:
+  https://docs.pilotstatus.com.br/pt-BR/api/webhooks/configure#verifique-a-assinatura.
+  Use um segmento imprevisível no path da URL do webhook, ou uma allowlist de IP,
+  se precisar endurecer ainda mais.
 - Responda HTTP 200 imediatamente e processe de forma assíncrona. Entregas com
   falha são retentadas 5 vezes com backoff exponencial a partir de 5 segundos,
   então handlers lentos ou que falham geram duplicatas.

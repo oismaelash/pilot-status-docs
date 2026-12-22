@@ -5,13 +5,14 @@ description: "Every tool of the Pilot Status MCP server, by theme: what it does,
 mode: "wide"
 ---
 
-The 233 tools of the [hosted MCP server](/integrations/mcp-server), grouped by the same themes that [Code Mode](/integrations/mcp-code-mode)'s `describe` uses. Each row gives the purpose in one line and the arguments the tool **cannot run without**; everything else is optional. Your MCP client shows the full description and schema of each tool, and in Code Mode `describe({ theme })` returns them as TypeScript.
+The 234 tools of the [hosted MCP server](/integrations/mcp-server), grouped by the same themes that [Code Mode](/integrations/mcp-code-mode)'s `describe` uses. Each row gives the purpose in one line and the arguments the tool **cannot run without**; everything else is optional. Your MCP client shows the full description and schema of each tool, and in Code Mode `describe({ theme })` returns them as TypeScript.
 
 ## Read this first
 
 - **`whatsappNumberId`.** Every tool except `docs_search` and `dashboard_map` also accepts `whatsappNumberId`, the id of the number to act on (from `numbers_list`). With an OAuth connection or a workspace-wide key it is **required for number-scoped tools** (messages, conversations, groups, templates, webhooks, calls, Chatwoot…); it is ignored when the API key is already bound to one number. It is not listed in the tables below.
 - **Who may call.** "ADMIN or OWNER", "OWNER only" and "OAuth only" are the workspace roles and credential types the API demands; other callers get `403`. With an OAuth connection the role is read live on every call.
 - **Confirmation token.** `templates_delete`, `numbers_purge`, `numbers_instances_delete`, `numbers_connect_abandon`, `api_keys_regenerate`, `api_keys_regenerate_number`, `number_api_key_create`, `number_api_key_revoke`, `workspace_webhooks_rotate_secret`, `phone_lines_purchase`, `phone_lines_cancel`, `phone_lines_billing_keep`, `phone_lines_billing_retry`, `subscription_plan_subscribe`, `subscription_plan_schedule_downgrade`, `subscription_plan_cancel_downgrade`, `subscription_cancel`, `workspace_archive`, `workspace_transfer_ownership` and `workspace_members_remove` run in two calls: the first returns a preview and a `confirm_token`, the second (same arguments plus `confirm_token`) runs. [How it works](/integrations/mcp-server#confirmation-for-destructive-tools)
+- **`bearerAuth`.** `webhooks_create` and `webhooks_update` accept the optional boolean `bearerAuth`: `true` mints a server-generated `Authorization: Bearer` token (`pswh_…`) that every delivery carries, returned once as `bearerToken`; a second `true` on a webhook that already has one is `409 WEBHOOK_BEARER_ALREADY_SET` (use `webhooks_rotate_bearer`), `false` clears the token, and omitting it leaves it untouched. The webhook URL must be `https://` (`400 WEBHOOK_HTTPS_REQUIRED`). Reads expose `hasBearerToken` only; the token is never returned again.
 - **`confirm: true`.** `flows_publish`, `flows_endpoint_key_rotate` (when a key is already registered) and `subscription_extra_numbers_add` (on a FREE plan) refuse to run without the boolean `confirm: true`. Only send it after the user said yes.
 - **Annotations.** Every tool declares the MCP hints `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so clients can skip the approval prompt for reads and warn before destructive calls. Every confirmation-token tool is marked destructive.
 - **Per-number grant.** An OAuth connection that granted only some numbers cannot use account-level tools such as `billing_checkout`, `api_keys_*` and `numbers_create`.
@@ -269,13 +270,14 @@ Without `intent` on `wallet_topup` the answer is `400 INTENT_REQUIRED`; any othe
 
 | Tool | What it does | Required arguments |
 | --- | --- | --- |
-| `webhooks_list` | List the number's webhooks. | — |
-| `webhook_get` | Read one webhook and its delivery status. | `id` |
-| `webhooks_create` | Create a webhook; returns the signing secret once (audited over OAuth). | `url` |
-| `webhooks_update` | Update a webhook (name, URL, events, active). `targetWhatsappNumberId` moves the webhook to another live number of the workspace (same id, secret and logs). | `id` |
+| `webhooks_list` | List the number's webhooks (each carrying `hasSecret` and `hasBearerToken`; the secret and token themselves are never returned). | — |
+| `webhook_get` | Read one webhook and its delivery status (`hasSecret`, `hasBearerToken`). | `id` |
+| `webhooks_create` | Create a webhook; returns the signing secret once (audited over OAuth). Optional `bearerAuth: true` also mints an `Authorization: Bearer` token (`pswh_…`), returned once as `bearerToken`; `http://` URLs answer `400 WEBHOOK_HTTPS_REQUIRED`. | `url` |
+| `webhooks_update` | Update a webhook (name, URL, events, active, `bearerAuth`). `bearerAuth: true` mints a bearer token once (`409 WEBHOOK_BEARER_ALREADY_SET` if one exists — use `webhooks_rotate_bearer`); `false` clears it. `targetWhatsappNumberId` moves the webhook to another live number of the workspace (same id, secret and logs). | `id` |
 | `webhooks_delete` | Delete a webhook and its logs (irreversible). | `id` |
 | `webhook_events` | Recent delivery attempts of one webhook. | `id` |
-| `webhooks_rotate_secret` | Mint a new signing secret; the old one stops at once. ADMIN or OWNER, audited over OAuth. | `id` |
+| `webhooks_rotate_secret` | Mint a new `whsec_` signing secret; the old one stops at once. ADMIN or OWNER, audited over OAuth. | `id` |
+| `webhooks_rotate_bearer` | Mint a new `Authorization: Bearer` token (`pswh_…`) and return it once; the old one stops at once. Requires an `https://` URL. ADMIN or OWNER, audited over OAuth. | `id` |
 | `webhooks_reactivate` | Resume a webhook paused by the circuit breaker. ADMIN or OWNER. | `id` |
 | `webhooks_redeliver` | Send stored deliveries again (one log, or every failed one in a window of up to 30 days, at most 1000 per call); logs without a stored payload are skipped, and a paused webhook answers `409 WEBHOOK_PAUSED` until `webhooks_reactivate`. ADMIN or OWNER. | `id`, plus `logId` or `from` + `to` |
 

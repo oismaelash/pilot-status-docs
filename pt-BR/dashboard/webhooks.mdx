@@ -33,6 +33,7 @@ Se a lista falhar ao carregar, aparece **"Não deu para carregar seus webhooks"*
 | **Nome** (opcional) | Um rótulo para você, ex.: _WhatsApp Principal_. Até 100 caracteres: o campo para no limite e mostra a contagem (ex.: *14/100*). |
 | **URL** \* | Seu endpoint (`https://` recomendado; `http://` também é aceito). Obrigatório. Endereços que apontam para dentro de uma rede privada — `localhost`, IP de loopback ou privado, ou um nome de host sem ponto — são recusados. |
 | **Eventos** | Os eventos que este webhook recebe, numa lista com busca (**Selecione os eventos**, **Buscar evento**). A lista depende do provedor do número (números WhatsApp Web e números da Meta Cloud API emitem eventos diferentes); ela fica vazia até o número do cabeçalho ser identificado. |
+| **Authorization: Bearer** (opcional) | Desligado por padrão. Marque para que toda entrega leve `Authorization: Bearer <token>`. A dica diz _"Toda entrega leva o cabeçalho Authorization: Bearer …. Exige URL HTTPS."_ O servidor gera o token (`pswh_…`) e o mostra uma vez logo depois da criação. Ativar numa URL `http://` é recusado com **400 `WEBHOOK_HTTPS_REQUIRED`** (o aviso diz **Authorization: Bearer exige uma URL HTTPS neste webhook.**). |
 
 **Selecionar todos** assina o webhook em **Todos os eventos** (`*`): tudo o que o provedor do número emite hoje **e** qualquer evento que for criado depois. O campo passa a mostrar **Todos os eventos** e a legenda **Todos os eventos selecionados**. Desmarcar um evento com **Todos os eventos** ligado troca o curinga pela lista explícita dos eventos restantes — a partir daí, tipos de evento novos deixam de entrar automaticamente. Fora isso, a legenda conta o que você marcou (_"N evento(s) selecionado(s)"_) ou diz **Nenhum evento selecionado**.
 
@@ -56,7 +57,15 @@ Logo depois de criar, abre o diálogo **Segredo de assinatura** com o segredo em
   **Perdeu?** Abra o webhook → **Editar webhook** → **Gerar novo segredo**. Isso cria um segredo novo e o mostra uma vez, no mesmo diálogo.
 </Warning>
 
-Toda entrega leva o cabeçalho `x-pilot-status-signature`: o **HMAC-SHA256 do corpo bruto da requisição**, em hexadecimal, chaveado com este segredo. Como verificar no seu receptor: [Verificar a assinatura](/pt-BR/api/webhooks/configure).
+Segredos novos e rotacionados usam o formato **Standard Webhooks**: `whsec_` seguido da codificação base64 de 32 bytes aleatórios. Os segredos legados (64 caracteres hexadecimais) continuam funcionando sem mudança.
+
+Toda entrega de um webhook assinado traz o cabeçalho `x-pilot-status-signature` — o **HMAC-SHA256 do corpo bruto da requisição**, em hexadecimal, chaveado com a string inteira do segredo — e `X-Hub-Signature-256: sha256=<hex>` com o mesmo digest (estilo Meta). Quando o segredo começa com `whsec_`, a entrega traz também os cabeçalhos Standard Webhooks `webhook-id`, `webhook-timestamp` e `webhook-signature`; um segredo hex legado passa a enviá-los depois que você clica em **Gerar novo segredo**. Como verificá-los no seu receptor: [Verificar a assinatura](/pt-BR/api/webhooks/configure#verifique-a-assinatura).
+
+### O token Bearer — mostrado uma vez
+
+O token `Authorization: Bearer` opcional é independente da assinatura: um webhook pode levar tanto os cabeçalhos de assinatura quanto o token Bearer. Marque **Authorization: Bearer** em **Novo Webhook** para que toda entrega envie `Authorization: Bearer <token>`. O servidor gera o token (`pswh_…`) e o mostra uma vez, logo depois da criação, num painel **Authorization: Bearer** do mesmo diálogo que mostra o segredo de assinatura: _"Mostrado uma única vez. Copie agora — nenhuma leitura o devolve de novo."_, com **Copiar** (o aviso diz **Token copiado**) e **Guardei**. Copie antes de fechar — fechar o diálogo é a última vez que ele aparece.
+
+Nenhuma leitura devolve o token de novo: a API expõe `hasBearerToken` em vez disso, e o painel mostra o estado do token em **Editar webhook**. Um token Bearer exige uma URL `https://`. Veja [Autenticação por token Bearer](/pt-BR/api/webhooks/configure#autenticação-por-token-bearer-opcional).
 
 ## Editar um webhook — modal "Editar Webhook"
 
@@ -65,7 +74,7 @@ Selecione o webhook e clique em **Editar webhook**. Você muda **Nome**, **URL**
 No topo do modal, o bloco **Segredo de assinatura** mostra o estado de assinatura do webhook:
 
 - **Entregas assinadas** — o webhook tem segredo.
-- **Sem assinatura** — o webhook é anterior à assinatura (criado antes de 15/09/2026); as entregas dele saem sem `x-pilot-status-signature`. Gerar um segredo liga a assinatura.
+- **Sem assinatura** — o webhook é anterior à assinatura (criado antes de 15/09/2026); as entregas dele saem sem `x-pilot-status-signature` nem `X-Hub-Signature-256`. Gerar um segredo liga a assinatura.
 
 **Gerar novo segredo** (Proprietário e Administrador, como toda mudança nesta tela) pede confirmação numa janela do navegador: _"Gerar um novo segredo invalida o atual IMEDIATAMENTE — as entregas passam a ser assinadas com o novo e o antigo para de funcionar. Continuar?"_
 
@@ -73,7 +82,18 @@ No topo do modal, o bloco **Segredo de assinatura** mostra o estado de assinatur
   Gerar um novo segredo invalida o atual **imediatamente** — não há janela de sobreposição nem de carência. As entregas passam a ser assinadas com o novo e o antigo para de verificar no instante em que você confirma. Atualize o seu receptor na hora (ou aceite os dois segredos por um minuto) para não recusar entregas reais.
 </Warning>
 
-O aviso diz **Novo segredo gerado** e o segredo novo aparece uma vez no diálogo **Segredo de assinatura**, igual ao da criação (mesmos **Copiar** / **Guardei**, mesma regra de "mostrado uma vez"). Num webhook sem assinatura, é também assim que você liga a assinatura. Se falhar, o aviso diz **Falha ao gerar o segredo**.
+O aviso diz **Novo segredo gerado** e o segredo novo aparece uma vez no diálogo **Segredo de assinatura**, igual ao da criação (mesmos **Copiar** / **Guardei**, mesma regra de "mostrado uma vez"). Num webhook sem assinatura, é também assim que você liga a assinatura. Segredos novos e rotacionados são `whsec_…`, então rotacionar o segredo também ativa os cabeçalhos Standard Webhooks. Se falhar, o aviso diz **Falha ao gerar o segredo**.
+
+### Token Bearer no Editar webhook
+
+No topo do **Editar Webhook**, o bloco **Authorization: Bearer** mostra o estado do Bearer do webhook:
+
+- **Entregas com Authorization: Bearer** — o webhook tem um token.
+- **Sem token Bearer** — o webhook não envia o cabeçalho `Authorization`; a dica lembra de marcar **Authorization: Bearer** no formulário de edição para gerar um token.
+
+**Gerar novo token Bearer** (cunha um token quando não há nenhum, substitui quando há) pede confirmação: _"Gerar um novo token Bearer invalida o atual IMEDIATAMENTE — as entregas passam a usar o novo e o antigo para de funcionar. Continuar?"_ O token novo aparece uma vez no painel **Authorization: Bearer**, igual ao da criação; a rotação é imediata, sem janela de sobreposição. O aviso diz **Novo token Bearer gerado**, ou **Falha ao gerar o token Bearer** se falhar.
+
+Quando o webhook não tem token, o formulário de edição também mostra a caixa **Authorization: Bearer** — marque e clique em **Salvar** para cunhar um token (mostrado uma vez do mesmo jeito). Quando já existe um token, a caixa some e a nota diz _"Authorization: Bearer já está ativo neste webhook. Use a ação de gerar novo token acima para substituí-lo."_; salvar outros campos deixa o token intacto. Ativar ou rotacionar um token num webhook `http://` é recusado (exige `https://`). Para desativar um token, envie `PATCH /v1/webhooks/{id}` com `{ "bearerAuth": false }` pela API.
 
 ## Ativar, inativar, excluir
 
@@ -138,11 +158,13 @@ Com `?webhook=`, a tela primeiro procura o webhook no workspace atual, troca o c
 | --- | --- | --- |
 | Listar webhooks | [`GET /v1/webhooks`](/pt-BR/api/webhooks/configure) | `webhooks_list` |
 | Ver um webhook | `GET /v1/webhooks/{id}` | `webhook_get` |
-| Novo Webhook | `POST /v1/webhooks` (o `201` traz o `secret` uma vez) | `webhooks_create` |
-| Editar / Ativar / Inativar | `PATCH /v1/webhooks/{id}` (`name`, `url`, `events`, `active`) | `webhooks_update` |
+| Novo Webhook | `POST /v1/webhooks` (o `201` traz o `secret` uma vez e o `bearerToken` uma vez quando `bearerAuth: true`) | `webhooks_create` |
+| Editar / Ativar / Inativar | `PATCH /v1/webhooks/{id}` (`name`, `url`, `events`, `active`, `bearerAuth`) | `webhooks_update` |
 | Deletar | `DELETE /v1/webhooks/{id}` | `webhooks_delete` |
 | Logs de entrega | `GET /v1/webhooks/{id}/logs` | `webhook_events` |
 | Gerar novo segredo | `POST /v1/webhooks/{id}/rotate-secret` | `webhooks_rotate_secret` |
+| Ativar / desativar token Bearer | `PATCH /v1/webhooks/{id}` (`bearerAuth: true` cunha um token uma vez, `false` limpa; as leituras expõem `hasBearerToken`) | `webhooks_update` |
+| Gerar novo token Bearer | [`POST /v1/webhooks/{id}/rotate-bearer`](/pt-BR/api/webhooks/configure#autenticação-por-token-bearer-opcional) | `webhooks_rotate_bearer` |
 | Retomar entrega | `POST /v1/webhooks/{id}/reactivate` | `webhooks_reactivate` |
 | Reenviar entrega com falha | — | **Só no painel** |
 
