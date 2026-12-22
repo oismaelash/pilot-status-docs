@@ -39,7 +39,7 @@ Browser (your page)
    ▼
 Your backend ── x-api-key: ps_ ──►  https://pilotstatus.com.br/v1/phone-lines…
    ▲
-   │ 5. POST /webhooks/phone-lines   (x-pilot-status-signature)
+   │ 5. POST /webhooks/phone-lines   (x-pilot-status-signature / X-Hub-Signature-256)
    └──────────────────────────────── Pilot Status
 ```
 
@@ -221,7 +221,7 @@ Only your backend touches the Pilot Status API. The `/api/...` routes above are 
       **The `plwh_` secret appears once, in this response.** Store it on your server right away: no read returns it later. Lost or leaked it? Rotate it with `POST /v1/workspace/webhooks/{id}/rotate-secret`. Creating is **not** idempotent: two `POST`s create two webhooks with two secrets — list the existing ones with `GET /v1/workspace/webhooks` before creating another.
     </Warning>
 
-    **Verify the signature and deduplicate.** Every delivery carries `x-pilot-status-signature`: the HMAC-SHA256 of the **raw body**, hex-encoded, keyed with the whole secret (including `plwh_`). Compute it over the bytes exactly as received, before parsing the JSON, and compare in constant time:
+    **Verify the signature and deduplicate.** Every delivery carries `x-pilot-status-signature`: the HMAC-SHA256 of the **raw body**, hex-encoded, keyed with the whole secret (including `plwh_`). Every delivery also carries `X-Hub-Signature-256: sha256=<hex>` with the same digest (Meta-style) — verify either one. Workspace webhooks use only these two headers: no Standard Webhooks headers and no bearer token. Compute it over the bytes exactly as received, before parsing the JSON, and compare in constant time:
 
     ```javascript Backend — webhook receiver (Express)
     import crypto from "node:crypto";
@@ -231,11 +231,13 @@ Only your backend touches the Pilot Status API. The `/api/...` routes above are 
 
     // express.raw: the signature covers the bytes received, not re-serialized JSON.
     app.post("/webhooks/phone-lines", express.raw({ type: "application/json" }), (req, res) => {
-      const expected = crypto.createHmac("sha256", WEBHOOK_SECRET).update(req.body).digest("hex");
-      const received = String(req.get("x-pilot-status-signature") ?? "");
-      const valid =
+      const expectedHex = crypto.createHmac("sha256", WEBHOOK_SECRET).update(req.body).digest("hex");
+      const same = (received, expected) =>
         received.length === expected.length &&
-        crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(received));
+        crypto.timingSafeEqual(Buffer.from(received), Buffer.from(expected));
+      const valid =
+        same(String(req.get("x-pilot-status-signature") ?? ""), expectedHex) ||
+        same(String(req.get("x-hub-signature-256") ?? ""), `sha256=${expectedHex}`);
       if (!valid) return res.status(401).end();
 
       const event = JSON.parse(req.body.toString("utf8"));

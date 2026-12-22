@@ -336,14 +336,22 @@ either — it is always Meta's native envelope for a META number.
 
 Other things to get right:
 
-- Creating a webhook via POST /v1/webhooks mints a signing secret and returns it
+- Creating a webhook via POST /v1/webhooks mints a signing secret (new and
+  rotated secrets use the Standard Webhooks format whsec_...) and returns it
   in clear only in the 201 response. Store it: deliveries then carry the
-  x-pilot-status-signature header, the hex-encoded HMAC-SHA256 of the raw request
-  body keyed with that secret — including the native Meta envelopes (messages,
-  smb_message_echoes), whose body is forwarded verbatim. Webhooks created before
-  2026-09-15 have no secret and stay unsigned until you rotate it
-  (POST /v1/webhooks/{id}/rotate-secret). Use an unguessable path segment in the
-  webhook URL, or an IP allowlist, if you need to harden it further.
+  x-pilot-status-signature header (the hex-encoded HMAC-SHA256 of the raw request
+  body keyed with that secret) and X-Hub-Signature-256: sha256=<hex> (the same
+  digest, Meta-style) — including the native Meta envelopes (messages,
+  smb_message_echoes), whose body is forwarded verbatim. When the secret starts
+  with whsec_, deliveries also carry the Standard Webhooks headers webhook-id,
+  webhook-timestamp and webhook-signature; legacy hex secrets start sending them
+  after POST /v1/webhooks/{id}/rotate-secret. An optional bearerAuth: true adds
+  the Authorization: Bearer <token> header (pswh_..., shown once). Webhooks
+  created before 2026-09-15 have no secret and stay unsigned until you rotate it
+  (POST /v1/webhooks/{id}/rotate-secret). Verification details:
+  https://docs.pilotstatus.com.br/api/webhooks/configure#verify-the-signature.
+  Use an unguessable path segment in the webhook URL, or an IP allowlist, if
+  you need to harden it further.
 - Return HTTP 200 immediately, then process asynchronously. Failed deliveries
   are retried 5 times with exponential backoff starting at 5 seconds, so slow
   or failing handlers cause duplicates.

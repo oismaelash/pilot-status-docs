@@ -337,6 +337,7 @@ Headers:
 | --- | --- |
 | `Content-Type` | `application/json` |
 | `x-pilot-status-signature` | Hex-encoded HMAC-SHA256 of the raw body, keyed with the webhook's secret. |
+| `X-Hub-Signature-256` | `sha256=<hex>` — the same HMAC-SHA256 digest, Meta-style (additive). |
 | `Idempotency-Key` | Same value as the body's `id`. |
 
 Every event about a line — all but `phone_line.verification_updated` — carries the line's `lineId`, `number` and **`name`**: the name your team gave it in the dashboard or, when it has none, its formatted number (`(11) 4863-7200`), the same as [`name`](/api/phone-lines/list#line-object-fields) on the line object. A line is bought without a name, so `phone_line.purchased` always carries the formatted number. `name` is the name at the time of the event: renaming a line sends no event, and a retry of a delivery carries the name it was recorded with. Like `displayName` in the number webhooks, it is a label — match lines by `lineId`.
@@ -600,7 +601,7 @@ Fires **once per credited top-up order**, on every rail: Pix, the hosted Stripe 
 
 ## Verify the signature
 
-Every workspace webhook has a secret, so **every delivery is signed**. `x-pilot-status-signature` is the hex-encoded **HMAC-SHA256 of the raw request body**, keyed with the webhook's secret (the whole string, `plwh_` prefix included). Compute it over the bytes exactly as received — before any JSON parsing — and compare in constant time.
+Every workspace webhook has a secret, so **every delivery is signed**. `x-pilot-status-signature` is the hex-encoded **HMAC-SHA256 of the raw request body**, keyed with the webhook's secret (the whole string, `plwh_` prefix included). Every delivery also carries `X-Hub-Signature-256: sha256=<hex>` with the same digest. Compute it over the bytes exactly as received — before any JSON parsing — and compare in constant time.
 
 **With the Python SDK** (`pilot-status` 1.16.0 or later), `verify_webhook_signature(raw_body, signature_header, secret)` does it for you — the same function as for the number webhooks, called with the full `plwh_...` secret. Pass the body exactly as it came off the wire — Flask `request.get_data()`, FastAPI `await request.body()` — never the parsed and re-serialized JSON. It compares in constant time and returns `False`, never raising, for a missing or malformed header, an empty secret or a tampered body:
 

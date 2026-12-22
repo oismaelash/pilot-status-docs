@@ -335,6 +335,7 @@ Headers:
 | --- | --- |
 | `Content-Type` | `application/json` |
 | `x-pilot-status-signature` | HMAC-SHA256 en hexadecimal del body crudo, con el secret del webhook como clave. |
+| `X-Hub-Signature-256` | `sha256=<hex>`: el mismo digest HMAC-SHA256, al estilo de Meta (aditivo). |
 | `Idempotency-Key` | El mismo valor que el `id` del body. |
 
 Cada evento sobre una línea (todos salvo `phone_line.verification_updated`) trae el `lineId`, el `number` y el **`name`** de la línea: el nombre que tu equipo le dio en el dashboard o, cuando no tiene, su número formateado (`(11) 4863-7200`), igual que [`name`](/es/api/phone-lines/list#campos-del-objeto-de-línea) en el objeto de la línea. Una línea se compra sin nombre, así que `phone_line.purchased` siempre trae el número formateado. `name` es el nombre al momento del evento: renombrar una línea no envía ningún evento, y un reintento de una entrega trae el nombre con el que se registró. Igual que `displayName` en los webhooks de número, es una etiqueta: identifica las líneas por `lineId`.
@@ -598,7 +599,7 @@ Se dispara **una vez por orden de recarga acreditada**, en todos los rieles: Pix
 
 ## Verificar la firma
 
-Cada webhook del workspace tiene un secret, así que **cada entrega está firmada**. `x-pilot-status-signature` es el **HMAC-SHA256 del body crudo de la solicitud** en hexadecimal, con el secret del webhook como clave (el string completo, incluido el prefijo `plwh_`). Calcúlalo sobre los bytes exactamente como se recibieron, antes de cualquier parseo de JSON, y compara en tiempo constante.
+Cada webhook del workspace tiene un secret, así que **cada entrega está firmada**. `x-pilot-status-signature` es el **HMAC-SHA256 del body crudo de la solicitud** en hexadecimal, con el secret del webhook como clave (el string completo, incluido el prefijo `plwh_`). Cada entrega también lleva `X-Hub-Signature-256: sha256=<hex>` con el mismo digest. Calcúlalo sobre los bytes exactamente como se recibieron, antes de cualquier parseo de JSON, y compara en tiempo constante.
 
 **Con el SDK de Python** (`pilot-status` 1.16.0 o posterior), `verify_webhook_signature(raw_body, signature_header, secret)` lo hace por ti: es la misma función que para los webhooks de número, llamada con el secret completo `plwh_...`. Pasa el body exactamente como llegó por la red (Flask `request.get_data()`, FastAPI `await request.body()`), nunca el JSON parseado y re-serializado. Compara en tiempo constante y devuelve `False`, sin lanzar nunca una excepción, ante un header ausente o mal formado, un secret vacío o un body alterado:
 

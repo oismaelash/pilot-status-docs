@@ -74,7 +74,7 @@ Pilot Status tiene tres tipos de clave ([detalles](/es/concepts/key-types)). La 
     Copia la **Production URL** del Trigger y agrégala como webhook del número en la página **Webhooks** del panel de Pilot Status. Usa la **Test URL** mientras haces clic en **Listen for test event** en el editor.
   </Step>
   <Step title="Firma las entregas">
-    Pega el secreto de firma del webhook en **Signing Secret**. El Trigger responde `401` a cualquier solicitud cuyo `x-pilot-status-signature` no coincida. Sin él, cualquiera que conozca la URL puede iniciar tu workflow.
+    Pega el secreto de firma del webhook en **Signing Secret**. El Trigger responde `401` a cualquier solicitud cuyo `x-pilot-status-signature` no coincida — su verificación sigue siendo sobre ese header. Las entregas firmadas también llevan `X-Hub-Signature-256`, y los webhooks de número con un secreto `whsec_` envían además los encabezados Standard Webhooks, que el Trigger no exige. Sin él, cualquiera que conozca la URL puede iniciar tu workflow.
   </Step>
   <Step title="Activa el workflow">
     La **Production URL** solo recibe eventos mientras el workflow está activo.
@@ -86,6 +86,12 @@ El Trigger entrega el cuerpo recibido sin cambios: `$json` es exactamente lo que
 <Note>
   **Rotar el secreto de firma.** Para webhooks de workspace, el node tiene **Workspace Webhook → Rotate Secret** (`POST /v1/workspace/webhooks/{id}/rotate-secret`, sin cuerpo). La respuesta `{ id, hasSecret: true, secret }` trae el nuevo `plwh_…` **una sola vez**, y el secreto anterior deja de valer al instante: actualiza el **Signing Secret** del Trigger enseguida o empezará a responder `401`. Con clave de cuenta (`ps_account_`), completa el **Workspace ID** de la credencial (se envía como `x-workspace-id`).
 </Note>
+
+### Webhooks de número en el nodo
+
+El recurso **Webhook** gestiona webhooks de número (`/v1/webhooks`): **Get Many**, **Update**, **Get Logs**, **Rotate Secret**, **Rotate Bearer**, **Reactivate** y **Redeliver**. **Update → Update Fields** tiene el campo **Bearer Auth**: activado genera un token `Authorization: Bearer` (`pswh_…`) una vez cuando el webhook no tiene ninguno (`409 WEBHOOK_BEARER_ALREADY_SET` si ya existe, usa **Rotate Bearer**), desactivado borra el token, y exige una URL `https://` (`400 WEBHOOK_HTTPS_REQUIRED`). **Rotate Bearer** (`POST /v1/webhooks/{id}/rotate-bearer`, sin cuerpo) devuelve `{ id, hasBearerToken: true, bearerToken }` una vez e invalida el token anterior de inmediato. Las lecturas muestran `hasBearerToken`, nunca el token.
+
+Los secretos de firma nuevos y rotados usan el formato Standard Webhooks (`whsec_…`). Cada entrega firmada de un webhook de número lleva `x-pilot-status-signature` y `X-Hub-Signature-256: sha256=<hex>` (el mismo digest); con un secreto `whsec_` también lleva los encabezados Standard Webhooks `webhook-id`, `webhook-timestamp` y `webhook-signature` (los secretos hex heredados empiezan a recibirlos después de **Rotate Secret**). La verificación del **Signing Secret** del Trigger sigue comprobando solo `x-pilot-status-signature`. Consulta [Verificar la firma](/es/api/webhooks/configure#verificar-la-firma) y [Autenticación con token Bearer](/es/api/webhooks/configure#autenticación-con-token-bearer-opcional).
 
 ### Dos formatos de webhook
 
