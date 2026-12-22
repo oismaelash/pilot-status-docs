@@ -133,6 +133,18 @@ Archivar: solo números **QR Code** (web nativo). Bloqueo: números **QR Code** 
 
 Los tres se disparan en números **QR Code**. En números **Meta Cloud API**, `message.reaction` se dispara en todos los números, pero `message.edited` y `message.deleted` **solo se disparan para números en coexistencia** (conectados también a la app WhatsApp Business): Meta solo envía los webhooks [`edit`](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/edit) y [`revoke`](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/revoke) a esos números.
 
+**Etiquetas de WhatsApp** (solo números QR, consulta [Payload `label.*`](#payload-label)):
+
+- `label.created`: se creó una definición de etiqueta
+- `label.updated`: se editó una definición de etiqueta
+- `label.deleted`: se eliminó una definición de etiqueta; lleva la última etiqueta conocida
+- `chat.label.added`: se adjuntó una etiqueta a un chat
+- `chat.label.removed`: se quitó una etiqueta de un chat
+- `message.label.added`: se adjuntó una etiqueta a un mensaje
+- `message.label.removed`: se quitó una etiqueta de un mensaje
+
+Estos siete eventos se disparan solo en números **QR Code**: los números oficiales (Meta) no tienen API de etiquetas y nunca los emiten. Una suscripción `"*"` los recibe, y cada webhook recibe solo eventos de etiqueta del número al que está vinculado.
+
 ## Mensajes recibidos en el plan Free
 
 En el plan **Free**, cuando se agota el límite de mensajes del plan (los mensajes que envías más los mensajes recibidos que cuentan para él; consulta [Planes](/es/plans#free)), los mensajes recibidos **siguen apareciendo en el chat**, pero **dejan de entregarse a tus webhooks**:
@@ -927,6 +939,89 @@ Para mantener tu sistema sincronizado, elige una opción:
 - consulta el historial de mensajes periódicamente y compara `editedAt`.
 
 Si el mensaje original nunca se almacenó (por ejemplo, se envió antes de conectar el número), `data.originalInternalMessageId` llega `null` y el historial guarda el texto editado como un mensaje aparte.
+
+## Payload `label.*`
+
+Los siete eventos de etiqueta de WhatsApp comparten un sobre: `{ id, event, data }`. `id` es un valor por evento, el mismo en cada webhook que lo recibe, así que puedes deduplicar por él. Los payloads llevan solo identificadores públicos: sin contenido de mensaje, multimedia, JIDs o LIDs crudos, forma de teléfono en JID ni nombres de proveedor.
+
+Un cambio de etiqueta:
+
+```json
+{
+  "id": "9b2d0c3e-6a8f-4c1d-9a10-2f5e7b8c9d01",
+  "event": "label.updated",
+  "data": {
+    "numberId": "wn_123",
+    "label": { "labelId": "1", "name": "New customer", "color": 1, "predefined": true },
+    "occurredAt": "2026-12-22T12:00:00.000Z"
+  }
+}
+```
+
+`label.created` y `label.updated` llevan la etiqueta actual; `label.deleted` lleva la instantánea de la última etiqueta conocida.
+
+Una etiqueta de chat (chat directo):
+
+```json
+{
+  "id": "c7a9f1d2-3b4e-4f56-8a90-1c2d3e4f5a67",
+  "event": "chat.label.added",
+  "data": {
+    "numberId": "wn_123",
+    "label": { "labelId": "1", "name": "New customer", "color": 1, "predefined": true },
+    "chat": {
+      "conversationId": "conv_abc",
+      "peerType": "DIRECT",
+      "isGroup": false,
+      "phone": "+5511999999999",
+      "participantId": "1234567890"
+    },
+    "occurredAt": "2026-12-22T12:00:05.000Z"
+  }
+}
+```
+
+Para un chat grupal, `isGroup` es `true`, `peerType` es `GROUP`, `phone` y `participantId` son `null`, y `conversationId` es el id del chat almacenado o `null`.
+
+Una etiqueta de mensaje:
+
+```json
+{
+  "id": "e4f5a6b7-c8d9-4e0f-9a1b-2c3d4e5f6a78",
+  "event": "message.label.added",
+  "data": {
+    "numberId": "wn_123",
+    "label": { "labelId": "1", "name": "New customer", "color": 1, "predefined": true },
+    "message": {
+      "id": "cmsg_abc",
+      "externalMessageId": "ABCDEF1234567890"
+    },
+    "occurredAt": "2026-12-22T12:00:10.000Z"
+  }
+}
+```
+
+| Campo | Descripción |
+| --- | --- |
+| `data.numberId` | Id público de tu número (el mismo `id` de `GET /v1/numbers`) |
+| `data.label.labelId` | Id de la etiqueta, con alcance en un número |
+| `data.label.name` | Nombre de la etiqueta |
+| `data.label.color` | Índice de paleta de 0 a 19, o `null` |
+| `data.label.predefined` | `true` para una etiqueta predefinida de WhatsApp |
+| `data.occurredAt` | Instante ISO 8601 en que el cambio ocurrió en WhatsApp |
+| `data.chat.conversationId` | Id del chat en Pilot Status cuando el chat está almacenado; si no, `null` |
+| `data.chat.peerType` | `DIRECT`, `GROUP` o `NEWSLETTER`, o `null` |
+| `data.chat.isGroup` | `true` para un chat grupal |
+| `data.chat.phone` | Solo chat directo: el teléfono E.164 público del contacto cuando se conoce; si no, `null`; nunca un LID o JID |
+| `data.chat.participantId` | Solo chat directo: un id opaco de participante para un contacto LID; si no, `null`; nunca termina en `@lid` |
+| `data.message.id` | Id del mensaje en Pilot Status (`ChatMessage.id`) |
+| `data.message.externalMessageId` | Id de WhatsApp del mensaje etiquetado |
+
+- **Solo números QR Code.** Los números oficiales (Meta) no tienen API de etiquetas, así que nunca emiten estos eventos. Un tipo de conexión QR que solo soporta etiquetas de chat nunca emite eventos de etiqueta de mensaje.
+- **Emitido después de confirmar el cambio.** El evento se envía después de que la llamada al proveedor tiene éxito y el estado local se guarda. Una falla del proveedor o una falla al guardar el estado local no emite nada. Listar etiquetas y leer etiquetas no emiten nada.
+- **Un evento por cambio real.** Un adjuntar o quitar repetido que no cambia el estado conocido no emite duplicados. Eliminar una etiqueta emite solo `label.deleted`, sin eventos `chat.label.removed` ni `message.label.removed` por asignación.
+- **Cambios aprendidos incluidos.** Un cambio de etiqueta hecho por la API o aprendido del teléfono conectado emite el evento canónico; los eventos del proveedor reproducidos durante una sincronización completa describen el pasado y se ignoran. Las asignaciones comienzan vacías cuando se activan las etiquetas, así que los eventos solo reflejan cambios conocidos desde entonces.
+- Los eventos de etiqueta llegan a webhooks suscritos al nombre exacto del evento (por ejemplo `chat.label.added`) o a `"*"`.
 
 ## Payload `flow.*`
 

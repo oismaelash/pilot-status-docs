@@ -1,0 +1,196 @@
+---
+title: "API de etiquetas de WhatsApp"
+sidebarTitle: "Etiquetas"
+description: "Lista, crea, edita y elimina las etiquetas de WhatsApp de un número, y lee las etiquetas conocidas en sus chats y mensajes."
+mode: "wide"
+---
+
+# Etiquetas de WhatsApp
+
+Las etiquetas de WhatsApp son las etiquetas de la cuenta que viven en el propio número de WhatsApp. Cada ruta de etiqueta actúa sobre un número, en `/v1/numbers/{id}/labels...`, y funciona solo en **números QR**. Los números oficiales (Meta) responden `400 NOT_SUPPORTED_FOR_META` en las 10 rutas de etiqueta.
+
+<Tip>
+  El `{id}` en `/v1/numbers/{id}` es el `id` del número en [GET /v1/numbers](/es/api/numbers/list) o el botón **Copiar ID** de la pantalla **Números** del panel. También se acepta un id legado de instancia. Un id de etiqueta pertenece a un número: el mismo id en otro número es otra etiqueta.
+</Tip>
+
+<Note>
+  Algunos tipos de conexión QR solo soportan listar etiquetas y trabajar con etiquetas de chat (adjuntar, quitar y leer). En esos tipos de conexión, crear, editar o eliminar definiciones de etiqueta, y etiquetas de mensaje (adjuntar, quitar y leer), responden `422 FEATURE_NOT_SUPPORTED`. Otros tipos de conexión sin etiquetas responden `422 FEATURE_NOT_SUPPORTED` en toda ruta. Mientras las etiquetas no estén activadas para tu workspace, toda ruta de etiqueta responde `404 NOT_FOUND`.
+</Note>
+
+## Rutas
+
+| Método | Ruta | Permiso | Qué hace |
+| --- | --- | --- | --- |
+| `GET` | `/v1/numbers/{id}/labels` | `chat:read` | Lista las definiciones de etiqueta del número. |
+| `POST` | `/v1/numbers/{id}/labels` | `messages:send` | Crea una etiqueta. |
+| `PATCH` | `/v1/numbers/{id}/labels/{labelId}` | `messages:send` | Edita el nombre y/o el color de una etiqueta. |
+| `DELETE` | `/v1/numbers/{id}/labels/{labelId}` | `messages:send` | Elimina una etiqueta. Destructiva. |
+| `POST` | `/v1/numbers/{id}/chats/{jid}/labels/{labelId}` | `messages:send` | Adjunta una etiqueta a un chat. Ver [Etiquetas de chat](/es/api/numbers/chat-labels). |
+| `DELETE` | `/v1/numbers/{id}/chats/{jid}/labels/{labelId}` | `messages:send` | Quita una etiqueta de un chat. |
+| `GET` | `/v1/numbers/{id}/chats/{jid}/labels` | `chat:read` | Lee las etiquetas conocidas de un chat. |
+| `POST` | `/v1/numbers/{id}/messages/{messageId}/labels/{labelId}` | `messages:send` | Adjunta una etiqueta a un mensaje. Ver [Etiquetas de mensaje](/es/api/numbers/message-labels). |
+| `DELETE` | `/v1/numbers/{id}/messages/{messageId}/labels/{labelId}` | `messages:send` | Quita una etiqueta de un mensaje. |
+| `GET` | `/v1/numbers/{id}/messages/{messageId}/labels` | `chat:read` | Lee las etiquetas conocidas de un mensaje. |
+
+## Autenticación y alcance del número
+
+El número es siempre el `{id}` en la ruta. `x-whatsapp-number-id` es opcional en las rutas de etiqueta y no selecciona ni sobrescribe el número.
+
+- Una clave de número (`ps_number_`) solo puede llamar a su propio número; otro `{id}` responde `404 NUMBER_NOT_FOUND`.
+- Una clave de workspace, una clave de cuenta (con `x-workspace-id`) o un token OAuth pueden alcanzar cualquier número del workspace por el id en la ruta. No hace falta el encabezado `x-whatsapp-number-id`.
+- Un token OAuth o una clave de cuenta concedidos para números específicos responden `403 NUMBER_NOT_IN_GRANT` para un número fuera de la concesión.
+- Las lecturas necesitan `chat:read` y las escrituras necesitan `messages:send` (Agente o superior). Un Analista recibe `403 PERMISSION_DENIED`.
+- Un número sin sesión conectada responde `409 WHATSAPP_INSTANCE_NOT_CONNECTED`.
+
+Las respuestas de error usan `{ "error": "<mensaje>", "code": "<CODE>" }`. El texto de `error` lleva inglés, portugués y español separados por `|`; decide por el `code`. Las respuestas llevan `Cache-Control: no-store`.
+
+## Listar definiciones de etiqueta
+
+`GET /v1/numbers/{id}/labels` devuelve `{ labels, asOf }`. Lee el espejo de etiquetas del proveedor en cada solicitud y mantiene el orden del proveedor; `asOf` es el instante ISO 8601 de la instantánea. Las entradas sin un id válido se descartan. Las etiquetas sin un color numérico vuelven con `color: null`.
+
+La llamada también actualiza las definiciones locales de etiqueta que usa la lectura. No emite evento de webhook.
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/wn_abc/labels" \
+  -H "x-api-key: ps_tu_clave_aqui"
+```
+
+```json
+{
+  "labels": [
+    { "labelId": "1", "name": "New customer", "color": 1, "predefined": true },
+    { "labelId": "9", "name": "Important", "color": 11, "predefined": false }
+  ],
+  "asOf": "2026-12-22T18:00:00.000Z"
+}
+```
+
+| Campo | Tipo | Significado |
+| --- | --- | --- |
+| `labels` | array | Definiciones de etiqueta, en el orden del proveedor. |
+| `labels[].labelId` | string | Id de la etiqueta, con alcance en este número. |
+| `labels[].name` | string | Nombre de la etiqueta. |
+| `labels[].color` | entero o `null` | Índice de paleta de 0 a 19, o `null`. |
+| `labels[].predefined` | boolean | `true` para una etiqueta predefinida de WhatsApp. |
+| `asOf` | string | Instante ISO 8601 de la instantánea. |
+
+`GET /v1/numbers/{id}/labels` no acepta parámetros de consulta: cualquier parámetro de consulta responde `400 INVALID_FILTER`.
+
+## Crear una etiqueta
+
+`POST /v1/numbers/{id}/labels` crea una etiqueta. El cuerpo es estricto: los campos desconocidos responden `400 VALIDATION_FAILED`.
+
+| Campo | Tipo | Reglas |
+| --- | --- | --- |
+| `name` | string | Obligatorio. Sin espacios en los extremos, de 1 a 100 caracteres, sin caracteres de control. |
+| `color` | entero | Índice de paleta opcional de 0 a 19. |
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/wn_abc/labels" \
+  -H "x-api-key: ps_tu_clave_aqui" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: create-vip-label" \
+  -d '{ "name": "VIP", "color": 7 }'
+```
+
+```json
+{
+  "labelId": "22",
+  "name": "VIP",
+  "color": 7,
+  "predefined": false
+}
+```
+
+Responde `201` con la etiqueta creada. Las negativas de WhatsApp, como un nombre duplicado o una regla del proveedor, se convierten en `422 LABEL_OPERATION_REJECTED` y no exponen el cuerpo del proveedor. En tiempo agotado, `504 LABEL_TIMEOUT` significa que la etiqueta puede haberse creado: llama a `GET /v1/numbers/{id}/labels` antes de reintentar.
+
+## Editar una etiqueta
+
+`PATCH /v1/numbers/{id}/labels/{labelId}` renombra una etiqueta, cambia su color o ambas cosas. Envía al menos uno de `name` o `color`; un cuerpo vacío o un campo desconocido responde `400 VALIDATION_FAILED`.
+
+`{labelId}` se decodifica de porcentaje y acepta de 1 a 128 caracteres de `A-Z`, `a-z`, `0-9`, `_`, `.`, `:` y `-`, pero no `.` o `..`. Cualquier otro valor responde `400 INVALID_LABEL_ID`.
+
+```bash
+curl -X PATCH "https://pilotstatus.com.br/v1/numbers/wn_abc/labels/22" \
+  -H "x-api-key: ps_tu_clave_aqui" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "VIP 2", "color": 3 }'
+```
+
+```json
+{
+  "labelId": "22",
+  "name": "VIP 2",
+  "color": 3,
+  "predefined": false
+}
+```
+
+Responde `200` con la etiqueta actualizada. Cuando la etiqueta no existe en este número, responde `404 LABEL_NOT_FOUND`. Una etiqueta predefinida se expone con `predefined: true`; WhatsApp decide si se puede editar, y una negativa se convierte en `422 LABEL_OPERATION_REJECTED`.
+
+## Eliminar una etiqueta
+
+`DELETE /v1/numbers/{id}/labels/{labelId}` elimina una etiqueta de la cuenta de WhatsApp. Elimina la etiqueta y toda asignación de chat o mensaje que la usaba, y es **irreversible**. No se envía cuerpo.
+
+```bash
+curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wn_abc/labels/22" \
+  -H "x-api-key: ps_tu_clave_aqui"
+```
+
+```json
+{
+  "deleted": true
+}
+```
+
+- Responde `200` con `{ "deleted": true }`.
+- Responde `404 LABEL_NOT_FOUND` cuando la etiqueta no existe en este número. Una eliminación repetida sin `Idempotency-Key` responde `404`; con la misma clave dentro de 24 horas, el `200` almacenado se reproduce.
+- Es la única ruta destructiva de la familia de etiquetas. Una clave configurada para bloquear operaciones destructivas responde `403 DESTRUCTIVE_OPERATIONS_BLOCKED`. Las rutas de quitar son reversibles y no están en la lista de destructivas.
+- El evento de webhook es `label.deleted`, con la última etiqueta conocida; eliminar una etiqueta no envía un evento de eliminación por chat o mensaje.
+
+## Límites e idempotencia
+
+- Las escrituras de definición de etiqueta (`POST`, `PATCH` y `DELETE` en `/v1/numbers/{id}/labels`) comparten el límite de **30 llamadas por minuto por número**.
+- Las asignaciones de chat y mensaje (adjuntar y quitar) comparten el límite de **120 llamadas por minuto por número**.
+- Sobre un límite, la respuesta es `429 RATE_LIMITED` con `retryAfterSeconds` en el cuerpo y un encabezado `Retry-After`. Cuando WhatsApp limita el número, la respuesta es `429 WHATSAPP_RATE_LIMITED`. Las rutas de lectura no consumen límites de escritura.
+- WhatsApp aplica el tope de etiquetas de la cuenta; la API no aplica un límite local de cantidad de etiquetas. Una negativa del proveedor se convierte en `422 LABEL_OPERATION_REJECTED`.
+- Las siete rutas de escritura aceptan un encabezado `Idempotency-Key` opcional. Dentro de 24 horas, la misma clave con el mismo cuerpo devuelve la respuesta 2xx almacenada y el encabezado `Idempotent-Replayed: true`. La misma clave con otro cuerpo responde `409 IDEMPOTENCY_KEY_REUSED`; mientras la primera llamada aún corre, `409 IDEMPOTENCY_KEY_IN_USE`. Las claves inválidas responden `400 IDEMPOTENCY_KEY_INVALID`; si el almacenamiento no está disponible, `503 IDEMPOTENCY_UNAVAILABLE` con `Retry-After`. Solo se almacenan respuestas 2xx, así que un error libera la clave.
+
+## Webhooks
+
+Los cambios en etiquetas emiten los eventos `label.created`, `label.updated`, `label.deleted`, `chat.label.added`, `chat.label.removed`, `message.label.added` y `message.label.removed`. Ver el [payload de `label.*`](/es/api/webhooks/events#payload-label) para los campos y ejemplos.
+
+Los eventos se emiten después de que la llamada al proveedor tiene éxito y el estado local se confirma. Una falla del proveedor o una falla al confirmar el estado local no emite nada. Listar etiquetas y leer etiquetas no emiten evento. Las llamadas repetidas de adjuntar o quitar que no cambian el estado conocido no emiten eventos duplicados. Los payloads de etiqueta llevan solo identificadores públicos: sin contenido de mensaje, multimedia, JIDs crudos, LIDs ni nombres de proveedor.
+
+## Errores
+
+| Estado | Código | Cuando |
+| --- | --- | --- |
+| `400` | `INVALID_BODY` | El cuerpo no es JSON válido o no es un objeto JSON. |
+| `400` | `VALIDATION_FAILED` | Falta un campo estricto del cuerpo, es desconocido o es inválido. |
+| `400` | `INVALID_FILTER` | Se envió un parámetro de consulta a `GET /v1/numbers/{id}/labels`. |
+| `400` | `INVALID_LABEL_ID` | El valor de `{labelId}` en la ruta no es un id de etiqueta válido. |
+| `400` | `NOT_SUPPORTED_FOR_META` | El número es oficial (Meta). |
+| `403` | `PERMISSION_DENIED` | El rol carece de `chat:read` o `messages:send`. |
+| `403` | `NUMBER_NOT_IN_GRANT` | El `{id}` de la ruta está fuera de la concesión por número de la credencial. |
+| `403` | `DESTRUCTIVE_OPERATIONS_BLOCKED` | Una clave con operaciones destructivas bloqueadas llamó a `DELETE /v1/numbers/{id}/labels/{labelId}`. |
+| `404` | `NUMBER_NOT_FOUND` | El `{id}` de la ruta no es un número de esta credencial o workspace. |
+| `404` | `LABEL_NOT_FOUND` | La etiqueta no existe en este número. |
+| `404` | `MESSAGE_NOT_FOUND` | Rutas de etiqueta de mensaje: el mensaje no es un mensaje almacenado de este número. |
+| `404` | `CHAT_NOT_FOUND` | Lectura de chat: el chat no está almacenado para este número. |
+| `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | El número no tiene sesión conectada. |
+| `409` | `MESSAGE_NOT_LABELABLE` | Rutas de etiqueta de mensaje: el mensaje aún no tiene id de WhatsApp o chat para etiquetar. |
+| `409` | `IDEMPOTENCY_KEY_REUSED` / `IDEMPOTENCY_KEY_IN_USE` | La misma clave de idempotencia se usó con otro cuerpo o todavía está corriendo. |
+| `422` | `FEATURE_NOT_SUPPORTED` | El tipo de conexión no soporta esta operación de etiqueta. |
+| `422` | `LABEL_OPERATION_REJECTED` | WhatsApp rechazó la operación de etiqueta. |
+| `429` | `RATE_LIMITED` | Demasiadas escrituras de etiqueta para este número. |
+| `429` | `WHATSAPP_RATE_LIMITED` | WhatsApp está limitando este número en este momento. |
+| `500` | `INTERNAL_ERROR` | Error inesperado del servidor o falla del estado local tras un éxito del proveedor. |
+| `502` | `WHATSAPP_UPSTREAM_ERROR` | Falló la solicitud al proveedor. El cuerpo del proveedor nunca se devuelve. |
+| `503` | `WHATSAPP_SESSION_KEY_MISSING` | La clave de sesión del número no está configurada. |
+| `504` | `WHATSAPP_UPSTREAM_TIMEOUT` | Tiempo agotado al listar etiquetas. |
+| `504` | `LABEL_TIMEOUT` | Tiempo agotado en una escritura de etiqueta; el cambio puede haberse aplicado. |
+
+<Note>
+  El texto de error de etiqueta es trilingüe, `English | Português | Español`. El texto de `error` es informativo; decide siempre por el `code`. Ver [Etiquetas de chat](/es/api/numbers/chat-labels) y [Etiquetas de mensaje](/es/api/numbers/message-labels) para las tablas de error de las rutas de asignación.
+</Note>

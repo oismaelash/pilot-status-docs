@@ -115,6 +115,29 @@ const rotatedSecret = await client.webhooks.rotateSecret("wh_abc"); // { secret 
 
 Las entregas firmadas llevan `x-pilot-status-signature` y `X-Hub-Signature-256`; con un secreto `whsec_` también llevan los encabezados Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`); consulta [Verificar la firma](/es/api/webhooks/configure#verificar-la-firma). `verifyWebhookSignature({ payload, signature, secret })` verifica `x-pilot-status-signature` con cualquiera de los dos formatos de secreto.
 
+### Etiquetas de WhatsApp (`client.labels`)
+
+`client.labels` cubre las 10 rutas de etiqueta de un número ([Etiquetas](/es/api/numbers/labels)). Cada método recibe `numberId` primero (un `WhatsAppNumber.id` o un id legado de instancia). La lectura necesita `chat:read`; la escritura necesita `messages:send`. Solo números QR: los números oficiales (Meta) responden `400 NOT_SUPPORTED_FOR_META`, y algunos tipos de conexión QR solo soportan listar etiquetas y etiquetas de chat (`422 FEATURE_NOT_SUPPORTED` para crear, editar, eliminar y etiquetas de mensaje). Un `labelId` tiene alcance en un número.
+
+```typescript
+const { labels, asOf } = await client.labels.list("wn_1");
+const created = await client.labels.create("wn_1", { name: "VIP", color: 7 });
+const updated = await client.labels.update("wn_1", created.labelId, { name: "VIP 2", color: 3 });
+await client.labels.delete("wn_1", created.labelId, { idempotencyKey: "delete-vip-22" });
+
+// chatId: E.164, participantId o jid completo @s.whatsapp.net / @g.us / @lid
+const chatLabels = await client.labels.listForChat("wn_1", "5511999990000@s.whatsapp.net");
+await client.labels.attachToChat("wn_1", "5511999990000@s.whatsapp.net", created.labelId);
+await client.labels.detachFromChat("wn_1", "5511999990000@s.whatsapp.net", created.labelId);
+
+// messageId: id de mensaje de Pilot, id de WhatsApp o Message.id de salida
+const messageLabels = await client.labels.listForMessage("wn_1", "msg_1");
+await client.labels.attachToMessage("wn_1", "msg_1", created.labelId);
+await client.labels.detachFromMessage("wn_1", "msg_1", created.labelId);
+```
+
+Cada escritura recibe `{ idempotencyKey }` como último argumento (enviado como `Idempotency-Key`). Los métodos de lectura (`listForChat`, `listForMessage`) devuelven `{ labels, asOf }` donde cada etiqueta también lleva `knownSince`; leen solo el estado local, y una lista vacía no prueba que no haya etiquetas en WhatsApp. Las escrituras exitosas emiten los eventos de webhook de etiqueta, y `parseCustomerWebhook` conoce `label.created`, `label.updated`, `label.deleted`, `chat.label.added`, `chat.label.removed`, `message.label.added` y `message.label.removed`.
+
 ## Python
 
 Paquete: [`pilot-status`](https://pypi.org/project/pilot-status/)
@@ -205,6 +228,27 @@ rotated_secret = client.webhooks.rotate_secret("wh_abc")  # {secret}
 ```
 
 Las entregas firmadas llevan `x-pilot-status-signature` y `X-Hub-Signature-256`; con un secreto `whsec_` también llevan los encabezados Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`); consulta [Verificar la firma](/es/api/webhooks/configure#verificar-la-firma). `verify_webhook_signature` verifica `x-pilot-status-signature`.
+
+### Etiquetas de WhatsApp en Python (`client.labels`)
+
+`client.labels` cubre las mismas 10 rutas de etiqueta, con métodos snake_case: `list`, `create`, `update`, `delete`, `list_for_chat`, `attach_to_chat`, `detach_from_chat`, `list_for_message`, `attach_to_message` y `detach_from_message`. Cada método recibe `number_id` primero. Las escrituras aceptan `idempotency_key=` (enviado como `Idempotency-Key`).
+
+```python
+labels = client.labels.list("wn_1")["labels"]
+created = client.labels.create("wn_1", "VIP", color=7)
+client.labels.update("wn_1", created["labelId"], color=3)
+client.labels.delete("wn_1", created["labelId"], idempotency_key="delete-vip-22")
+
+client.labels.list_for_chat("wn_1", "5511999990000@s.whatsapp.net")
+client.labels.attach_to_chat("wn_1", "5511999990000@s.whatsapp.net", created["labelId"])
+client.labels.detach_from_chat("wn_1", "5511999990000@s.whatsapp.net", created["labelId"])
+
+client.labels.list_for_message("wn_1", "msg_1")
+client.labels.attach_to_message("wn_1", "msg_1", created["labelId"])
+client.labels.detach_from_message("wn_1", "msg_1", created["labelId"])
+```
+
+Los métodos de lectura devuelven `{ "labels": [...], "asOf": ... }` con `knownSince` en cada etiqueta; leen solo el estado local, así que una lista vacía no prueba que no haya etiquetas en WhatsApp. `parse_customer_webhook` conoce los siete eventos de webhook de etiqueta. Aplican las mismas reglas y errores de solo números QR: ver [Etiquetas](/es/api/numbers/labels).
 
 ### Esperar hasta que un número se conecte
 

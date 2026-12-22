@@ -1,0 +1,122 @@
+---
+title: "API de etiquetas de mensagem"
+sidebarTitle: "Etiquetas de mensagem"
+description: "Anexe, desanexe e leia de volta as etiquetas do WhatsApp de uma mensagem em um número."
+mode: "wide"
+---
+
+# Etiquetas de mensagem
+
+Anexe e desanexe uma etiqueta do WhatsApp em uma mensagem, e leia de volta as etiquetas conhecidas dessa mensagem. Etiquetas de mensagem funcionam em números QR cujo tipo de conexão as suporta: outros tipos de conexão QR respondem `422 FEATURE_NOT_SUPPORTED`, e números oficiais Meta respondem `400 NOT_SUPPORTED_FOR_META`. As regras compartilhadas estão em [Etiquetas](/pt-BR/api/numbers/labels).
+
+`{messageId}` aceita o id de mensagem da Pilot Status (o `id` devolvido nas listas e no histórico de mensagens), o id do WhatsApp da mensagem ou o `Message.id` de saída (o `id` devolvido por `POST /v1/messages/send`). É decodificado percentualmente, deve ter de 1 a 256 caracteres e não pode conter espaços, caracteres de controle ou `/`. O id é sempre resolvido para uma mensagem armazenada do número do caminho. Um valor inválido responde `400 INVALID_MESSAGE_ID`.
+
+| Método | Caminho | Permissão | Resposta |
+| --- | --- | --- | --- |
+| `POST` | `/v1/numbers/{id}/messages/{messageId}/labels/{labelId}` | `messages:send` | `200 { attached: true }` |
+| `DELETE` | `/v1/numbers/{id}/messages/{messageId}/labels/{labelId}` | `messages:send` | `200 { attached: false }` |
+| `GET` | `/v1/numbers/{id}/messages/{messageId}/labels` | `chat:read` | `200 { labels, asOf }` |
+
+`{labelId}` segue a mesma gramática das rotas de definição de etiqueta: de 1 a 128 caracteres de `A-Z`, `a-z`, `0-9`, `_`, `.`, `:` e `-`, mas não `.` ou `..`, decodificado percentualmente. Qualquer outro valor responde `400 INVALID_LABEL_ID`.
+
+## Anexar uma etiqueta a uma mensagem
+
+`POST /v1/numbers/{id}/messages/{messageId}/labels/{labelId}` anexa a etiqueta à mensagem. Não recebe corpo e responde `200` com `{ "attached": true }`.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/wn_abc/messages/cmsg_abc/labels/22" \
+  -H "x-api-key: ps_sua_chave_aqui" \
+  -H "Idempotency-Key: label-message-vip-1"
+```
+
+```json
+{
+  "attached": true
+}
+```
+
+- `404 MESSAGE_NOT_FOUND` quando a mensagem é desconhecida para este número ou pertence a outro número ou workspace. Um número relay-only sem mensagem armazenada responde o mesmo `404`.
+- `409 MESSAGE_NOT_LABELABLE` quando a mensagem ainda não tem id do WhatsApp ou não tem conversa para etiquetar. Etiquetas valem para mensagens já enviadas ou recebidas.
+- Chamadas repetidas de anexar são aceitas; quando o vínculo já é conhecido, nenhum evento de webhook duplicado é enviado.
+- Recusas do WhatsApp viram `422 LABEL_OPERATION_REJECTED`. O `Idempotency-Key` opcional é suportado. O limite de vínculos é de 120 chamadas por minuto por número.
+
+## Desanexar uma etiqueta de uma mensagem
+
+`DELETE /v1/numbers/{id}/messages/{messageId}/labels/{labelId}` remove a etiqueta da mensagem. Não recebe corpo e responde `200` com `{ "attached": false }`. Desanexar é reversível e não é uma operação destrutiva.
+
+```bash
+curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wn_abc/messages/cmsg_abc/labels/22" \
+  -H "x-api-key: ps_sua_chave_aqui"
+```
+
+```json
+{
+  "attached": false
+}
+```
+
+A busca da mensagem e a regra de `MESSAGE_NOT_LABELABLE` são as mesmas de anexar. O evento `message.label.removed` só é emitido quando um vínculo conhecido é realmente removido. O `Idempotency-Key` opcional é suportado.
+
+## Ler de volta as etiquetas de uma mensagem
+
+`GET /v1/numbers/{id}/messages/{messageId}/labels` devolve as etiquetas conhecidas da mensagem a partir do estado local da Pilot Status. Não faz chamada ao provedor e não recebe corpo.
+
+A mensagem é resolvida com a mesma busca das rotas de escrita. Mensagens desconhecidas, mensagens de outro número ou workspace, e números relay-only sem mensagem armazenada respondem `404 MESSAGE_NOT_FOUND`.
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/wn_abc/messages/cmsg_abc/labels" \
+  -H "x-api-key: ps_sua_chave_aqui"
+```
+
+```json
+{
+  "labels": [
+    {
+      "labelId": "1",
+      "name": "New customer",
+      "color": 1,
+      "predefined": true,
+      "knownSince": "2026-12-22T17:30:00.000Z"
+    }
+  ],
+  "asOf": "2026-12-22T18:00:00.000Z"
+}
+```
+
+| Campo | Tipo | Significado |
+| --- | --- | --- |
+| `labels` | array | Etiquetas conhecidas nesta mensagem, ordenadas por `labelId` crescente. |
+| `labels[].labelId` | string | Id da etiqueta, com escopo neste número. |
+| `labels[].name` | string | Nome da etiqueta nas definições locais. |
+| `labels[].color` | inteiro ou `null` | Índice da paleta de 0 a 19, ou `null`. |
+| `labels[].predefined` | boolean | `true` para etiqueta predefinida do WhatsApp. |
+| `labels[].knownSince` | string | Instante ISO 8601 em que este vínculo foi gravado pela primeira vez. |
+| `asOf` | string | Instante ISO 8601 em que o retrato local foi lido. |
+
+Uma mensagem armazenada sem etiquetas conhecidas responde `200` com um array `labels` vazio. Nenhum conteúdo de mensagem, mídia ou identidade de conversa é devolvido.
+
+<Warning>
+  A leitura de volta vem só do estado local. Os vínculos começam vazios quando as etiquetas são ativadas e só refletem mudanças de etiqueta feitas pela API ou aprendidas do celular conectado desde então. Uma lista vazia, ou uma etiqueta ausente dela, não prova que a mensagem não tem etiquetas no WhatsApp. Use o `knownSince` de cada etiqueta para ver até onde vai o registro local daquele vínculo.
+</Warning>
+
+A leitura de volta não emite evento de webhook.
+
+## Erros
+
+Erros compartilhados e suas mensagens estão em [Etiquetas](/pt-BR/api/numbers/labels#erros). Específicos das rotas de mensagem:
+
+| Status | Código | Quando |
+| --- | --- | --- |
+| `400` | `INVALID_MESSAGE_ID` | `{messageId}` não é um id de mensagem válido. |
+| `400` | `INVALID_LABEL_ID` | `{labelId}` não é um id de etiqueta válido. |
+| `400` | `NOT_SUPPORTED_FOR_META` | O número é oficial (Meta). |
+| `404` | `NUMBER_NOT_FOUND` | O `{id}` do caminho não é um número desta credencial ou workspace. |
+| `404` | `MESSAGE_NOT_FOUND` | A mensagem não é uma mensagem armazenada deste número. |
+| `409` | `MESSAGE_NOT_LABELABLE` | Anexar ou desanexar: a mensagem não tem id do WhatsApp ou conversa para etiquetar. |
+| `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | O número não tem sessão conectada. |
+| `422` | `FEATURE_NOT_SUPPORTED` | O tipo de conexão não suporta etiquetas de mensagem. |
+| `422` | `LABEL_OPERATION_REJECTED` | O WhatsApp rejeitou a operação de anexar ou desanexar. |
+| `429` | `RATE_LIMITED` / `WHATSAPP_RATE_LIMITED` | Vínculos demais para este número ou o WhatsApp está limitando o número. |
+| `502` | `WHATSAPP_UPSTREAM_ERROR` | A requisição ao provedor falhou. |
+| `503` | `WHATSAPP_SESSION_KEY_MISSING` | A chave de sessão do número não está configurada. |
+| `504` | `LABEL_TIMEOUT` | Tempo esgotado ao anexar ou desanexar; a mudança pode ter sido aplicada. |

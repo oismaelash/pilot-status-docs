@@ -1,7 +1,7 @@
 ---
 title: "MCP Server"
 sidebarTitle: "MCP Server"
-description: "Connect Claude, ChatGPT, Cursor, VS Code and other AI agents to WhatsApp via the hosted Pilot Status MCP server: OAuth or x-api-key auth, 234 tools over the public /v1 API, per-number grants."
+description: "Connect Claude, ChatGPT, Cursor, VS Code and other AI agents to WhatsApp via the hosted Pilot Status MCP server: OAuth or x-api-key auth, 244 tools over the public /v1 API, per-number grants."
 mode: "wide"
 ---
 
@@ -32,7 +32,7 @@ Any MCP client that supports custom OAuth connectors can connect the same way. C
 ```
 
 <Tip>
-Start here: `/mcp` is the default, and your client shows each call for you to approve. For agents that build reports, loop over many items or run on a tight context, use **`https://mcp.pilotstatus.com.br/code`** instead of `/mcp` (not alongside it): the agent gets 2 tools (`describe` and `execute`) instead of 234 and writes a TypeScript script that calls `await ps.<tool>(args)`. Same credentials. [MCP Code Mode](/integrations/mcp-code-mode)
+Start here: `/mcp` is the default, and your client shows each call for you to approve. For agents that build reports, loop over many items or run on a tight context, use **`https://mcp.pilotstatus.com.br/code`** instead of `/mcp` (not alongside it): the agent gets 2 tools (`describe` and `execute`) instead of 244 and writes a TypeScript script that calls `await ps.<tool>(args)`. Same credentials. [MCP Code Mode](/integrations/mcp-code-mode)
 </Tip>
 
 ## Connect your client
@@ -109,9 +109,9 @@ Then point your client at the local URL, as in [Connect your client](#connect-yo
 }
 ```
 
-The key can come from the process (`PILOT_STATUS_API_KEY`) or from each request's `x-api-key` header, which wins over the variable. It calls `https://pilotstatus.com.br` (`PILOT_STATUS_API_URL` changes it) and serves the same 234 tools as the hosted connector; Code Mode (`/code`) is not available self-hosted. A self-hosted server also reads `PILOT_STATUS_API_KEY` from its environment and, for an account key, `PILOT_STATUS_WORKSPACE_ID`. That variable applies only to the key set in `PILOT_STATUS_API_KEY`, never to a key a connection sends in its own `x-api-key` header: send `x-workspace-id` with that one instead.
+The key can come from the process (`PILOT_STATUS_API_KEY`) or from each request's `x-api-key` header, which wins over the variable. It calls `https://pilotstatus.com.br` (`PILOT_STATUS_API_URL` changes it) and serves the same 244 tools as the hosted connector; Code Mode (`/code`) is not available self-hosted. A self-hosted server also reads `PILOT_STATUS_API_KEY` from its environment and, for an account key, `PILOT_STATUS_WORKSPACE_ID`. That variable applies only to the key set in `PILOT_STATUS_API_KEY`, never to a key a connection sends in its own `x-api-key` header: send `x-workspace-id` with that one instead.
 
-## Available tools (234)
+## Available tools (244)
 
 One line per tool, with its required arguments and who may call it: [MCP tool reference](/integrations/mcp-tools).
 
@@ -127,6 +127,7 @@ One line per tool, with its required arguments and who may call it: [MCP tool re
 | Chatwoot | `chatwoot_get`, `chatwoot_connect`, `chatwoot_update`, `chatwoot_disconnect`, `chatwoot_test` |
 | Chatwoot history replay | `chatwoot_history_replay`, `chatwoot_history_replay_get`, `chatwoot_history_replay_cancel` |
 | Groups | `groups_list`, `groups_create`, `group_info`, `group_leave`, `group_participants_add`, `group_participants_remove`, `group_participants_promote`, `group_participants_demote`, `group_invite`, `group_pin`, `group_join`, `community_create`, `community_groups_add`, `community_groups_remove` |
+| Labels | `labels_list`, `labels_create`, `labels_update`, `labels_delete`, `labels_chat_list`, `labels_chat_attach`, `labels_chat_detach`, `labels_message_list`, `labels_message_attach`, `labels_message_detach` |
 | Channels | `newsletters_list` |
 | Contacts and chats | `contacts_list`, `contacts_get`, `contacts_picture`, `contacts_block`, `contacts_unblock`, `chats_archive`, `chats_unarchive` |
 | Stories | `stories_send`, `story_get`, `story_delete` |
@@ -145,6 +146,7 @@ One line per tool, with its required arguments and who may call it: [MCP tool re
 
 Notes:
 
+- `labels_*` tools act on the number in their explicit `numberId` argument (the `{id}` path segment), not on `whatsappNumberId`. Reading needs `chat:read` and writes need `messages:send`; official (Meta) numbers answer `400 NOT_SUPPORTED_FOR_META`, and some QR connection types support only listing labels and chat labels (`422 FEATURE_NOT_SUPPORTED` on the other operations). `labels_delete` is destructive: a key with destructive operations blocked answers `403 DESTRUCTIVE_OPERATIONS_BLOCKED`. The two read-back tools return `{ labels, asOf }` where each label also carries `knownSince`; read-back comes from local state only. See [Labels](/api/numbers/labels).
 - `templates_create`/`templates_update` require the `examples` object (one real sample per variable; missing → `400 TEMPLATE_EXAMPLES_REQUIRED`) and accept media headers by **URL only** — base64 is REST-only.
 - `templates_insights` (read-only) returns Meta's analytics for one template via `GET /v1/templates/{id}/insights`: args `id` and optional `days` (`7`, `30` or `90`; default `30`). It returns sent/delivered/read `totals`, button `clicks` and a `daily` series, plus the template's name, status, category, language and `qualityScore`. Only Meta templates have insights: a non-Meta template fails with `409 TEMPLATE_NOT_ON_META`, and WhatsApp Business App / coexistence accounts fail with `422 TEMPLATE_INSIGHTS_UNAVAILABLE_SMB` (Meta provides no insights there — do not retry). The first call may enable template insights on the WABA at Meta. Number-scoped API key required.
 - `templates_update` returns `409 TEMPLATE_NOT_EDITABLE` when Meta does not allow editing the template in its current state (only rejected templates can be edited); the stored template is left unchanged. Create a new template with the change, or send the document at send time. [Edit](/api/templates#edit)

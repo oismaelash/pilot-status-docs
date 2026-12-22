@@ -1,0 +1,118 @@
+---
+title: "API de etiquetas de chat"
+sidebarTitle: "Etiquetas de chat"
+description: "Adjunta, quita y lee las etiquetas de WhatsApp de un chat en un número."
+mode: "wide"
+---
+
+# Etiquetas de chat
+
+Adjunta y quita una etiqueta de WhatsApp en un chat, y lee las etiquetas conocidas de ese chat. Todas las rutas están bajo la ruta del número, funcionan solo en **números QR** (los números oficiales Meta responden `400 NOT_SUPPORTED_FOR_META`) y comparten la autenticación, los límites y los formatos de error de [Etiquetas](/es/api/numbers/labels).
+
+`{jid}` acepta la misma gramática de chat que [Archivar chat](/es/api/numbers/archive-chat): un teléfono E.164, un participantId del tenant, o un JID completo `@s.whatsapp.net`, `@g.us` (grupos) o `@lid`. Codifica `@` como `%40` y `+` como `%2B` en la URL. Cualquier otro valor responde `400 INVALID_JID`.
+
+| Método | Ruta | Permiso | Respuesta |
+| --- | --- | --- | --- |
+| `POST` | `/v1/numbers/{id}/chats/{jid}/labels/{labelId}` | `messages:send` | `200 { attached: true }` |
+| `DELETE` | `/v1/numbers/{id}/chats/{jid}/labels/{labelId}` | `messages:send` | `200 { attached: false }` |
+| `GET` | `/v1/numbers/{id}/chats/{jid}/labels` | `chat:read` | `200 { labels, asOf }` |
+
+`{labelId}` sigue la misma gramática de las rutas de definición de etiqueta: de 1 a 128 caracteres de `A-Z`, `a-z`, `0-9`, `_`, `.`, `:` y `-`, pero no `.` o `..`, decodificado de porcentaje. Cualquier otro valor responde `400 INVALID_LABEL_ID`.
+
+## Adjuntar una etiqueta a un chat
+
+`POST /v1/numbers/{id}/chats/{jid}/labels/{labelId}` adjunta la etiqueta. No recibe cuerpo y responde `200` con `{ "attached": true }`. El chat no necesita existir en Pilot Status: WhatsApp puede etiquetar un chat que no está almacenado aquí.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/wn_abc/chats/5511999990000%40s.whatsapp.net/labels/22" \
+  -H "x-api-key: ps_tu_clave_aqui" \
+  -H "Idempotency-Key: label-chat-vip-1"
+```
+
+```json
+{
+  "attached": true
+}
+```
+
+Las llamadas repetidas de adjuntar se aceptan; la asignación se registra una vez y no se envía un evento de webhook duplicado cuando la etiqueta ya está adjunta. Las negativas de WhatsApp se convierten en `422 LABEL_OPERATION_REJECTED`. Se admite `Idempotency-Key` opcional. El límite de asignaciones es de 120 llamadas por minuto por número.
+
+## Quitar una etiqueta de un chat
+
+`DELETE /v1/numbers/{id}/chats/{jid}/labels/{labelId}` quita la etiqueta del chat. No recibe cuerpo y responde `200` con `{ "attached": false }`. Quitar es reversible y no es una operación destructiva.
+
+```bash
+curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wn_abc/chats/5511999990000%40s.whatsapp.net/labels/22" \
+  -H "x-api-key: ps_tu_clave_aqui"
+```
+
+```json
+{
+  "attached": false
+}
+```
+
+El evento `chat.label.removed` se emite solo cuando una asignación conocida se elimina de verdad. Se admite `Idempotency-Key` opcional.
+
+## Leer las etiquetas de un chat
+
+`GET /v1/numbers/{id}/chats/{jid}/labels` devuelve las etiquetas conocidas del chat desde el estado local de Pilot Status. No hace llamada al proveedor y no recibe cuerpo.
+
+El chat debe estar almacenado para este número. Cuando no hay un chat correspondiente, la respuesta es `404 CHAT_NOT_FOUND`.
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/wn_abc/chats/5511999990000%40s.whatsapp.net/labels" \
+  -H "x-api-key: ps_tu_clave_aqui"
+```
+
+```json
+{
+  "labels": [
+    {
+      "labelId": "1",
+      "name": "New customer",
+      "color": 1,
+      "predefined": true,
+      "knownSince": "2026-12-22T17:30:00.000Z"
+    }
+  ],
+  "asOf": "2026-12-22T18:00:00.000Z"
+}
+```
+
+| Campo | Tipo | Significado |
+| --- | --- | --- |
+| `labels` | array | Etiquetas conocidas en este chat, ordenadas por `labelId` ascendente. |
+| `labels[].labelId` | string | Id de la etiqueta, con alcance en este número. |
+| `labels[].name` | string | Nombre de la etiqueta en las definiciones locales. |
+| `labels[].color` | entero o `null` | Índice de paleta de 0 a 19, o `null`. |
+| `labels[].predefined` | boolean | `true` para una etiqueta predefinida de WhatsApp. |
+| `labels[].knownSince` | string | Instante ISO 8601 en que esta asignación se registró por primera vez. |
+| `asOf` | string | Instante ISO 8601 en que se leyó la instantánea local. |
+
+Un chat conocido sin etiquetas responde `200` con un array `labels` vacío.
+
+<Warning>
+  La lectura viene solo del estado local. Las asignaciones comienzan vacías cuando se activan las etiquetas y solo reflejan cambios de etiqueta hechos por la API o aprendidos del teléfono conectado desde entonces. Una lista vacía, o una etiqueta ausente de ella, no prueba que el chat no tenga etiquetas en WhatsApp. Usa el `knownSince` de cada etiqueta para ver hasta dónde llega el registro local de esa asignación.
+</Warning>
+
+La lectura no emite evento de webhook.
+
+## Errores
+
+Los errores compartidos y sus mensajes están en [Etiquetas](/es/api/numbers/labels#errores). Específicos de las rutas de chat:
+
+| Estado | Código | Cuando |
+| --- | --- | --- |
+| `400` | `INVALID_JID` | `{jid}` no es un teléfono E.164, un participantId ni un JID soportado. |
+| `400` | `INVALID_LABEL_ID` | `{labelId}` no es un id de etiqueta válido. |
+| `400` | `NOT_SUPPORTED_FOR_META` | El número es oficial (Meta). |
+| `404` | `NUMBER_NOT_FOUND` | El `{id}` de la ruta no es un número de esta credencial o workspace. |
+| `404` | `CHAT_NOT_FOUND` | Lectura: no hay chat almacenado para este número. |
+| `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | El número no tiene sesión conectada. |
+| `422` | `FEATURE_NOT_SUPPORTED` | El tipo de conexión no soporta etiquetas de chat. |
+| `422` | `LABEL_OPERATION_REJECTED` | WhatsApp rechazó la operación de adjuntar o quitar. |
+| `429` | `RATE_LIMITED` / `WHATSAPP_RATE_LIMITED` | Demasiadas asignaciones para este número o WhatsApp está limitando el número. |
+| `502` | `WHATSAPP_UPSTREAM_ERROR` | Falló la solicitud al proveedor. |
+| `503` | `WHATSAPP_SESSION_KEY_MISSING` | La clave de sesión del número no está configurada. |
+| `504` | `LABEL_TIMEOUT` | Tiempo agotado al adjuntar o quitar; el cambio puede haberse aplicado. |

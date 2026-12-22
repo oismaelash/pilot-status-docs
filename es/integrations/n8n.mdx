@@ -1883,6 +1883,31 @@ Qué cambiar: `YOUR_SPREADSHEET_ID`. Para tener una columna por pregunta, cambia
 ```
 </Accordion>
 
+## Etiquetas
+
+El recurso **Label** gestiona las etiquetas nativas de WhatsApp de un número (`/v1/numbers/{id}/labels...`). Cada operación tiene un campo obligatorio **Number ID**, enviado como el segmento `{id}` de la ruta (un `WhatsAppNumber.id` o un id legado de instancia). Solo números QR: los números oficiales (Meta) responden `400 NOT_SUPPORTED_FOR_META`, y algunos tipos de conexión QR solo soportan **List Labels**, **List Chat Labels**, **Attach Label to Chat** y **Detach Label from Chat** (las demás operaciones responden `422 FEATURE_NOT_SUPPORTED`).
+
+| Operación | Método y ruta | Campos | Devuelve |
+| --- | --- | --- | --- |
+| **List Labels** | `GET /v1/numbers/{id}/labels` | Number ID | `{ labels: [{ labelId, name, color, predefined }], asOf }` |
+| **Create Label** | `POST /v1/numbers/{id}/labels` | Number ID, Label Name (de 1 a 100 caracteres), Label Color (de 0 a 19, opcional) | la etiqueta creada, `201` |
+| **Update Label** | `PATCH /v1/numbers/{id}/labels/{labelId}` | Number ID, Label ID, al menos uno de New Label Name o New Label Color | la etiqueta actualizada |
+| **Delete Label** | `DELETE /v1/numbers/{id}/labels/{labelId}` | Number ID, Label ID | `{ deleted: true }`; irreversible |
+| **List Chat Labels** | `GET /v1/numbers/{id}/chats/{jid}/labels` | Number ID, Chat | `{ labels: [{ labelId, name, color, predefined, knownSince }], asOf }` |
+| **Attach Label to Chat** | `POST /v1/numbers/{id}/chats/{jid}/labels/{labelId}` | Number ID, Chat, Label ID | `{ attached: true }` |
+| **Detach Label from Chat** | `DELETE /v1/numbers/{id}/chats/{jid}/labels/{labelId}` | Number ID, Chat, Label ID | `{ attached: false }` |
+| **List Message Labels** | `GET /v1/numbers/{id}/messages/{messageId}/labels` | Number ID, Message ID | `{ labels: [{ labelId, name, color, predefined, knownSince }], asOf }` |
+| **Attach Label to Message** | `POST /v1/numbers/{id}/messages/{messageId}/labels/{labelId}` | Number ID, Message ID, Label ID | `{ attached: true }` |
+| **Detach Label from Message** | `DELETE /v1/numbers/{id}/messages/{messageId}/labels/{labelId}` | Number ID, Message ID, Label ID | `{ attached: false }` |
+
+- **Chat** acepta un teléfono E.164, un participantId, o un JID completo `@s.whatsapp.net`, `@g.us` o `@lid`.
+- **Message ID** acepta el id de mensaje de Pilot Status, el id de WhatsApp del mensaje o el `Message.id` de salida.
+- Las escrituras (create, update, delete, attach y detach) aceptan **Idempotency Key**, enviado como `Idempotency-Key`.
+- **Delete Label** es irreversible y destructiva: una clave con las operaciones destructivas bloqueadas responde `403 DESTRUCTIVE_OPERATIONS_BLOCKED`. Quitar es reversible.
+- La lectura (**List Chat Labels** y **List Message Labels**) devuelve etiquetas conocidas solo del estado local: las asignaciones comienzan vacías cuando se activan las etiquetas y solo reflejan cambios conocidos desde entonces. Una lista vacía no prueba que no haya etiquetas en WhatsApp.
+- Las escrituras exitosas emiten los eventos de webhook de etiqueta: `label.created`, `label.updated`, `label.deleted`, `chat.label.added`, `chat.label.removed`, `message.label.added` y `message.label.removed`. Ver [Eventos de webhook](/es/api/webhooks/events#payload-label).
+- La lectura necesita `chat:read`; la escritura necesita `messages:send`. Límites: 30 escrituras de definición de etiqueta por minuto por número y 120 asignaciones de chat o mensaje por minuto por número. Ver [Etiquetas](/es/api/numbers/labels).
+
 ## Esperar hasta que un número se conecte
 
 **Number → Wait Until Connected** retiene el paso hasta que el número se conecte, así el siguiente node (por ejemplo, un mensaje que avise al cliente "tu WhatsApp está conectado") se ejecuta en el momento justo. Responde al instante cuando el número ya está conectado. **Timeout (Seconds)** va de 1 a 90 (predeterminado 60).
