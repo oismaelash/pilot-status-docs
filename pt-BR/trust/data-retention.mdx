@@ -5,9 +5,9 @@ description: "Controle por quanto tempo o Pilot Status armazena o conteúdo das 
 mode: "wide"
 ---
 
-O Pilot Status permite controlar por quanto tempo dados sensíveis (PII) são armazenados. Existem duas camadas independentes:
+O Pilot Status permite controlar por quanto tempo dados sensíveis (PII) são armazenados. Existem duas camadas independentes, e as duas valem quando coexistem na mesma chave de API e número:
 
-1. **Retenção no nível da chave de API** — por quanto tempo os logs de mensagens enviadas mantêm PII.
+1. **Retenção no nível da chave de API (seção 7 da Política de Privacidade)** — `retentionDays` em cada chave de API controla por quanto tempo os logs de mensagens enviadas mantêm PII.
 2. **Modo de PII por número** — se as mensagens de chat recebidas/enviadas e as conversas são armazenadas ou não.
 
 ## Retenção no nível da chave de API
@@ -18,6 +18,8 @@ Configurada por chave de API na página **API Keys** (`/api-keys`):
 - `retentionDays = 0` — a PII não é persistida.
 
 Mesmo com a retenção desativada, os eventos de webhook ainda são entregues — campos sensíveis (por exemplo, `destinationNumber`, `content`) podem ficar vazios, mas IDs, timestamps, status e metadados de rastreamento permanecem.
+
+Esta camada é independente do modo de PII por número abaixo: quando os dois existem, os dois valem. É a retenção descrita na seção 7 da [Política de Privacidade](https://pilotstatus.com.br/privacy).
 
 ## Modo de PII por número
 
@@ -52,10 +54,11 @@ Números configurados para não guardar conteúdo mantêm os arquivos enviados e
 
 ### Trocar de modo num número existente
 
-Mudar o `piiMode` vale imediatamente para o tráfego novo e, para as linhas já armazenadas, na próxima execução horária de retenção (normalmente em até uma hora). O número continua conectado.
+Mudar o `piiMode` vale imediatamente para o tráfego novo e é retroativo no histórico armazenado do número a partir da próxima execução horária de retenção (normalmente em até uma hora). O número continua conectado, inclusive em coexistência, e webhooks e Chatwoot continuam funcionando.
 
 - `RELAY_ONLY` redige no lugar todo o histórico armazenado do número: cada mensagem de chat e conversa (conteúdo, referências de mídia e dados do contato; a chave do contato é transformada em hash), os arquivos públicos de mídia dessas mensagens, as linhas de log de envio, os dados de chamadas e os registros de leads. O envelope redigido (data, direção, tipo, status) permanece; não é exclusão definitiva da linha.
 - `STORE_X_DAYS` faz o mesmo para registros mais antigos que `piiRetentionDays` (o contato da conversa continua visível enquanto houver mensagens recentes).
+- **Exceção — eventos de `/v1/inbox`:** eventos já gravados não são reescritos retroativamente; eles expiram pela retenção de 7 dias. Eventos novos gravados em `RELAY_ONLY` ficam sem texto.
 
 Isso vale para todo o histórico armazenado do número, não só o histórico importado do aparelho. Para remover as linhas em si de forma definitiva, veja [Saindo da Pilot Status](/pt-BR/trust/leaving): excluir/remover o número definitivamente apaga o histórico mas desconecta o número; apagar só um recorte mantendo a conexão passa pelo suporte/LGPD.
 
@@ -96,9 +99,12 @@ Uma referência rápida de quanto tempo cada tipo de dado fica disponível. Este
 | **Números excluídos** | 30 dias na lixeira | Restaure o número dentro de 30 dias. Ele volta desconectado, então conecte de novo depois. O dono do workspace também pode removê-lo de forma definitiva antes do fim dos 30 dias. |
 | **Arquivos enviados com `POST /v1/media`** | 24 horas | Envie o arquivo de novo se precisar dele depois disso. |
 | **Arquivos em números configurados para não guardar conteúdo** | No máximo 48 horas | Baixe o que precisar enquanto estiver disponível. |
+| **Eventos do inbox (`GET /v1/inbox`)** | 7 dias | Eventos com mais de 7 dias expiram; um `since` mais antigo é ajustado à janela. Veja [Inbox](/pt-BR/api/inbox). |
 | **Mensagens e conversas** | Depende do modo do número | Veja a seção "Modo de PII por número" acima. |
 | **Respostas de Flow** | 30 dias | Veja a seção "Dados de Flow" acima. |
 | **Backups** | Até 30 dias | Expiram automaticamente no ciclo de backup; veja [Segurança](/pt-BR/trust/security). |
+
+Outros detalhes de retenção de logs operacionais e de auditoria estão no [DPA](https://pilotstatus.com.br/dpa) ou disponíveis sob consulta pelo contato de proteção de dados [contato@ismaelnascimento.com](mailto:contato@ismaelnascimento.com) ou [suporte por WhatsApp](https://wa.me/5585984387245).
 
 ## O encaminhamento está sempre ativo
 
