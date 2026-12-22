@@ -120,9 +120,23 @@ Todos os totais contam as mensagens **enviadas** pelo número criadas na janela 
 | `statusPercentages` | Os mesmos quatro como percentual de `totalSent`. `delivered` inclui `read`, então a soma não dá 100. |
 | `totalReceived` | Mensagens recebidas pelo número na janela. |
 | `topTemplates` | Até 5 templates por envios entregues: `templateVersionId` (o id do template, ou o nome dele em envios antigos), `templateId` (ou `null`), `templateName`, `version` (sempre `null`), `count`. |
-| `topOrigins` | Envios entregues agrupados por origem, do maior para o menor: `API`, `CHAT`, `DASHBOARD`, `CHATWOOT`, `SYSTEM` ou `APP` (enviada pelo celular, sem requisição da Pilot Status). |
+| `topOrigins` | Envios entregues agrupados por origem, do maior para o menor: `API`, `CHAT`, `DASHBOARD`, `CHATWOOT`, `SYSTEM` ou `APP` (uma linha `Message` enviada pelo celular sem requisição da Pilot Status; echoes de coexistência da Meta não são incluídos). |
 
 O resultado fica em cache por até 60 segundos por número, período e fuso, então uma mensagem enviada há instantes pode levar até um minuto para aparecer.
+
+## Respostas do app em coexistência com a Meta
+
+Em um número em coexistência com a Meta, as respostas enviadas pelo app do celular chegam como `message_echoes` / `smb_message_echoes`. Elas são armazenadas como um `ChatMessage` enviado (outbound) com origem `APP` e emitem `message.sent` no `GET /v1/inbox` (eventos guardados por 7 dias). Elas aparecem em `GET /v1/messages` (direção `out`, origem `APP`), em `GET /v1/messages/history` e em `/chat` e `/logs`.
+
+Elas **não** aparecem em `GET /v1/analytics/dashboard`: não entram em `totalSent`, na série diária (`messagesOverTime`), em `statusDistribution` nem em `topOrigins`. O analytics agrega linhas de send-log de `Message` (mensagens enviadas); `topOrigins: APP` vale só para linhas `Message` sem requisição de envio, não para echoes de coexistência da Meta.
+
+## Métricas de tempo de resposta e classificação
+
+O Pilot Status não oferece nem planeja uma métrica nativa de primeira resposta humana. O analytics não tem métrica de tempo até a primeira resposta humana. Também não tem classificação humana-vs-automática, detecção de saudação automática, agrupamento de mensagens consecutivas, análise de horário comercial ou métrica de conversas sem resposta. `avgDeliveryTime` e `avgReadTime` são os tempos de entrega e leitura do destinatário, não o tempo de resposta da secretaria.
+
+## Latência de resposta pelo APP e retenção
+
+Não existe endpoint de agregado somente de metadados para latência de resposta pelo APP. Clientes que queiram a latência de primeira resposta podem calculá-la do próprio lado a partir de eventos do `GET /v1/inbox` (`message.received` + echoes `message.sent` do APP, eventos de 7 dias), do `GET /v1/messages` (inclui origem `APP`) ou de webhooks, aplicando as próprias regras (por exemplo, horário comercial, janela de mensagens consecutivas, exclusão de saudação automática, janela sem resposta). Essas superfícies existentes carregam conteúdo e identificadores de contato conforme o modo de retenção do número. O `RELAY_ONLY` muda a retenção e é retroativo no histórico armazenado: eventos de `/v1/inbox` já gravados não são reescritos e expiram em 7 dias, e eventos do inbox ainda carregam metadados como `from`/`to`. Reconectar, importar histórico ou marcar uma conversa como lida não muda isso. Veja [Mensagens](/pt-BR/api/messages/list), [Histórico de mensagens](/pt-BR/api/messages/history), [Inbox](/pt-BR/api/inbox) e [Retenção de dados e modos de PII](/pt-BR/trust/data-retention).
 
 ## Erros
 

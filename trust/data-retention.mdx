@@ -5,9 +5,9 @@ description: "Control how long Pilot Status stores message content per number: S
 mode: "wide"
 ---
 
-Pilot Status lets you control how long sensitive data (PII) is stored. There are two independent layers:
+Pilot Status lets you control how long sensitive data (PII) is stored. There are two independent layers, and both apply when they coexist on the same API key and number:
 
-1. **API-key-level retention** — how long outbound message logs keep PII.
+1. **API-key-level retention (Privacy Policy section 7)** — `retentionDays` on each API key controls how long outbound message logs keep PII.
 2. **Per-number PII mode** — whether inbound/outbound chat messages and conversations are stored at all.
 
 ## API-key-level retention
@@ -18,6 +18,8 @@ Configured per API key on the **API Keys** page (`/api-keys`):
 - `retentionDays = 0` — PII is not persisted.
 
 Even with retention off, webhook events are still delivered — sensitive fields (e.g. `destinationNumber`, `content`) may be empty, but IDs, timestamps, status, and tracking metadata remain.
+
+This layer is independent of the per-number PII mode below: when both exist, both apply. This is the retention described in section 7 of the [Privacy Policy](https://pilotstatus.com.br/privacy).
 
 ## Per-number PII mode
 
@@ -52,10 +54,11 @@ Numbers set not to store content keep sent and received files only temporarily: 
 
 ### Switching modes on an existing number
 
-Changing `piiMode` applies to new traffic immediately and to rows already stored on the next hourly retention run (usually within one hour). The number stays connected.
+Changing `piiMode` applies to new traffic immediately and is retroactive on the number's stored history from the next hourly retention run (usually within one hour). The number stays connected, including in coexistence, and webhooks and Chatwoot keep working.
 
 - `RELAY_ONLY` redacts the number's whole stored history in place: every chat message and conversation (content, media references and contact details; the peer key is hashed), public media files associated with those messages, outbound send-log rows, call data and lead records. The redacted envelope (time, direction, type, status) stays; it is not a hard delete of the row.
 - `STORE_X_DAYS` does the same for records older than `piiRetentionDays` (the conversation peer stays visible while recent messages exist).
+- **Exception — `/v1/inbox` events:** events already recorded are not rewritten retroactively; they expire under the 7-day retention. New `/v1/inbox` events recorded in `RELAY_ONLY` have text stripped.
 
 This applies to all stored history of the number, not only history imported from the phone. To remove the rows themselves permanently, see [Leaving Pilot Status](/trust/leaving): deleting/permanently removing the number erases its history but disconnects the number; deleting only a subset while keeping the connection goes through support/LGPD.
 
@@ -96,9 +99,12 @@ A quick reference for how long each kind of data stays available. These are curr
 | **Deleted numbers** | 30 days in the trash | Restore the number within 30 days. It comes back disconnected, so reconnect it afterwards. The workspace owner can also remove it permanently before the 30 days end. |
 | **Files uploaded with `POST /v1/media`** | 24 hours | Upload the file again if you need it after that. |
 | **Files on numbers set not to store content** | At most 48 hours | Download what you need while it is available. |
+| **Inbox events (`GET /v1/inbox`)** | 7 days | Events older than 7 days expire; a `since` older than that is clamped to the window. See [Inbox](/api/inbox). |
 | **Messages and conversations** | Depends on the number's mode | See [Per-number PII mode](#per-number-pii-mode). |
 | **Flow responses** | 30 days | See [Flow data](#flow-data). |
 | **Backups** | Up to 30 days | Expire automatically on the backup cycle; see [Security](/trust/security). |
+
+Other operational and audit log retention details are in the [DPA](https://pilotstatus.com.br/dpa) ([PDF](https://pilotstatus.com.br/dpa.pdf)) or available on request through the data protection contact [contato@ismaelnascimento.com](mailto:contato@ismaelnascimento.com) or [WhatsApp support](https://wa.me/5585984387245).
 
 ## Forwarding is always active
 

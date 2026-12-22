@@ -120,9 +120,23 @@ All totals count the number's **outbound** messages created in the window (sent 
 | `statusPercentages` | The same four as a percentage of `totalSent`. `delivered` includes `read`, so they do not add up to 100. |
 | `totalReceived` | Inbound messages received by the number in the window. |
 | `topTemplates` | Up to 5 templates by delivered sends: `templateVersionId` (the template id, or its name for older sends), `templateId` (or `null`), `templateName`, `version` (always `null`), `count`. |
-| `topOrigins` | Delivered sends grouped by origin, highest first: `API`, `CHAT`, `DASHBOARD`, `CHATWOOT`, `SYSTEM`, or `APP` (sent from the phone, with no Pilot Status request). |
+| `topOrigins` | Delivered sends grouped by origin, highest first: `API`, `CHAT`, `DASHBOARD`, `CHATWOOT`, `SYSTEM`, or `APP` (a `Message` row sent from the phone with no Pilot Status request; Meta coexistence echoes are not included). |
 
 Results are cached for up to 60 seconds per number, period and timezone, so a message sent a moment ago may take up to a minute to show up.
+
+## Meta coexistence app replies
+
+On a Meta coexistence number, replies sent from the phone app arrive as `message_echoes` / `smb_message_echoes`. They are stored as an outbound `ChatMessage` with origin `APP` and emit `message.sent` on `GET /v1/inbox` (events are kept for 7 days). They are visible in `GET /v1/messages` (direction `out`, origin `APP`), in `GET /v1/messages/history`, and in `/chat` and `/logs`.
+
+They do **not** appear in `GET /v1/analytics/dashboard`: they are not counted in `totalSent`, the daily series (`messagesOverTime`), `statusDistribution` or `topOrigins`. Analytics aggregates outbound `Message` send-log rows; `topOrigins: APP` only applies to `Message` rows without a send request, not to Meta coexistence echoes.
+
+## Reply-time and classification metrics
+
+Pilot Status does not offer or plan a built-in first-human-response metric. Analytics has no time-to-first-human-reply metric. It also has no human-vs-automatic classification, auto-greeting detection, consecutive-message grouping, business-hours analysis or unanswered-conversation metric. `avgDeliveryTime` and `avgReadTime` are the recipient's delivery and read times, not a secretariat reply time.
+
+## APP reply latency and retention
+
+No metadata-only aggregate endpoint exists for APP reply latency. Customers who want first-response latency can compute it on their own side from `GET /v1/inbox` events (`message.received` + `message.sent` APP echoes, 7-day events), `GET /v1/messages` (includes origin `APP`) or webhooks, applying their own rules (for example business hours, consecutive-message window, auto-greeting exclusion, unanswered window). Those existing surfaces carry content and contact identifiers according to the number's retention mode. `RELAY_ONLY` changes retention and is retroactive on stored history: `/v1/inbox` events already recorded are not rewritten and expire after 7 days, and inbox events still carry metadata such as `from`/`to`. Reconnecting, importing history or marking a conversation as read does not change this. See [Messages](/api/messages/list), [Message history](/api/messages/history), [Inbox](/api/inbox) and [Data Retention & PII Modes](/trust/data-retention).
 
 ## Errors
 
