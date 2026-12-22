@@ -422,6 +422,178 @@
             "example": []
           }
         }
+      },
+      "WhatsAppLabel": {
+        "type": "object",
+        "description": "Etiqueta nativa do WhatsApp de um número. O labelId tem escopo em um número.",
+        "required": [
+          "labelId",
+          "name",
+          "color",
+          "predefined"
+        ],
+        "properties": {
+          "labelId": {
+            "type": "string",
+            "description": "Id da etiqueta, com escopo em um número.",
+            "example": "1"
+          },
+          "name": {
+            "type": "string",
+            "description": "Nome da etiqueta.",
+            "example": "New customer"
+          },
+          "color": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 19,
+            "description": "Índice de paleta de 0 a 19, ou null quando ausente ou fora dos índices válidos.",
+            "example": 1
+          },
+          "predefined": {
+            "type": "boolean",
+            "description": "True para uma etiqueta predefinida do WhatsApp.",
+            "example": true
+          }
+        }
+      },
+      "WhatsAppLabelListResponse": {
+        "type": "object",
+        "description": "Definições de etiqueta de um número e o instante do retrato.",
+        "required": [
+          "labels",
+          "asOf"
+        ],
+        "properties": {
+          "labels": {
+            "type": "array",
+            "description": "Definições de etiqueta na ordem do provedor.",
+            "items": {
+              "$ref": "#/components/schemas/WhatsAppLabel"
+            }
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Instante ISO 8601 do retrato.",
+            "example": "2026-12-22T18:00:00.000Z"
+          }
+        }
+      },
+      "WhatsAppAssociatedLabel": {
+        "type": "object",
+        "description": "Etiqueta conhecida em uma conversa ou mensagem a partir do estado local.",
+        "required": [
+          "labelId",
+          "name",
+          "color",
+          "predefined",
+          "knownSince"
+        ],
+        "properties": {
+          "labelId": {
+            "type": "string",
+            "description": "Id da etiqueta, com escopo em um número.",
+            "example": "1"
+          },
+          "name": {
+            "type": "string",
+            "description": "Nome da etiqueta.",
+            "example": "New customer"
+          },
+          "color": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 19,
+            "description": "Índice de paleta de 0 a 19, ou null quando ausente ou fora dos índices válidos.",
+            "example": 1
+          },
+          "predefined": {
+            "type": "boolean",
+            "description": "True para uma etiqueta predefinida do WhatsApp.",
+            "example": true
+          },
+          "knownSince": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Instante ISO 8601 em que este vínculo foi gravado pela primeira vez.",
+            "example": "2026-12-22T17:30:00.000Z"
+          }
+        }
+      },
+      "WhatsAppLabelReadBackResponse": {
+        "type": "object",
+        "description": "Etiquetas conhecidas em uma conversa ou mensagem a partir do estado local e o instante do retrato.",
+        "required": [
+          "labels",
+          "asOf"
+        ],
+        "properties": {
+          "labels": {
+            "type": "array",
+            "description": "Etiquetas conhecidas na conversa ou mensagem, ordenadas por labelId crescente.",
+            "items": {
+              "$ref": "#/components/schemas/WhatsAppAssociatedLabel"
+            }
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Instante ISO 8601 em que o retrato local foi lido.",
+            "example": "2026-12-22T18:00:00.000Z"
+          }
+        }
+      },
+      "WhatsAppLabelCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Etiqueta a criar.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Nome da etiqueta, sem espaços nas pontas; de 1 a 100 caracteres, sem caracteres de controle.",
+            "example": "VIP"
+          },
+          "color": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 19,
+            "description": "Índice de paleta opcional do WhatsApp de 0 a 19.",
+            "example": 7
+          }
+        }
+      },
+      "WhatsAppLabelUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Campos a atualizar em uma etiqueta. Pelo menos um de name ou color é obrigatório.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Novo nome da etiqueta, sem espaços nas pontas; de 1 a 100 caracteres, sem caracteres de controle.",
+            "example": "VIP 2"
+          },
+          "color": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 19,
+            "description": "Novo índice de paleta do WhatsApp de 0 a 19.",
+            "example": 3
+          }
+        }
       }
     }
   },
@@ -59507,6 +59679,3137 @@
                 "example": {
                   "error": "WhatsApp did not confirm joining the group in time. Check GET /v1/groups before trying again | O WhatsApp não confirmou a entrada no grupo a tempo. Confira GET /v1/groups antes de tentar de novo",
                   "code": "GROUP_JOIN_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/labels": {
+      "get": {
+        "summary": "Listar as etiquetas do WhatsApp do número",
+        "description": "Lista as definições de etiqueta do WhatsApp de um número QR. Consulta o espelho de etiquetas do provedor a cada requisição e devolve as etiquetas na ordem do provedor; `asOf` é o instante do retrato. O número é o caminho `{id}` (um `WhatsAppNumber.id` ou um id legado de instância); `x-whatsapp-number-id` é opcional e não o sobrescreve. Exige `chat:read`. Sem parâmetros de consulta: um parâmetro de consulta desconhecido responde 400 `INVALID_FILTER`. Números oficiais (Meta) respondem 400 `NOT_SUPPORTED_FOR_META`; tipos de conexão sem suporte a listar etiquetas respondem 422 `FEATURE_NOT_SUPPORTED`. Rotas de leitura não consomem os limites de escrita.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "get_numbers_id_labels",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "O `id` de GET /v1/numbers, não o nome nem o telefone do número. Um id legado da instância também é aceito.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "wn_abc"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Opcional nas rotas de etiqueta e ignorado: o número alvo é sempre o segmento `{id}` do caminho. Este header não seleciona nem sobrescreve o número.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Definições de etiqueta e instante do retrato",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppLabelListResponse"
+                },
+                "example": {
+                  "labels": [
+                    {
+                      "labelId": "1",
+                      "name": "New customer",
+                      "color": 1,
+                      "predefined": true
+                    },
+                    {
+                      "labelId": "9",
+                      "name": "Important",
+                      "color": 11,
+                      "predefined": false
+                    }
+                  ],
+                  "asOf": "2026-12-22T18:00:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_FILTER` (parâmetro de consulta desconhecido) ou `NOT_SUPPORTED_FOR_META` (número oficial Meta)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp labels are not supported for official (Meta) numbers | Etiquetas do WhatsApp não são suportadas para números oficiais (Meta) | Las etiquetas de WhatsApp no son compatibles con números oficiales (Meta)",
+                  "code": "NOT_SUPPORTED_FOR_META"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Header `x-api-key` ausente ou inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credencial não permitida: papel sem `chat:read` (`PERMISSION_DENIED`) ou número fora de uma concessão por número (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (chat:read).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Número não encontrado para esta credencial (`NUMBER_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found | Número não encontrado",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Número não conectado (`WHATSAPP_INSTANCE_NOT_CONNECTED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The number is not connected to WhatsApp | O número não está conectado ao WhatsApp | El número no está conectado a WhatsApp",
+                  "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`FEATURE_NOT_SUPPORTED` (tipo de conexão sem esta operação de etiqueta)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp labels are not supported for this number's connection type | Etiquetas do WhatsApp não são suportadas para o tipo de conexão deste número | Las etiquetas de WhatsApp no son compatibles con el tipo de conexión de este número",
+                  "code": "FEATURE_NOT_SUPPORTED"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`WHATSAPP_RATE_LIMITED` (o WhatsApp está limitando o número)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp is limiting this number right now; try again later | O WhatsApp está limitando este número no momento; tente novamente mais tarde | WhatsApp está limitando este número en este momento; intenta de nuevo más tarde",
+                  "code": "WHATSAPP_RATE_LIMITED"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno (`INTERNAL_ERROR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal error | Erro interno",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "O WhatsApp falhou a requisição (`WHATSAPP_UPSTREAM_ERROR`; `details.status` traz o status dele)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The WhatsApp provider request failed | A requisição ao provedor do WhatsApp falhou | La solicitud al proveedor de WhatsApp falló",
+                  "code": "WHATSAPP_UPSTREAM_ERROR",
+                  "details": {
+                    "status": 503
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chave de sessão não configurada para este número",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Session key not configured for this number | Chave de sessão não configurada para este número | Clave de sesión no configurada para este número",
+                  "code": "WHATSAPP_SESSION_KEY_MISSING"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "O WhatsApp não respondeu a tempo ao listar etiquetas (`WHATSAPP_UPSTREAM_TIMEOUT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp did not respond in time; try again | O WhatsApp não respondeu a tempo; tente novamente | WhatsApp no respondió a tiempo; intenta de nuevo",
+                  "code": "WHATSAPP_UPSTREAM_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Criar uma etiqueta do WhatsApp",
+        "description": "Cria uma etiqueta no número. O corpo é estrito: `name` é obrigatório (sem espaços nas pontas, de 1 a 100 caracteres, sem caracteres de controle) e `color` é um inteiro opcional de 0 a 19. Responde 201 com o DTO da etiqueta `{ labelId, name, color, predefined }`. Exige `messages:send`. Números oficiais (Meta) respondem 400 `NOT_SUPPORTED_FOR_META`; tipos de conexão sem gerenciamento de definições de etiqueta, incluindo alguns tipos de conexão QR, respondem 422 `FEATURE_NOT_SUPPORTED`. Recusas do WhatsApp viram 422 `LABEL_OPERATION_REJECTED`. Limite: 30 escritas de definição de etiqueta por minuto por número. Header `Idempotency-Key` opcional. No tempo esgotado, 504 `LABEL_TIMEOUT` significa que a etiqueta pode ter sido criada.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "post_numbers_id_labels",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "O `id` de GET /v1/numbers, não o nome nem o telefone do número. Um id legado da instância também é aceito.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "wn_abc"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Opcional nas rotas de etiqueta e ignorado: o número alvo é sempre o segmento `{id}` do caminho. Este header não seleciona nem sobrescreve o número.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Opcional.** Torna a repetição segura: em 24 horas, a mesma chave com o mesmo corpo devolve a resposta 2xx armazenada (`Idempotent-Replayed: true`). Mesma chave com corpo diferente é 409 `IDEMPOTENCY_KEY_REUSED`; enquanto a primeira chamada ainda roda, 409 `IDEMPOTENCY_KEY_IN_USE`. Erros liberam a chave. Até 255 caracteres, sem caracteres de controle (400 `IDEMPOTENCY_KEY_INVALID`). Se o armazenamento estiver indisponível: 503 `IDEMPOTENCY_UNAVAILABLE` com `Retry-After`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "label-write-2026-12-22"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppLabelCreateRequest"
+              },
+              "example": {
+                "name": "VIP",
+                "color": 7
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Etiqueta criada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppLabel"
+                },
+                "example": {
+                  "labelId": "22",
+                  "name": "VIP",
+                  "color": 7,
+                  "predefined": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED` (corpo estrito), `INVALID_BODY` (JSON malformado), `NOT_SUPPORTED_FOR_META` ou `IDEMPOTENCY_KEY_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Validation failed | Falha na validação",
+                  "code": "VALIDATION_FAILED",
+                  "details": {
+                    "fieldErrors": {
+                      "color": [
+                        "Number must be less than or equal to 19"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Header `x-api-key` ausente ou inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credencial não permitida: papel sem `messages:send` (`PERMISSION_DENIED`) ou número fora de uma concessão por número (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (messages:send).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Número não encontrado para esta credencial (`NUMBER_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found | Número não encontrado",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`WHATSAPP_INSTANCE_NOT_CONNECTED` (sessão não OPEN) ou conflito de idempotência (`IDEMPOTENCY_KEY_IN_USE` / `IDEMPOTENCY_KEY_REUSED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The number is not connected to WhatsApp | O número não está conectado ao WhatsApp | El número no está conectado a WhatsApp",
+                  "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`FEATURE_NOT_SUPPORTED` (tipo de conexão sem gerenciamento de definições de etiqueta) ou `LABEL_OPERATION_REJECTED` (o WhatsApp recusou a operação)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp rejected the label operation | O WhatsApp rejeitou a operação de etiqueta | WhatsApp rechazó la operación de etiqueta",
+                  "code": "LABEL_OPERATION_REJECTED",
+                  "details": {
+                    "status": 400
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED` (acima de 30 escritas de definição de etiqueta por minuto por número; `retryAfterSeconds` e `Retry-After`) ou `WHATSAPP_RATE_LIMITED` (o WhatsApp está limitando o número)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many label changes; try again in a moment | Muitas alterações de etiqueta; tente de novo em instantes | Demasiados cambios de etiqueta; intenta de nuevo en unos momentos",
+                  "code": "RATE_LIMITED",
+                  "retryAfterSeconds": 42
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno (`INTERNAL_ERROR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal error | Erro interno",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "O WhatsApp falhou a requisição (`WHATSAPP_UPSTREAM_ERROR`; `details.status` traz o status dele)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The WhatsApp provider request failed | A requisição ao provedor do WhatsApp falhou | La solicitud al proveedor de WhatsApp falló",
+                  "code": "WHATSAPP_UPSTREAM_ERROR",
+                  "details": {
+                    "status": 503
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chave de sessão não configurada (`WHATSAPP_SESSION_KEY_MISSING`) ou verificação de idempotência indisponível (`IDEMPOTENCY_UNAVAILABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Session key not configured for this number | Chave de sessão não configurada para este número | Clave de sesión no configurada para este número",
+                  "code": "WHATSAPP_SESSION_KEY_MISSING"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`LABEL_TIMEOUT`: o WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada. Verifique antes de tentar de novo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp did not confirm the label operation in time; it may have been applied | O WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada | WhatsApp no confirmó la operación de etiqueta a tiempo; puede haberse aplicado",
+                  "code": "LABEL_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/labels/{labelId}": {
+      "patch": {
+        "summary": "Editar uma etiqueta do WhatsApp",
+        "description": "Renomeia uma etiqueta, muda a cor ou ambos. Envie pelo menos um de `name` (sem espaços nas pontas, de 1 a 100 caracteres) ou `color` (inteiro de 0 a 19); um corpo vazio ou campos desconhecidos respondem 400 `VALIDATION_FAILED`. Responde 200 com o DTO da etiqueta atualizada. 404 `LABEL_NOT_FOUND` quando a etiqueta não existe neste número. Etiquetas predefinidas aparecem com `predefined: true`; o WhatsApp decide se elas podem ser editadas, e uma recusa vira 422 `LABEL_OPERATION_REJECTED`. Exige `messages:send`. Números oficiais (Meta) respondem 400 `NOT_SUPPORTED_FOR_META`; tipos de conexão sem gerenciamento de definições de etiqueta respondem 422 `FEATURE_NOT_SUPPORTED`. Limite: 30 escritas de definição de etiqueta por minuto por número. Header `Idempotency-Key` opcional.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "patch_numbers_id_labels_labelid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "O `id` de GET /v1/numbers, não o nome nem o telefone do número. Um id legado da instância também é aceito.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "wn_abc"
+          },
+          {
+            "name": "labelId",
+            "in": "path",
+            "required": true,
+            "description": "Id da etiqueta, com escopo neste número. Decodificado percentualmente; de 1 a 128 caracteres de `A-Z`, `a-z`, `0-9`, `_`, `.`, `:` e `-`; `.` e `..` são inválidos (`400 INVALID_LABEL_ID`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "22"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Opcional nas rotas de etiqueta e ignorado: o número alvo é sempre o segmento `{id}` do caminho. Este header não seleciona nem sobrescreve o número.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Opcional.** Torna a repetição segura: em 24 horas, a mesma chave com o mesmo corpo devolve a resposta 2xx armazenada (`Idempotent-Replayed: true`). Mesma chave com corpo diferente é 409 `IDEMPOTENCY_KEY_REUSED`; enquanto a primeira chamada ainda roda, 409 `IDEMPOTENCY_KEY_IN_USE`. Erros liberam a chave. Até 255 caracteres, sem caracteres de controle (400 `IDEMPOTENCY_KEY_INVALID`). Se o armazenamento estiver indisponível: 503 `IDEMPOTENCY_UNAVAILABLE` com `Retry-After`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "label-write-2026-12-22"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppLabelUpdateRequest"
+              },
+              "example": {
+                "name": "VIP 2",
+                "color": 3
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Etiqueta atualizada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppLabel"
+                },
+                "example": {
+                  "labelId": "22",
+                  "name": "VIP 2",
+                  "color": 3,
+                  "predefined": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED` (corpo estrito; pelo menos um campo), `INVALID_BODY`, `INVALID_LABEL_ID`, `NOT_SUPPORTED_FOR_META` ou `IDEMPOTENCY_KEY_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The labelId in the path is not a valid label id | O labelId no caminho não é um id de etiqueta válido | El labelId en la ruta no es un id de etiqueta válido",
+                  "code": "INVALID_LABEL_ID"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Header `x-api-key` ausente ou inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credencial não permitida: papel sem `messages:send` (`PERMISSION_DENIED`) ou número fora de uma concessão por número (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (messages:send).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND` (o número do caminho não é seu) ou `LABEL_NOT_FOUND` (não há essa etiqueta neste número)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Label not found | Etiqueta não encontrada | Etiqueta no encontrada",
+                  "code": "LABEL_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`WHATSAPP_INSTANCE_NOT_CONNECTED` (sessão não OPEN) ou conflito de idempotência (`IDEMPOTENCY_KEY_IN_USE` / `IDEMPOTENCY_KEY_REUSED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The number is not connected to WhatsApp | O número não está conectado ao WhatsApp | El número no está conectado a WhatsApp",
+                  "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`FEATURE_NOT_SUPPORTED` (tipo de conexão sem gerenciamento de definições de etiqueta) ou `LABEL_OPERATION_REJECTED` (o WhatsApp recusou a operação)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp rejected the label operation | O WhatsApp rejeitou a operação de etiqueta | WhatsApp rechazó la operación de etiqueta",
+                  "code": "LABEL_OPERATION_REJECTED",
+                  "details": {
+                    "status": 400
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED` (acima de 30 escritas de definição de etiqueta por minuto por número; `retryAfterSeconds` e `Retry-After`) ou `WHATSAPP_RATE_LIMITED` (o WhatsApp está limitando o número)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many label changes; try again in a moment | Muitas alterações de etiqueta; tente de novo em instantes | Demasiados cambios de etiqueta; intenta de nuevo en unos momentos",
+                  "code": "RATE_LIMITED",
+                  "retryAfterSeconds": 42
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno (`INTERNAL_ERROR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal error | Erro interno",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "O WhatsApp falhou a requisição (`WHATSAPP_UPSTREAM_ERROR`; `details.status` traz o status dele)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The WhatsApp provider request failed | A requisição ao provedor do WhatsApp falhou | La solicitud al proveedor de WhatsApp falló",
+                  "code": "WHATSAPP_UPSTREAM_ERROR",
+                  "details": {
+                    "status": 503
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chave de sessão não configurada (`WHATSAPP_SESSION_KEY_MISSING`) ou verificação de idempotência indisponível (`IDEMPOTENCY_UNAVAILABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Session key not configured for this number | Chave de sessão não configurada para este número | Clave de sesión no configurada para este número",
+                  "code": "WHATSAPP_SESSION_KEY_MISSING"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`LABEL_TIMEOUT`: o WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada. Verifique antes de tentar de novo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp did not confirm the label operation in time; it may have been applied | O WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada | WhatsApp no confirmó la operación de etiqueta a tiempo; puede haberse aplicado",
+                  "code": "LABEL_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Apagar uma etiqueta do WhatsApp (destrutiva)",
+        "description": "Apaga uma etiqueta da conta do WhatsApp e a remove de toda conversa e mensagem que a usava. Irreversível e destrutiva: uma chave configurada para bloquear operações destrutivas responde 403 `DESTRUCTIVE_OPERATIONS_BLOCKED`. Sem corpo. Responde 200 com `{ deleted: true }`. 404 `LABEL_NOT_FOUND` quando a etiqueta não existe neste número; um apagamento repetido sem `Idempotency-Key` responde 404, enquanto a mesma chave dentro de 24 horas reproduz o 200 gravado. Exige `messages:send`. Números oficiais (Meta) respondem 400 `NOT_SUPPORTED_FOR_META`; tipos de conexão sem gerenciamento de definições de etiqueta respondem 422 `FEATURE_NOT_SUPPORTED`. Limite: 30 escritas de definição de etiqueta por minuto por número. Header `Idempotency-Key` opcional.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "delete_numbers_id_labels_labelid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "O `id` de GET /v1/numbers, não o nome nem o telefone do número. Um id legado da instância também é aceito.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "wn_abc"
+          },
+          {
+            "name": "labelId",
+            "in": "path",
+            "required": true,
+            "description": "Id da etiqueta, com escopo neste número. Decodificado percentualmente; de 1 a 128 caracteres de `A-Z`, `a-z`, `0-9`, `_`, `.`, `:` e `-`; `.` e `..` são inválidos (`400 INVALID_LABEL_ID`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "22"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Opcional nas rotas de etiqueta e ignorado: o número alvo é sempre o segmento `{id}` do caminho. Este header não seleciona nem sobrescreve o número.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Opcional.** Torna a repetição segura: em 24 horas, a mesma chave com o mesmo corpo devolve a resposta 2xx armazenada (`Idempotent-Replayed: true`). Mesma chave com corpo diferente é 409 `IDEMPOTENCY_KEY_REUSED`; enquanto a primeira chamada ainda roda, 409 `IDEMPOTENCY_KEY_IN_USE`. Erros liberam a chave. Até 255 caracteres, sem caracteres de controle (400 `IDEMPOTENCY_KEY_INVALID`). Se o armazenamento estiver indisponível: 503 `IDEMPOTENCY_UNAVAILABLE` com `Retry-After`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "label-write-2026-12-22"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Etiqueta apagada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "deleted"
+                  ],
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "deleted": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_LABEL_ID` ou `NOT_SUPPORTED_FOR_META`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The labelId in the path is not a valid label id | O labelId no caminho não é um id de etiqueta válido | El labelId en la ruta no es un id de etiqueta válido",
+                  "code": "INVALID_LABEL_ID"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Header `x-api-key` ausente ou inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credencial não permitida: papel sem `messages:send` (`PERMISSION_DENIED`), número fora de uma concessão por número (`NUMBER_NOT_IN_GRANT`) ou chave que bloqueia operações destrutivas (`DESTRUCTIVE_OPERATIONS_BLOCKED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This API key blocks destructive operations (delete, disconnect, archive, overwrite). Allow them on the key in the dashboard (API Keys), or use another key | Esta chave de API bloqueia operações destrutivas (apagar, desconectar, arquivar, sobrescrever). Libere na chave no painel (API Keys), ou use outra chave",
+                  "code": "DESTRUCTIVE_OPERATIONS_BLOCKED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND` (o número do caminho não é seu) ou `LABEL_NOT_FOUND` (não há essa etiqueta neste número)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Label not found | Etiqueta não encontrada | Etiqueta no encontrada",
+                  "code": "LABEL_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`WHATSAPP_INSTANCE_NOT_CONNECTED` (sessão não OPEN) ou conflito de idempotência (`IDEMPOTENCY_KEY_IN_USE` / `IDEMPOTENCY_KEY_REUSED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The number is not connected to WhatsApp | O número não está conectado ao WhatsApp | El número no está conectado a WhatsApp",
+                  "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`FEATURE_NOT_SUPPORTED` (tipo de conexão sem gerenciamento de definições de etiqueta) ou `LABEL_OPERATION_REJECTED` (o WhatsApp recusou a operação)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp rejected the label operation | O WhatsApp rejeitou a operação de etiqueta | WhatsApp rechazó la operación de etiqueta",
+                  "code": "LABEL_OPERATION_REJECTED",
+                  "details": {
+                    "status": 400
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED` (acima de 30 escritas de definição de etiqueta por minuto por número; `retryAfterSeconds` e `Retry-After`) ou `WHATSAPP_RATE_LIMITED` (o WhatsApp está limitando o número)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many label changes; try again in a moment | Muitas alterações de etiqueta; tente de novo em instantes | Demasiados cambios de etiqueta; intenta de nuevo en unos momentos",
+                  "code": "RATE_LIMITED",
+                  "retryAfterSeconds": 42
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno (`INTERNAL_ERROR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal error | Erro interno",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "O WhatsApp falhou a requisição (`WHATSAPP_UPSTREAM_ERROR`; `details.status` traz o status dele)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The WhatsApp provider request failed | A requisição ao provedor do WhatsApp falhou | La solicitud al proveedor de WhatsApp falló",
+                  "code": "WHATSAPP_UPSTREAM_ERROR",
+                  "details": {
+                    "status": 503
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chave de sessão não configurada (`WHATSAPP_SESSION_KEY_MISSING`) ou verificação de idempotência indisponível (`IDEMPOTENCY_UNAVAILABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Session key not configured for this number | Chave de sessão não configurada para este número | Clave de sesión no configurada para este número",
+                  "code": "WHATSAPP_SESSION_KEY_MISSING"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`LABEL_TIMEOUT`: o WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada. Verifique antes de tentar de novo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp did not confirm the label operation in time; it may have been applied | O WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada | WhatsApp no confirmó la operación de etiqueta a tiempo; puede haberse aplicado",
+                  "code": "LABEL_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/chats/{jid}/labels": {
+      "get": {
+        "summary": "Ler de volta as etiquetas conhecidas de uma conversa",
+        "description": "Devolve as etiquetas conhecidas de uma conversa a partir do estado local da Pilot Status. Não faz chamada ao provedor e não recebe corpo. A conversa precisa estar armazenada para este número; senão 404 `CHAT_NOT_FOUND`. Responde 200 com `{ labels: [{ labelId, name, color, predefined, knownSince }], asOf }`, ordenado por `labelId` crescente. Cada `knownSince` é quando o vínculo foi gravado pela primeira vez e `asOf` é o instante do retrato local. Os vínculos começam vazios quando as etiquetas são ativadas e refletem só escritas pela API e mudanças de etiqueta aprendidas do celular desde então: uma lista vazia não prova que a conversa não tem etiquetas no WhatsApp. Exige `chat:read`. Números oficiais (Meta) respondem 400 `NOT_SUPPORTED_FOR_META`; tipos de conexão sem etiquetas de conversa respondem 422 `FEATURE_NOT_SUPPORTED`. Não emite evento de webhook.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "get_numbers_id_chats_jid_labels",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "O `id` de GET /v1/numbers, não o nome nem o telefone do número. Um id legado da instância também é aceito.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "wn_abc"
+          },
+          {
+            "name": "jid",
+            "in": "path",
+            "required": true,
+            "description": "Conversa: um telefone E.164, um participantId, ou um JID codificado na URL terminado em `@s.whatsapp.net`, `@g.us` ou `@lid` (`@` como `%40`, `+` como `%2B`). Valores inválidos respondem `400 INVALID_JID`.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "5511999990000%40s.whatsapp.net"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Opcional nas rotas de etiqueta e ignorado: o número alvo é sempre o segmento `{id}` do caminho. Este header não seleciona nem sobrescreve o número.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Etiquetas conhecidas na conversa e instante do retrato",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppLabelReadBackResponse"
+                },
+                "example": {
+                  "labels": [
+                    {
+                      "labelId": "1",
+                      "name": "New customer",
+                      "color": 1,
+                      "predefined": true,
+                      "knownSince": "2026-12-22T17:30:00.000Z"
+                    }
+                  ],
+                  "asOf": "2026-12-22T18:00:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JID` ou `NOT_SUPPORTED_FOR_META`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The chat in the path must be an E.164 phone, a participantId, a group id or a jid ending in @s.whatsapp.net, @g.us or @lid | O chat no caminho deve ser um telefone E.164, um participantId, um id de grupo ou um jid terminado em @s.whatsapp.net, @g.us ou @lid | El chat en la ruta debe ser un teléfono E.164, un participantId, un id de grupo o un jid terminado en @s.whatsapp.net, @g.us o @lid",
+                  "code": "INVALID_JID"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Header `x-api-key` ausente ou inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credencial não permitida: papel sem `chat:read` (`PERMISSION_DENIED`) ou número fora de uma concessão por número (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (chat:read).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND` (o número do caminho não é seu) ou `CHAT_NOT_FOUND` (nenhuma conversa armazenada para este número)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Chat not found | Conversa não encontrada | Chat no encontrado",
+                  "code": "CHAT_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Número não conectado (`WHATSAPP_INSTANCE_NOT_CONNECTED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The number is not connected to WhatsApp | O número não está conectado ao WhatsApp | El número no está conectado a WhatsApp",
+                  "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`FEATURE_NOT_SUPPORTED` (tipo de conexão sem esta operação de etiqueta)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp labels are not supported for this number's connection type | Etiquetas do WhatsApp não são suportadas para o tipo de conexão deste número | Las etiquetas de WhatsApp no son compatibles con el tipo de conexión de este número",
+                  "code": "FEATURE_NOT_SUPPORTED"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno (`INTERNAL_ERROR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal error | Erro interno",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/chats/{jid}/labels/{labelId}": {
+      "post": {
+        "summary": "Anexar uma etiqueta a uma conversa",
+        "description": "Anexa uma etiqueta a uma conversa no número. Sem corpo. `{jid}` aceita um telefone E.164, um participantId, ou um JID codificado na URL `@s.whatsapp.net`, `@g.us` ou `@lid`. Responde 200 com `{ attached: true }`. A conversa não precisa existir na Pilot Status. Chamadas repetidas são aceitas e não emitem eventos duplicados. Exige `messages:send`. Números oficiais (Meta) respondem 400 `NOT_SUPPORTED_FOR_META`; tipos de conexão sem etiquetas de conversa respondem 422 `FEATURE_NOT_SUPPORTED`. Recusas do WhatsApp viram 422 `LABEL_OPERATION_REJECTED`. Limite: 120 vínculos de conversa e mensagem por minuto por número. Header `Idempotency-Key` opcional. No sucesso, um vínculo novo emite `chat.label.added`.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "post_numbers_id_chats_jid_labels_labelid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "O `id` de GET /v1/numbers, não o nome nem o telefone do número. Um id legado da instância também é aceito.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "wn_abc"
+          },
+          {
+            "name": "jid",
+            "in": "path",
+            "required": true,
+            "description": "Conversa: um telefone E.164, um participantId, ou um JID codificado na URL terminado em `@s.whatsapp.net`, `@g.us` ou `@lid` (`@` como `%40`, `+` como `%2B`). Valores inválidos respondem `400 INVALID_JID`.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "5511999990000%40s.whatsapp.net"
+          },
+          {
+            "name": "labelId",
+            "in": "path",
+            "required": true,
+            "description": "Id da etiqueta, com escopo neste número. Decodificado percentualmente; de 1 a 128 caracteres de `A-Z`, `a-z`, `0-9`, `_`, `.`, `:` e `-`; `.` e `..` são inválidos (`400 INVALID_LABEL_ID`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "22"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Opcional nas rotas de etiqueta e ignorado: o número alvo é sempre o segmento `{id}` do caminho. Este header não seleciona nem sobrescreve o número.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Opcional.** Torna a repetição segura: em 24 horas, a mesma chave com o mesmo corpo devolve a resposta 2xx armazenada (`Idempotent-Replayed: true`). Mesma chave com corpo diferente é 409 `IDEMPOTENCY_KEY_REUSED`; enquanto a primeira chamada ainda roda, 409 `IDEMPOTENCY_KEY_IN_USE`. Erros liberam a chave. Até 255 caracteres, sem caracteres de controle (400 `IDEMPOTENCY_KEY_INVALID`). Se o armazenamento estiver indisponível: 503 `IDEMPOTENCY_UNAVAILABLE` com `Retry-After`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "label-write-2026-12-22"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Etiqueta anexada à conversa",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "attached"
+                  ],
+                  "properties": {
+                    "attached": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "attached": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JID`, `INVALID_LABEL_ID`, `NOT_SUPPORTED_FOR_META` ou `IDEMPOTENCY_KEY_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The chat in the path must be an E.164 phone, a participantId, a group id or a jid ending in @s.whatsapp.net, @g.us or @lid | O chat no caminho deve ser um telefone E.164, um participantId, um id de grupo ou um jid terminado em @s.whatsapp.net, @g.us ou @lid | El chat en la ruta debe ser un teléfono E.164, un participantId, un id de grupo o un jid terminado en @s.whatsapp.net, @g.us o @lid",
+                  "code": "INVALID_JID"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Header `x-api-key` ausente ou inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credencial não permitida: papel sem `messages:send` (`PERMISSION_DENIED`) ou número fora de uma concessão por número (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (messages:send).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Número não encontrado para esta credencial (`NUMBER_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found | Número não encontrado",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`WHATSAPP_INSTANCE_NOT_CONNECTED` (sessão não OPEN) ou conflito de idempotência (`IDEMPOTENCY_KEY_IN_USE` / `IDEMPOTENCY_KEY_REUSED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The number is not connected to WhatsApp | O número não está conectado ao WhatsApp | El número no está conectado a WhatsApp",
+                  "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`FEATURE_NOT_SUPPORTED` (tipo de conexão sem etiquetas de conversa) ou `LABEL_OPERATION_REJECTED` (o WhatsApp recusou a operação)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp rejected the label operation | O WhatsApp rejeitou a operação de etiqueta | WhatsApp rechazó la operación de etiqueta",
+                  "code": "LABEL_OPERATION_REJECTED",
+                  "details": {
+                    "status": 400
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED` (acima de 120 vínculos de conversa e mensagem por minuto por número; `retryAfterSeconds` e `Retry-After`) ou `WHATSAPP_RATE_LIMITED` (o WhatsApp está limitando o número)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many label changes; try again in a moment | Muitas alterações de etiqueta; tente de novo em instantes | Demasiados cambios de etiqueta; intenta de nuevo en unos momentos",
+                  "code": "RATE_LIMITED",
+                  "retryAfterSeconds": 42
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno (`INTERNAL_ERROR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal error | Erro interno",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "O WhatsApp falhou a requisição (`WHATSAPP_UPSTREAM_ERROR`; `details.status` traz o status dele)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The WhatsApp provider request failed | A requisição ao provedor do WhatsApp falhou | La solicitud al proveedor de WhatsApp falló",
+                  "code": "WHATSAPP_UPSTREAM_ERROR",
+                  "details": {
+                    "status": 503
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chave de sessão não configurada (`WHATSAPP_SESSION_KEY_MISSING`) ou verificação de idempotência indisponível (`IDEMPOTENCY_UNAVAILABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Session key not configured for this number | Chave de sessão não configurada para este número | Clave de sesión no configurada para este número",
+                  "code": "WHATSAPP_SESSION_KEY_MISSING"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`LABEL_TIMEOUT`: o WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada. Verifique antes de tentar de novo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp did not confirm the label operation in time; it may have been applied | O WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada | WhatsApp no confirmó la operación de etiqueta a tiempo; puede haberse aplicado",
+                  "code": "LABEL_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Desanexar uma etiqueta de uma conversa",
+        "description": "Remove uma etiqueta de uma conversa no número. Sem corpo. `{jid}` aceita um telefone E.164, um participantId, ou um JID codificado na URL `@s.whatsapp.net`, `@g.us` ou `@lid`. Reversível e não é uma operação destrutiva. Responde 200 com `{ attached: false }`. Exige `messages:send`. Números oficiais (Meta) respondem 400 `NOT_SUPPORTED_FOR_META`; tipos de conexão sem etiquetas de conversa respondem 422 `FEATURE_NOT_SUPPORTED`. Recusas do WhatsApp viram 422 `LABEL_OPERATION_REJECTED`. Limite: 120 vínculos de conversa e mensagem por minuto por número. Header `Idempotency-Key` opcional. A remoção de um vínculo conhecido emite `chat.label.removed`.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "delete_numbers_id_chats_jid_labels_labelid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "O `id` de GET /v1/numbers, não o nome nem o telefone do número. Um id legado da instância também é aceito.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "wn_abc"
+          },
+          {
+            "name": "jid",
+            "in": "path",
+            "required": true,
+            "description": "Conversa: um telefone E.164, um participantId, ou um JID codificado na URL terminado em `@s.whatsapp.net`, `@g.us` ou `@lid` (`@` como `%40`, `+` como `%2B`). Valores inválidos respondem `400 INVALID_JID`.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "5511999990000%40s.whatsapp.net"
+          },
+          {
+            "name": "labelId",
+            "in": "path",
+            "required": true,
+            "description": "Id da etiqueta, com escopo neste número. Decodificado percentualmente; de 1 a 128 caracteres de `A-Z`, `a-z`, `0-9`, `_`, `.`, `:` e `-`; `.` e `..` são inválidos (`400 INVALID_LABEL_ID`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "22"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Opcional nas rotas de etiqueta e ignorado: o número alvo é sempre o segmento `{id}` do caminho. Este header não seleciona nem sobrescreve o número.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Opcional.** Torna a repetição segura: em 24 horas, a mesma chave com o mesmo corpo devolve a resposta 2xx armazenada (`Idempotent-Replayed: true`). Mesma chave com corpo diferente é 409 `IDEMPOTENCY_KEY_REUSED`; enquanto a primeira chamada ainda roda, 409 `IDEMPOTENCY_KEY_IN_USE`. Erros liberam a chave. Até 255 caracteres, sem caracteres de controle (400 `IDEMPOTENCY_KEY_INVALID`). Se o armazenamento estiver indisponível: 503 `IDEMPOTENCY_UNAVAILABLE` com `Retry-After`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "label-write-2026-12-22"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Etiqueta desanexada da conversa",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "attached"
+                  ],
+                  "properties": {
+                    "attached": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "attached": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_JID`, `INVALID_LABEL_ID`, `NOT_SUPPORTED_FOR_META` ou `IDEMPOTENCY_KEY_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The chat in the path must be an E.164 phone, a participantId, a group id or a jid ending in @s.whatsapp.net, @g.us or @lid | O chat no caminho deve ser um telefone E.164, um participantId, um id de grupo ou um jid terminado em @s.whatsapp.net, @g.us ou @lid | El chat en la ruta debe ser un teléfono E.164, un participantId, un id de grupo o un jid terminado en @s.whatsapp.net, @g.us o @lid",
+                  "code": "INVALID_JID"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Header `x-api-key` ausente ou inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credencial não permitida: papel sem `messages:send` (`PERMISSION_DENIED`) ou número fora de uma concessão por número (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (messages:send).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Número não encontrado para esta credencial (`NUMBER_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found | Número não encontrado",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`WHATSAPP_INSTANCE_NOT_CONNECTED` (sessão não OPEN) ou conflito de idempotência (`IDEMPOTENCY_KEY_IN_USE` / `IDEMPOTENCY_KEY_REUSED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The number is not connected to WhatsApp | O número não está conectado ao WhatsApp | El número no está conectado a WhatsApp",
+                  "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`FEATURE_NOT_SUPPORTED` (tipo de conexão sem etiquetas de conversa) ou `LABEL_OPERATION_REJECTED` (o WhatsApp recusou a operação)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp rejected the label operation | O WhatsApp rejeitou a operação de etiqueta | WhatsApp rechazó la operación de etiqueta",
+                  "code": "LABEL_OPERATION_REJECTED",
+                  "details": {
+                    "status": 400
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED` (acima de 120 vínculos de conversa e mensagem por minuto por número; `retryAfterSeconds` e `Retry-After`) ou `WHATSAPP_RATE_LIMITED` (o WhatsApp está limitando o número)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many label changes; try again in a moment | Muitas alterações de etiqueta; tente de novo em instantes | Demasiados cambios de etiqueta; intenta de nuevo en unos momentos",
+                  "code": "RATE_LIMITED",
+                  "retryAfterSeconds": 42
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno (`INTERNAL_ERROR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal error | Erro interno",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "O WhatsApp falhou a requisição (`WHATSAPP_UPSTREAM_ERROR`; `details.status` traz o status dele)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The WhatsApp provider request failed | A requisição ao provedor do WhatsApp falhou | La solicitud al proveedor de WhatsApp falló",
+                  "code": "WHATSAPP_UPSTREAM_ERROR",
+                  "details": {
+                    "status": 503
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chave de sessão não configurada (`WHATSAPP_SESSION_KEY_MISSING`) ou verificação de idempotência indisponível (`IDEMPOTENCY_UNAVAILABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Session key not configured for this number | Chave de sessão não configurada para este número | Clave de sesión no configurada para este número",
+                  "code": "WHATSAPP_SESSION_KEY_MISSING"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`LABEL_TIMEOUT`: o WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada. Verifique antes de tentar de novo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp did not confirm the label operation in time; it may have been applied | O WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada | WhatsApp no confirmó la operación de etiqueta a tiempo; puede haberse aplicado",
+                  "code": "LABEL_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/messages/{messageId}/labels": {
+      "get": {
+        "summary": "Ler de volta as etiquetas conhecidas de uma mensagem",
+        "description": "Devolve as etiquetas conhecidas de uma mensagem a partir do estado local da Pilot Status. Não faz chamada ao provedor e não recebe corpo. `{messageId}` aceita o id de mensagem da Pilot Status, o id do WhatsApp ou o `Message.id` de saída; mensagens desconhecidas, mensagens de outro número e números RELAY_ONLY sem mensagem armazenada respondem 404 `MESSAGE_NOT_FOUND`. Responde 200 com `{ labels: [{ labelId, name, color, predefined, knownSince }], asOf }`, ordenado por `labelId` crescente. Cada `knownSince` é quando o vínculo foi gravado pela primeira vez e `asOf` é o instante do retrato local. Os vínculos começam vazios quando as etiquetas são ativadas e refletem só escritas pela API e mudanças de etiqueta aprendidas do celular desde então: uma lista vazia não prova que a mensagem não tem etiquetas no WhatsApp. Exige `chat:read`. Números oficiais (Meta) respondem 400 `NOT_SUPPORTED_FOR_META`; tipos de conexão sem etiquetas de mensagem respondem 422 `FEATURE_NOT_SUPPORTED`. Não emite evento de webhook.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "get_numbers_id_messages_messageid_labels",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "O `id` de GET /v1/numbers, não o nome nem o telefone do número. Um id legado da instância também é aceito.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "wn_abc"
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "description": "Mensagem: o id de mensagem da Pilot Status, o id do WhatsApp ou o `Message.id` de saída, resolvido para uma mensagem armazenada do número do caminho. Decodificado percentualmente; de 1 a 256 caracteres; sem espaços, caracteres de controle ou `/` (`400 INVALID_MESSAGE_ID`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cmsg_abc"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Opcional nas rotas de etiqueta e ignorado: o número alvo é sempre o segmento `{id}` do caminho. Este header não seleciona nem sobrescreve o número.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Etiquetas conhecidas na mensagem e instante do retrato",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppLabelReadBackResponse"
+                },
+                "example": {
+                  "labels": [
+                    {
+                      "labelId": "1",
+                      "name": "New customer",
+                      "color": 1,
+                      "predefined": true,
+                      "knownSince": "2026-12-22T17:30:00.000Z"
+                    }
+                  ],
+                  "asOf": "2026-12-22T18:00:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_MESSAGE_ID` ou `NOT_SUPPORTED_FOR_META`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The message id in the path is not valid | O id da mensagem no caminho não é válido | El id del mensaje en la ruta no es válido",
+                  "code": "INVALID_MESSAGE_ID"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Header `x-api-key` ausente ou inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credencial não permitida: papel sem `chat:read` (`PERMISSION_DENIED`) ou número fora de uma concessão por número (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (chat:read).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND` (o número do caminho não é seu) ou `MESSAGE_NOT_FOUND` (não é uma mensagem armazenada deste número; RELAY_ONLY responde o mesmo)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Message not found | Mensagem não encontrada | Mensaje no encontrado",
+                  "code": "MESSAGE_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Número não conectado (`WHATSAPP_INSTANCE_NOT_CONNECTED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The number is not connected to WhatsApp | O número não está conectado ao WhatsApp | El número no está conectado a WhatsApp",
+                  "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`FEATURE_NOT_SUPPORTED` (tipo de conexão sem esta operação de etiqueta)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp labels are not supported for this number's connection type | Etiquetas do WhatsApp não são suportadas para o tipo de conexão deste número | Las etiquetas de WhatsApp no son compatibles con el tipo de conexión de este número",
+                  "code": "FEATURE_NOT_SUPPORTED"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno (`INTERNAL_ERROR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal error | Erro interno",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/messages/{messageId}/labels/{labelId}": {
+      "post": {
+        "summary": "Anexar uma etiqueta a uma mensagem",
+        "description": "Anexa uma etiqueta a uma mensagem do número. Sem corpo. `{messageId}` aceita o id de mensagem da Pilot Status, o id do WhatsApp ou o `Message.id` de saída, resolvido para uma mensagem armazenada do número do caminho. Responde 200 com `{ attached: true }`. 404 `MESSAGE_NOT_FOUND` quando a mensagem é desconhecida para este número (RELAY_ONLY responde o mesmo); 409 `MESSAGE_NOT_LABELABLE` quando a mensagem não tem id do WhatsApp ou conversa para etiquetar. Chamadas repetidas são aceitas e não emitem eventos duplicados. Exige `messages:send`. Números oficiais (Meta) respondem 400 `NOT_SUPPORTED_FOR_META`; tipos de conexão sem etiquetas de mensagem respondem 422 `FEATURE_NOT_SUPPORTED`. Recusas do WhatsApp viram 422 `LABEL_OPERATION_REJECTED`. Limite: 120 vínculos de conversa e mensagem por minuto por número. Header `Idempotency-Key` opcional. No sucesso, um vínculo novo emite `message.label.added`.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "post_numbers_id_messages_messageid_labels_labelid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "O `id` de GET /v1/numbers, não o nome nem o telefone do número. Um id legado da instância também é aceito.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "wn_abc"
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "description": "Mensagem: o id de mensagem da Pilot Status, o id do WhatsApp ou o `Message.id` de saída, resolvido para uma mensagem armazenada do número do caminho. Decodificado percentualmente; de 1 a 256 caracteres; sem espaços, caracteres de controle ou `/` (`400 INVALID_MESSAGE_ID`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cmsg_abc"
+          },
+          {
+            "name": "labelId",
+            "in": "path",
+            "required": true,
+            "description": "Id da etiqueta, com escopo neste número. Decodificado percentualmente; de 1 a 128 caracteres de `A-Z`, `a-z`, `0-9`, `_`, `.`, `:` e `-`; `.` e `..` são inválidos (`400 INVALID_LABEL_ID`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "22"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Opcional nas rotas de etiqueta e ignorado: o número alvo é sempre o segmento `{id}` do caminho. Este header não seleciona nem sobrescreve o número.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Opcional.** Torna a repetição segura: em 24 horas, a mesma chave com o mesmo corpo devolve a resposta 2xx armazenada (`Idempotent-Replayed: true`). Mesma chave com corpo diferente é 409 `IDEMPOTENCY_KEY_REUSED`; enquanto a primeira chamada ainda roda, 409 `IDEMPOTENCY_KEY_IN_USE`. Erros liberam a chave. Até 255 caracteres, sem caracteres de controle (400 `IDEMPOTENCY_KEY_INVALID`). Se o armazenamento estiver indisponível: 503 `IDEMPOTENCY_UNAVAILABLE` com `Retry-After`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "label-write-2026-12-22"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Etiqueta anexada à mensagem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "attached"
+                  ],
+                  "properties": {
+                    "attached": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "attached": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_MESSAGE_ID`, `INVALID_LABEL_ID`, `NOT_SUPPORTED_FOR_META` ou `IDEMPOTENCY_KEY_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The message id in the path is not valid | O id da mensagem no caminho não é válido | El id del mensaje en la ruta no es válido",
+                  "code": "INVALID_MESSAGE_ID"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Header `x-api-key` ausente ou inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credencial não permitida: papel sem `messages:send` (`PERMISSION_DENIED`) ou número fora de uma concessão por número (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (messages:send).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND` (o número do caminho não é seu) ou `MESSAGE_NOT_FOUND` (não é uma mensagem armazenada deste número; RELAY_ONLY responde o mesmo)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Message not found | Mensagem não encontrada | Mensaje no encontrado",
+                  "code": "MESSAGE_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`MESSAGE_NOT_LABELABLE` (ainda sem id do WhatsApp ou conversa), `WHATSAPP_INSTANCE_NOT_CONNECTED` ou conflito de idempotência (`IDEMPOTENCY_KEY_IN_USE` / `IDEMPOTENCY_KEY_REUSED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This message has no WhatsApp id yet or no chat to label; labels apply to messages already sent or received | Esta mensagem ainda não tem id do WhatsApp ou conversa para etiquetar; etiquetas valem para mensagens já enviadas ou recebidas | Este mensaje aún no tiene id de WhatsApp o chat para etiquetar; las etiquetas aplican a mensajes ya enviados o recibidos",
+                  "code": "MESSAGE_NOT_LABELABLE"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`FEATURE_NOT_SUPPORTED` (tipo de conexão sem etiquetas de mensagem) ou `LABEL_OPERATION_REJECTED` (o WhatsApp recusou a operação)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp rejected the label operation | O WhatsApp rejeitou a operação de etiqueta | WhatsApp rechazó la operación de etiqueta",
+                  "code": "LABEL_OPERATION_REJECTED",
+                  "details": {
+                    "status": 400
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED` (acima de 120 vínculos de conversa e mensagem por minuto por número; `retryAfterSeconds` e `Retry-After`) ou `WHATSAPP_RATE_LIMITED` (o WhatsApp está limitando o número)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many label changes; try again in a moment | Muitas alterações de etiqueta; tente de novo em instantes | Demasiados cambios de etiqueta; intenta de nuevo en unos momentos",
+                  "code": "RATE_LIMITED",
+                  "retryAfterSeconds": 42
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno (`INTERNAL_ERROR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal error | Erro interno",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "O WhatsApp falhou a requisição (`WHATSAPP_UPSTREAM_ERROR`; `details.status` traz o status dele)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The WhatsApp provider request failed | A requisição ao provedor do WhatsApp falhou | La solicitud al proveedor de WhatsApp falló",
+                  "code": "WHATSAPP_UPSTREAM_ERROR",
+                  "details": {
+                    "status": 503
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chave de sessão não configurada (`WHATSAPP_SESSION_KEY_MISSING`) ou verificação de idempotência indisponível (`IDEMPOTENCY_UNAVAILABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Session key not configured for this number | Chave de sessão não configurada para este número | Clave de sesión no configurada para este número",
+                  "code": "WHATSAPP_SESSION_KEY_MISSING"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`LABEL_TIMEOUT`: o WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada. Verifique antes de tentar de novo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp did not confirm the label operation in time; it may have been applied | O WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada | WhatsApp no confirmó la operación de etiqueta a tiempo; puede haberse aplicado",
+                  "code": "LABEL_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Desanexar uma etiqueta de uma mensagem",
+        "description": "Remove uma etiqueta de uma mensagem do número. Sem corpo. `{messageId}` aceita o id de mensagem da Pilot Status, o id do WhatsApp ou o `Message.id` de saída, resolvido para uma mensagem armazenada do número do caminho. Reversível e não é uma operação destrutiva. Responde 200 com `{ attached: false }`. 404 `MESSAGE_NOT_FOUND` quando a mensagem é desconhecida para este número; 409 `MESSAGE_NOT_LABELABLE` quando a mensagem não tem id do WhatsApp ou conversa para etiquetar. Exige `messages:send`. Números oficiais (Meta) respondem 400 `NOT_SUPPORTED_FOR_META`; tipos de conexão sem etiquetas de mensagem respondem 422 `FEATURE_NOT_SUPPORTED`. Recusas do WhatsApp viram 422 `LABEL_OPERATION_REJECTED`. Limite: 120 vínculos de conversa e mensagem por minuto por número. Header `Idempotency-Key` opcional. A remoção de um vínculo conhecido emite `message.label.removed`.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "delete_numbers_id_messages_messageid_labels_labelid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "O `id` de GET /v1/numbers, não o nome nem o telefone do número. Um id legado da instância também é aceito.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "wn_abc"
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "description": "Mensagem: o id de mensagem da Pilot Status, o id do WhatsApp ou o `Message.id` de saída, resolvido para uma mensagem armazenada do número do caminho. Decodificado percentualmente; de 1 a 256 caracteres; sem espaços, caracteres de controle ou `/` (`400 INVALID_MESSAGE_ID`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cmsg_abc"
+          },
+          {
+            "name": "labelId",
+            "in": "path",
+            "required": true,
+            "description": "Id da etiqueta, com escopo neste número. Decodificado percentualmente; de 1 a 128 caracteres de `A-Z`, `a-z`, `0-9`, `_`, `.`, `:` e `-`; `.` e `..` são inválidos (`400 INVALID_LABEL_ID`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "22"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Opcional nas rotas de etiqueta e ignorado: o número alvo é sempre o segmento `{id}` do caminho. Este header não seleciona nem sobrescreve o número.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "**Opcional.** Torna a repetição segura: em 24 horas, a mesma chave com o mesmo corpo devolve a resposta 2xx armazenada (`Idempotent-Replayed: true`). Mesma chave com corpo diferente é 409 `IDEMPOTENCY_KEY_REUSED`; enquanto a primeira chamada ainda roda, 409 `IDEMPOTENCY_KEY_IN_USE`. Erros liberam a chave. Até 255 caracteres, sem caracteres de controle (400 `IDEMPOTENCY_KEY_INVALID`). Se o armazenamento estiver indisponível: 503 `IDEMPOTENCY_UNAVAILABLE` com `Retry-After`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "example": "label-write-2026-12-22"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Etiqueta desanexada da mensagem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "attached"
+                  ],
+                  "properties": {
+                    "attached": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "attached": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_MESSAGE_ID`, `INVALID_LABEL_ID`, `NOT_SUPPORTED_FOR_META` ou `IDEMPOTENCY_KEY_INVALID`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The message id in the path is not valid | O id da mensagem no caminho não é válido | El id del mensaje en la ruta no es válido",
+                  "code": "INVALID_MESSAGE_ID"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Header `x-api-key` ausente ou inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credencial não permitida: papel sem `messages:send` (`PERMISSION_DENIED`) ou número fora de uma concessão por número (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (messages:send).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND` (o número do caminho não é seu) ou `MESSAGE_NOT_FOUND` (não é uma mensagem armazenada deste número; RELAY_ONLY responde o mesmo)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Message not found | Mensagem não encontrada | Mensaje no encontrado",
+                  "code": "MESSAGE_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`MESSAGE_NOT_LABELABLE` (ainda sem id do WhatsApp ou conversa), `WHATSAPP_INSTANCE_NOT_CONNECTED` ou conflito de idempotência (`IDEMPOTENCY_KEY_IN_USE` / `IDEMPOTENCY_KEY_REUSED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This message has no WhatsApp id yet or no chat to label; labels apply to messages already sent or received | Esta mensagem ainda não tem id do WhatsApp ou conversa para etiquetar; etiquetas valem para mensagens já enviadas ou recebidas | Este mensaje aún no tiene id de WhatsApp o chat para etiquetar; las etiquetas aplican a mensajes ya enviados o recibidos",
+                  "code": "MESSAGE_NOT_LABELABLE"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`FEATURE_NOT_SUPPORTED` (tipo de conexão sem etiquetas de mensagem) ou `LABEL_OPERATION_REJECTED` (o WhatsApp recusou a operação)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp rejected the label operation | O WhatsApp rejeitou a operação de etiqueta | WhatsApp rechazó la operación de etiqueta",
+                  "code": "LABEL_OPERATION_REJECTED",
+                  "details": {
+                    "status": 400
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`RATE_LIMITED` (acima de 120 vínculos de conversa e mensagem por minuto por número; `retryAfterSeconds` e `Retry-After`) ou `WHATSAPP_RATE_LIMITED` (o WhatsApp está limitando o número)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "retryAfterSeconds": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many label changes; try again in a moment | Muitas alterações de etiqueta; tente de novo em instantes | Demasiados cambios de etiqueta; intenta de nuevo en unos momentos",
+                  "code": "RATE_LIMITED",
+                  "retryAfterSeconds": 42
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Erro interno (`INTERNAL_ERROR`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal error | Erro interno",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "O WhatsApp falhou a requisição (`WHATSAPP_UPSTREAM_ERROR`; `details.status` traz o status dele)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The WhatsApp provider request failed | A requisição ao provedor do WhatsApp falhou | La solicitud al proveedor de WhatsApp falló",
+                  "code": "WHATSAPP_UPSTREAM_ERROR",
+                  "details": {
+                    "status": 503
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Chave de sessão não configurada (`WHATSAPP_SESSION_KEY_MISSING`) ou verificação de idempotência indisponível (`IDEMPOTENCY_UNAVAILABLE`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Session key not configured for this number | Chave de sessão não configurada para este número | Clave de sesión no configurada para este número",
+                  "code": "WHATSAPP_SESSION_KEY_MISSING"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`LABEL_TIMEOUT`: o WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada. Verifique antes de tentar de novo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "WhatsApp did not confirm the label operation in time; it may have been applied | O WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada | WhatsApp no confirmó la operación de etiqueta a tiempo; puede haberse aplicado",
+                  "code": "LABEL_TIMEOUT"
                 }
               }
             }

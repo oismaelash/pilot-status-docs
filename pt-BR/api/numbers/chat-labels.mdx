@@ -1,0 +1,118 @@
+---
+title: "API de etiquetas de conversa"
+sidebarTitle: "Etiquetas de conversa"
+description: "Anexe, desanexe e leia de volta as etiquetas do WhatsApp de uma conversa em um número."
+mode: "wide"
+---
+
+# Etiquetas de conversa
+
+Anexe e desanexe uma etiqueta do WhatsApp em uma conversa, e leia de volta as etiquetas conhecidas dessa conversa. Todas as rotas ficam sob o caminho do número, funcionam só em **números QR** (números oficiais Meta respondem `400 NOT_SUPPORTED_FOR_META`) e compartilham a autenticação, os limites e os formatos de erro de [Etiquetas](/pt-BR/api/numbers/labels).
+
+`{jid}` aceita a mesma gramática de conversa de [Arquivar conversa](/pt-BR/api/numbers/archive-chat): um telefone E.164, um participantId do tenant, ou um JID completo `@s.whatsapp.net`, `@g.us` (grupos) ou `@lid`. Codifique `@` como `%40` e `+` como `%2B` na URL. Qualquer outro valor responde `400 INVALID_JID`.
+
+| Método | Caminho | Permissão | Resposta |
+| --- | --- | --- | --- |
+| `POST` | `/v1/numbers/{id}/chats/{jid}/labels/{labelId}` | `messages:send` | `200 { attached: true }` |
+| `DELETE` | `/v1/numbers/{id}/chats/{jid}/labels/{labelId}` | `messages:send` | `200 { attached: false }` |
+| `GET` | `/v1/numbers/{id}/chats/{jid}/labels` | `chat:read` | `200 { labels, asOf }` |
+
+`{labelId}` segue a mesma gramática das rotas de definição de etiqueta: de 1 a 128 caracteres de `A-Z`, `a-z`, `0-9`, `_`, `.`, `:` e `-`, mas não `.` ou `..`, decodificado percentualmente. Qualquer outro valor responde `400 INVALID_LABEL_ID`.
+
+## Anexar uma etiqueta a uma conversa
+
+`POST /v1/numbers/{id}/chats/{jid}/labels/{labelId}` anexa a etiqueta. Não recebe corpo e responde `200` com `{ "attached": true }`. A conversa não precisa existir na Pilot Status: o WhatsApp pode etiquetar uma conversa que não está armazenada aqui.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/wn_abc/chats/5511999990000%40s.whatsapp.net/labels/22" \
+  -H "x-api-key: ps_sua_chave_aqui" \
+  -H "Idempotency-Key: label-chat-vip-1"
+```
+
+```json
+{
+  "attached": true
+}
+```
+
+Chamadas repetidas de anexar são aceitas; o vínculo é gravado uma vez, e nenhum evento de webhook duplicado é enviado quando a etiqueta já está anexada. Recusas do WhatsApp viram `422 LABEL_OPERATION_REJECTED`. O `Idempotency-Key` opcional é suportado. O limite de vínculos é de 120 chamadas por minuto por número.
+
+## Desanexar uma etiqueta de uma conversa
+
+`DELETE /v1/numbers/{id}/chats/{jid}/labels/{labelId}` remove a etiqueta da conversa. Não recebe corpo e responde `200` com `{ "attached": false }`. Desanexar é reversível e não é uma operação destrutiva.
+
+```bash
+curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wn_abc/chats/5511999990000%40s.whatsapp.net/labels/22" \
+  -H "x-api-key: ps_sua_chave_aqui"
+```
+
+```json
+{
+  "attached": false
+}
+```
+
+O evento `chat.label.removed` só é emitido quando um vínculo conhecido é realmente removido. O `Idempotency-Key` opcional é suportado.
+
+## Ler de volta as etiquetas de uma conversa
+
+`GET /v1/numbers/{id}/chats/{jid}/labels` devolve as etiquetas conhecidas da conversa a partir do estado local da Pilot Status. Não faz chamada ao provedor e não recebe corpo.
+
+A conversa precisa estar armazenada para este número. Quando não há conversa correspondente, a resposta é `404 CHAT_NOT_FOUND`.
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/wn_abc/chats/5511999990000%40s.whatsapp.net/labels" \
+  -H "x-api-key: ps_sua_chave_aqui"
+```
+
+```json
+{
+  "labels": [
+    {
+      "labelId": "1",
+      "name": "New customer",
+      "color": 1,
+      "predefined": true,
+      "knownSince": "2026-12-22T17:30:00.000Z"
+    }
+  ],
+  "asOf": "2026-12-22T18:00:00.000Z"
+}
+```
+
+| Campo | Tipo | Significado |
+| --- | --- | --- |
+| `labels` | array | Etiquetas conhecidas nesta conversa, ordenadas por `labelId` crescente. |
+| `labels[].labelId` | string | Id da etiqueta, com escopo neste número. |
+| `labels[].name` | string | Nome da etiqueta nas definições locais. |
+| `labels[].color` | inteiro ou `null` | Índice da paleta de 0 a 19, ou `null`. |
+| `labels[].predefined` | boolean | `true` para etiqueta predefinida do WhatsApp. |
+| `labels[].knownSince` | string | Instante ISO 8601 em que este vínculo foi gravado pela primeira vez. |
+| `asOf` | string | Instante ISO 8601 em que o retrato local foi lido. |
+
+Uma conversa conhecida sem etiquetas responde `200` com um array `labels` vazio.
+
+<Warning>
+  A leitura de volta vem só do estado local. Os vínculos começam vazios quando as etiquetas são ativadas e só refletem mudanças de etiqueta feitas pela API ou aprendidas do celular conectado desde então. Uma lista vazia, ou uma etiqueta ausente dela, não prova que a conversa não tem etiquetas no WhatsApp. Use o `knownSince` de cada etiqueta para ver até onde vai o registro local daquele vínculo.
+</Warning>
+
+A leitura de volta não emite evento de webhook.
+
+## Erros
+
+Erros compartilhados e suas mensagens estão em [Etiquetas](/pt-BR/api/numbers/labels#erros). Específicos das rotas de conversa:
+
+| Status | Código | Quando |
+| --- | --- | --- |
+| `400` | `INVALID_JID` | `{jid}` não é um telefone E.164, um participantId ou um JID suportado. |
+| `400` | `INVALID_LABEL_ID` | `{labelId}` não é um id de etiqueta válido. |
+| `400` | `NOT_SUPPORTED_FOR_META` | O número é oficial (Meta). |
+| `404` | `NUMBER_NOT_FOUND` | O `{id}` do caminho não é um número desta credencial ou workspace. |
+| `404` | `CHAT_NOT_FOUND` | Leitura de volta: nenhuma conversa armazenada para este número. |
+| `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | O número não tem sessão conectada. |
+| `422` | `FEATURE_NOT_SUPPORTED` | O tipo de conexão não suporta etiquetas de conversa. |
+| `422` | `LABEL_OPERATION_REJECTED` | O WhatsApp rejeitou a operação de anexar ou desanexar. |
+| `429` | `RATE_LIMITED` / `WHATSAPP_RATE_LIMITED` | Vínculos demais para este número ou o WhatsApp está limitando o número. |
+| `502` | `WHATSAPP_UPSTREAM_ERROR` | A requisição ao provedor falhou. |
+| `503` | `WHATSAPP_SESSION_KEY_MISSING` | A chave de sessão do número não está configurada. |
+| `504` | `LABEL_TIMEOUT` | Tempo esgotado ao anexar ou desanexar; a mudança pode ter sido aplicada. |

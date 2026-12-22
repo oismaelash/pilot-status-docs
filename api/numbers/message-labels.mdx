@@ -1,0 +1,122 @@
+---
+title: "Message Labels API"
+sidebarTitle: "Message labels"
+description: "Attach, detach and read back the WhatsApp labels of a message on a number."
+mode: "wide"
+---
+
+# Message labels
+
+Attach and detach a WhatsApp label on a message, and read back the labels known for that message. Message labels work on QR numbers whose connection type supports them: other QR connection types answer `422 FEATURE_NOT_SUPPORTED`, and official Meta numbers answer `400 NOT_SUPPORTED_FOR_META`. Shared rules are in [Labels](/api/numbers/labels).
+
+`{messageId}` accepts the Pilot Status message id (the `id` returned by message lists and history), the WhatsApp message id, or the outbound `Message.id` (the `id` returned by `POST /v1/messages/send`). It is percent-decoded, must be 1 to 256 characters and cannot contain whitespace, control characters or `/`. The id is always resolved against a stored message of the path number. An invalid value answers `400 INVALID_MESSAGE_ID`.
+
+| Method | Path | Permission | Response |
+| --- | --- | --- | --- |
+| `POST` | `/v1/numbers/{id}/messages/{messageId}/labels/{labelId}` | `messages:send` | `200 { attached: true }` |
+| `DELETE` | `/v1/numbers/{id}/messages/{messageId}/labels/{labelId}` | `messages:send` | `200 { attached: false }` |
+| `GET` | `/v1/numbers/{id}/messages/{messageId}/labels` | `chat:read` | `200 { labels, asOf }` |
+
+`{labelId}` follows the same grammar as the label definition routes: 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `_`, `.`, `:` and `-`, not `.` or `..`, percent-decoded. Any other value answers `400 INVALID_LABEL_ID`.
+
+## Attach a label to a message
+
+`POST /v1/numbers/{id}/messages/{messageId}/labels/{labelId}` attaches the label to the message. It takes no request body and answers `200` with `{ "attached": true }`.
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/wn_abc/messages/cmsg_abc/labels/22" \
+  -H "x-api-key: ps_your_key_here" \
+  -H "Idempotency-Key: label-message-vip-1"
+```
+
+```json
+{
+  "attached": true
+}
+```
+
+- `404 MESSAGE_NOT_FOUND` when the message is unknown for this number or belongs to another number or workspace. A relay-only number with no stored message answers the same `404`.
+- `409 MESSAGE_NOT_LABELABLE` when the message has no WhatsApp id yet or has no chat to label. Labels apply to messages already sent or received.
+- Repeated attach calls are accepted; when the association is already known, no duplicate webhook event is sent.
+- WhatsApp refusals map to `422 LABEL_OPERATION_REJECTED`. Optional `Idempotency-Key` is supported. The assignment limit is 120 calls per minute per number.
+
+## Detach a label from a message
+
+`DELETE /v1/numbers/{id}/messages/{messageId}/labels/{labelId}` removes the label from the message. It takes no request body and answers `200` with `{ "attached": false }`. Detach is reversible and is not a destructive operation.
+
+```bash
+curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wn_abc/messages/cmsg_abc/labels/22" \
+  -H "x-api-key: ps_your_key_here"
+```
+
+```json
+{
+  "attached": false
+}
+```
+
+The message lookup and `MESSAGE_NOT_LABELABLE` rule are the same as for attach. The event `message.label.removed` is emitted only when a known association is actually removed. Optional `Idempotency-Key` is supported.
+
+## Read back the labels of a message
+
+`GET /v1/numbers/{id}/messages/{messageId}/labels` returns the labels known for the message from Pilot Status local state. It makes no provider call and takes no request body.
+
+The message is resolved with the same lookup as the write routes. Unknown messages, messages of another number or workspace, and relay-only numbers with no stored message answer `404 MESSAGE_NOT_FOUND`.
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/wn_abc/messages/cmsg_abc/labels" \
+  -H "x-api-key: ps_your_key_here"
+```
+
+```json
+{
+  "labels": [
+    {
+      "labelId": "1",
+      "name": "New customer",
+      "color": 1,
+      "predefined": true,
+      "knownSince": "2026-12-22T17:30:00.000Z"
+    }
+  ],
+  "asOf": "2026-12-22T18:00:00.000Z"
+}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `labels` | array | Labels known on this message, sorted by `labelId` ascending. |
+| `labels[].labelId` | string | Label id, scoped to this number. |
+| `labels[].name` | string | Label name from the local label definitions. |
+| `labels[].color` | integer or `null` | Palette index 0 to 19, or `null`. |
+| `labels[].predefined` | boolean | `true` for a WhatsApp predefined label. |
+| `labels[].knownSince` | string | ISO 8601 instant when this association was first recorded. |
+| `asOf` | string | ISO 8601 instant when the local snapshot was read. |
+
+A stored message with no known labels answers `200` with an empty `labels` array. No message content, media or chat identity is returned.
+
+<Warning>
+  Read-back comes from local state only. Associations start empty when labels are enabled and only reflect label changes made through the API or learned from the connected phone since then. An empty list, or a label absent from it, does not prove that the message has no labels on WhatsApp. Use each label's `knownSince` to see how far back the local record goes for that association.
+</Warning>
+
+Read-back emits no webhook event.
+
+## Errors
+
+Shared errors and their messages are in [Labels](/api/numbers/labels#errors). Specific to the message routes:
+
+| Status | Code | When |
+| --- | --- | --- |
+| `400` | `INVALID_MESSAGE_ID` | `{messageId}` is not a valid message id. |
+| `400` | `INVALID_LABEL_ID` | `{labelId}` is not a valid label id. |
+| `400` | `NOT_SUPPORTED_FOR_META` | The number is an official (Meta) number. |
+| `404` | `NUMBER_NOT_FOUND` | The path `{id}` is not a number of this credential or workspace. |
+| `404` | `MESSAGE_NOT_FOUND` | The message is not a stored message of this number. |
+| `409` | `MESSAGE_NOT_LABELABLE` | Attach or detach: the message has no WhatsApp id or no chat to label. |
+| `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | The number has no connected session. |
+| `422` | `FEATURE_NOT_SUPPORTED` | The connection type does not support message labels. |
+| `422` | `LABEL_OPERATION_REJECTED` | WhatsApp rejected the attach or detach operation. |
+| `429` | `RATE_LIMITED` / `WHATSAPP_RATE_LIMITED` | Too many assignments for this number or WhatsApp is limiting the number. |
+| `502` | `WHATSAPP_UPSTREAM_ERROR` | The provider request failed. |
+| `503` | `WHATSAPP_SESSION_KEY_MISSING` | The number's session key is not configured. |
+| `504` | `LABEL_TIMEOUT` | Timeout on attach or detach; the change may have been applied. |

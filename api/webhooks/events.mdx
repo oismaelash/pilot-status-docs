@@ -133,6 +133,18 @@ Archive events exist only on **QR Code (native web)** numbers. Block events fire
 
 All three fire on **QR Code** numbers. On **Meta Cloud API** numbers, `message.reaction` fires on every number, but `message.edited` and `message.deleted` **only fire for numbers in coexistence** (also connected to the WhatsApp Business app): Meta only sends the [`edit`](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/edit) and [`revoke`](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/revoke) webhooks to those numbers.
 
+**WhatsApp labels** (QR numbers only, see [`label.*` payload](#label-payload)):
+
+- `label.created`: a label definition was created
+- `label.updated`: a label definition was edited
+- `label.deleted`: a label definition was deleted; carries the last known label
+- `chat.label.added`: a label was attached to a chat
+- `chat.label.removed`: a label was detached from a chat
+- `message.label.added`: a label was attached to a message
+- `message.label.removed`: a label was detached from a message
+
+These seven events fire on **QR Code** numbers only: official (Meta) numbers have no labels API and never emit them. A `"*"` subscription receives them, and each webhook receives only label events of the number it is scoped to.
+
 ## Received messages on the Free plan
 
 On the **Free** plan, once the plan's message limit is used up — the messages you send plus the received messages that count toward it (see [Plans](/plans#free)) — received messages **keep showing in the chat** but **stop being delivered to your webhooks**:
@@ -927,6 +939,89 @@ To keep your system in sync, either:
 - poll the message history and compare `editedAt`.
 
 If the original message was never stored (for example, it was sent before the number was connected), `data.originalInternalMessageId` is `null` and the history keeps the edited text as a separate message.
+
+## `label.*` payload
+
+The seven WhatsApp label events share one envelope: `{ id, event, data }`. `id` is one value per event, the same on every webhook that receives it, so you can dedup on it. The payloads carry public identifiers only: no message content, media, raw JIDs or LIDs, phone-in-JID form, or provider names.
+
+A label change:
+
+```json
+{
+  "id": "9b2d0c3e-6a8f-4c1d-9a10-2f5e7b8c9d01",
+  "event": "label.updated",
+  "data": {
+    "numberId": "wn_123",
+    "label": { "labelId": "1", "name": "New customer", "color": 1, "predefined": true },
+    "occurredAt": "2026-12-22T12:00:00.000Z"
+  }
+}
+```
+
+`label.created` and `label.updated` carry the current label; `label.deleted` carries the last known label snapshot.
+
+A chat label (direct chat):
+
+```json
+{
+  "id": "c7a9f1d2-3b4e-4f56-8a90-1c2d3e4f5a67",
+  "event": "chat.label.added",
+  "data": {
+    "numberId": "wn_123",
+    "label": { "labelId": "1", "name": "New customer", "color": 1, "predefined": true },
+    "chat": {
+      "conversationId": "conv_abc",
+      "peerType": "DIRECT",
+      "isGroup": false,
+      "phone": "+5511999999999",
+      "participantId": "1234567890"
+    },
+    "occurredAt": "2026-12-22T12:00:05.000Z"
+  }
+}
+```
+
+For a group chat, `isGroup` is `true`, `peerType` is `GROUP`, `phone` and `participantId` are `null`, and `conversationId` is the stored conversation id or `null`.
+
+A message label:
+
+```json
+{
+  "id": "e4f5a6b7-c8d9-4e0f-9a1b-2c3d4e5f6a78",
+  "event": "message.label.added",
+  "data": {
+    "numberId": "wn_123",
+    "label": { "labelId": "1", "name": "New customer", "color": 1, "predefined": true },
+    "message": {
+      "id": "cmsg_abc",
+      "externalMessageId": "ABCDEF1234567890"
+    },
+    "occurredAt": "2026-12-22T12:00:10.000Z"
+  }
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `data.numberId` | Public id of your number (the same `id` as `GET /v1/numbers`) |
+| `data.label.labelId` | Label id, scoped to one number |
+| `data.label.name` | Label name |
+| `data.label.color` | Palette index 0 to 19, or `null` |
+| `data.label.predefined` | `true` for a WhatsApp predefined label |
+| `data.occurredAt` | ISO 8601 instant when the change happened on WhatsApp |
+| `data.chat.conversationId` | Pilot Status conversation id when the chat is stored, otherwise `null` |
+| `data.chat.peerType` | `DIRECT`, `GROUP` or `NEWSLETTER`, or `null` |
+| `data.chat.isGroup` | `true` for a group chat |
+| `data.chat.phone` | Direct chat only: the peer's public E.164 phone when known, otherwise `null`; never a LID or JID |
+| `data.chat.participantId` | Direct chat only: an opaque participant id for a LID contact, otherwise `null`; never ends in `@lid` |
+| `data.message.id` | Pilot Status message id (`ChatMessage.id`) |
+| `data.message.externalMessageId` | WhatsApp message id of the labeled message |
+
+- **QR Code numbers only.** Official (Meta) numbers have no labels API, so they never emit these events. A QR connection type that only supports chat labels never emits message label events.
+- **Emitted after the change is committed.** The event is sent after the provider call succeeds and the local state is saved. A provider failure or a failed local save emits nothing. Listing labels and reading labels back emit nothing.
+- **One event per real change.** A repeated attach or detach that does not change the known state emits no duplicate. Deleting a label emits `label.deleted` only, with no per-association `chat.label.removed` or `message.label.removed` events for its assignments.
+- **Learned changes included.** A label change made through the API or learned from the connected phone emits the canonical event; provider events replayed during a full sync describe the past and are ignored. Associations start empty when labels are enabled, so events only reflect changes known since then.
+- Label events reach webhooks subscribed to the exact event name (for example `chat.label.added`) or to `"*"`.
 
 ## `flow.*` payload
 

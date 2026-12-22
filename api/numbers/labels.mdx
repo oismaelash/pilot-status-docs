@@ -1,0 +1,196 @@
+---
+title: "WhatsApp Labels API"
+sidebarTitle: "Labels"
+description: "List, create, edit and delete the WhatsApp labels of a number, and read back the labels known on its chats and messages."
+mode: "wide"
+---
+
+# WhatsApp labels
+
+WhatsApp labels are the account labels that live on the WhatsApp number itself. Every label route acts on one number, under `/v1/numbers/{id}/labels...`, and works on **QR numbers only**. Official (Meta) numbers answer `400 NOT_SUPPORTED_FOR_META` on all 10 label routes.
+
+<Tip>
+  The `{id}` in `/v1/numbers/{id}` is the number's `id` from [GET /v1/numbers](/api/numbers/list) or the **Copy ID** button on the **Numbers** screen of the dashboard. A legacy instance id is also accepted. A label id belongs to one number: the same id on another number is a different label.
+</Tip>
+
+<Note>
+  Some QR connection types support only listing labels and working with chat labels (attach, detach and read-back). On those connection types, creating, editing or deleting label definitions, and message labels (attach, detach and read-back), answer `422 FEATURE_NOT_SUPPORTED`. Other connection types without labels answer `422 FEATURE_NOT_SUPPORTED` on every route. While labels are not enabled for your workspace, every label route answers `404 NOT_FOUND`.
+</Note>
+
+## Endpoints
+
+| Method | Path | Permission | What it does |
+| --- | --- | --- | --- |
+| `GET` | `/v1/numbers/{id}/labels` | `chat:read` | List the number's label definitions. |
+| `POST` | `/v1/numbers/{id}/labels` | `messages:send` | Create a label. |
+| `PATCH` | `/v1/numbers/{id}/labels/{labelId}` | `messages:send` | Edit a label's name and/or color. |
+| `DELETE` | `/v1/numbers/{id}/labels/{labelId}` | `messages:send` | Delete a label. Destructive. |
+| `POST` | `/v1/numbers/{id}/chats/{jid}/labels/{labelId}` | `messages:send` | Attach a label to a chat. See [Chat labels](/api/numbers/chat-labels). |
+| `DELETE` | `/v1/numbers/{id}/chats/{jid}/labels/{labelId}` | `messages:send` | Detach a label from a chat. |
+| `GET` | `/v1/numbers/{id}/chats/{jid}/labels` | `chat:read` | Read back the labels known on a chat. |
+| `POST` | `/v1/numbers/{id}/messages/{messageId}/labels/{labelId}` | `messages:send` | Attach a label to a message. See [Message labels](/api/numbers/message-labels). |
+| `DELETE` | `/v1/numbers/{id}/messages/{messageId}/labels/{labelId}` | `messages:send` | Detach a label from a message. |
+| `GET` | `/v1/numbers/{id}/messages/{messageId}/labels` | `chat:read` | Read back the labels known on a message. |
+
+## Authentication and number scope
+
+The number is always the `{id}` in the path. `x-whatsapp-number-id` is optional on label routes and does not select or override the number.
+
+- A number key (`ps_number_`) can call its own number only; another `{id}` answers `404 NUMBER_NOT_FOUND`.
+- A workspace key, an account key (with `x-workspace-id`) or an OAuth token can address any number of the workspace by path id. No `x-whatsapp-number-id` header is needed.
+- An OAuth token or account key granted specific numbers answers `403 NUMBER_NOT_IN_GRANT` for a number outside its grant.
+- Reads need `chat:read` and writes need `messages:send` (Agent and up). An Analyst gets `403 PERMISSION_DENIED`.
+- A number with no connected session answers `409 WHATSAPP_INSTANCE_NOT_CONNECTED`.
+
+Error responses use `{ "error": "<message>", "code": "<CODE>" }`. The `error` text carries English, Portuguese and Spanish separated by `|`; branch on `code`. Responses carry `Cache-Control: no-store`.
+
+## List label definitions
+
+`GET /v1/numbers/{id}/labels` returns `{ labels, asOf }`. It reads the provider's label mirror on every request and keeps the provider order; `asOf` is the ISO 8601 instant of the snapshot. Entries without a valid id are dropped. Labels without a numeric color come back with `color: null`.
+
+The call also refreshes the local label definitions used by read-back. It emits no webhook event.
+
+```bash
+curl "https://pilotstatus.com.br/v1/numbers/wn_abc/labels" \
+  -H "x-api-key: ps_your_key_here"
+```
+
+```json
+{
+  "labels": [
+    { "labelId": "1", "name": "New customer", "color": 1, "predefined": true },
+    { "labelId": "9", "name": "Important", "color": 11, "predefined": false }
+  ],
+  "asOf": "2026-12-22T18:00:00.000Z"
+}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `labels` | array | Label definitions, in the provider's order. |
+| `labels[].labelId` | string | Label id, scoped to this number. |
+| `labels[].name` | string | Label name. |
+| `labels[].color` | integer or `null` | Palette index 0 to 19, or `null`. |
+| `labels[].predefined` | boolean | `true` for a WhatsApp predefined label. |
+| `asOf` | string | ISO 8601 instant of the snapshot. |
+
+`GET /v1/numbers/{id}/labels` takes no query parameters: any query parameter answers `400 INVALID_FILTER`.
+
+## Create a label
+
+`POST /v1/numbers/{id}/labels` creates a label. The body is strict: unknown fields answer `400 VALIDATION_FAILED`.
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `name` | string | Required. Trimmed, 1 to 100 characters, no control characters. |
+| `color` | integer | Optional palette index 0 to 19. |
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/numbers/wn_abc/labels" \
+  -H "x-api-key: ps_your_key_here" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: create-vip-label" \
+  -d '{ "name": "VIP", "color": 7 }'
+```
+
+```json
+{
+  "labelId": "22",
+  "name": "VIP",
+  "color": 7,
+  "predefined": false
+}
+```
+
+Answers `201` with the created label. WhatsApp refusals, such as a duplicate name or a provider rule, map to `422 LABEL_OPERATION_REJECTED` and do not expose the provider body. On timeout, `504 LABEL_TIMEOUT` means the label may have been created: call `GET /v1/numbers/{id}/labels` before retrying.
+
+## Edit a label
+
+`PATCH /v1/numbers/{id}/labels/{labelId}` renames a label, changes its color or both. Send at least one of `name` or `color`; an empty body or an unknown field answers `400 VALIDATION_FAILED`.
+
+`{labelId}` is percent-decoded and accepts 1 to 128 characters from `A-Z`, `a-z`, `0-9`, `_`, `.`, `:` and `-`, but not `.` or `..`. Any other value answers `400 INVALID_LABEL_ID`.
+
+```bash
+curl -X PATCH "https://pilotstatus.com.br/v1/numbers/wn_abc/labels/22" \
+  -H "x-api-key: ps_your_key_here" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "VIP 2", "color": 3 }'
+```
+
+```json
+{
+  "labelId": "22",
+  "name": "VIP 2",
+  "color": 3,
+  "predefined": false
+}
+```
+
+Answers `200` with the updated label. When the label does not exist on this number, answers `404 LABEL_NOT_FOUND`. A predefined label is exposed with `predefined: true`; WhatsApp decides whether it can be edited, and a refusal maps to `422 LABEL_OPERATION_REJECTED`.
+
+## Delete a label
+
+`DELETE /v1/numbers/{id}/labels/{labelId}` deletes a label from the WhatsApp account. It removes the label and every chat and message assignment that used it, and it is **irreversible**. No request body is sent.
+
+```bash
+curl -X DELETE "https://pilotstatus.com.br/v1/numbers/wn_abc/labels/22" \
+  -H "x-api-key: ps_your_key_here"
+```
+
+```json
+{
+  "deleted": true
+}
+```
+
+- Answers `200` with `{ "deleted": true }`.
+- Answers `404 LABEL_NOT_FOUND` when the label does not exist on this number. A repeated delete without `Idempotency-Key` answers `404`; with the same key within 24 hours, the stored `200` replays.
+- This is the only destructive route in the label family. A key configured to block destructive operations answers `403 DESTRUCTIVE_OPERATIONS_BLOCKED`. Detach routes are reversible and are not on the destructive list.
+- The webhook event is `label.deleted` with the last known label; deleting a label does not send one removal event per chat or message.
+
+## Limits and idempotency
+
+- Label definition writes (`POST`, `PATCH` and `DELETE` under `/v1/numbers/{id}/labels`) share a limit of **30 calls per minute per number**.
+- Chat and message assignments (attach and detach) share a limit of **120 calls per minute per number**.
+- Over a limit, the answer is `429 RATE_LIMITED` with `retryAfterSeconds` in the body and a `Retry-After` header. When WhatsApp limits the number, the answer is `429 WHATSAPP_RATE_LIMITED`. Read routes do not consume write limits.
+- WhatsApp enforces the account label cap; the API does not apply a local label count limit. A provider refusal maps to `422 LABEL_OPERATION_REJECTED`.
+- All seven write routes accept an optional `Idempotency-Key` header. Within 24 hours, the same key with the same body returns the stored 2xx response and the header `Idempotent-Replayed: true`. The same key with a different body answers `409 IDEMPOTENCY_KEY_REUSED`; while the first call is still running, `409 IDEMPOTENCY_KEY_IN_USE`. Invalid keys answer `400 IDEMPOTENCY_KEY_INVALID`; if the store is unavailable, `503 IDEMPOTENCY_UNAVAILABLE` with `Retry-After`. Only 2xx responses are stored, so an error frees the key.
+
+## Webhooks
+
+Changes to labels emit the events `label.created`, `label.updated`, `label.deleted`, `chat.label.added`, `chat.label.removed`, `message.label.added` and `message.label.removed`. See the [`label.*` payload](/api/webhooks/events#label-payload) for the fields and examples.
+
+Events are emitted after the provider call succeeds and the local state is committed. A failed provider call or failed local commit emits nothing. Listing labels and reading labels back emit no event. Repeated attach or detach calls that do not change the known state do not emit duplicate events. Label payloads carry public identifiers only: no message content, media, raw JIDs, LIDs or provider names.
+
+## Errors
+
+| Status | Code | When |
+| --- | --- | --- |
+| `400` | `INVALID_BODY` | The body is not valid JSON or not a JSON object. |
+| `400` | `VALIDATION_FAILED` | A strict body field is missing, unknown or invalid. |
+| `400` | `INVALID_FILTER` | A query parameter was sent to `GET /v1/numbers/{id}/labels`. |
+| `400` | `INVALID_LABEL_ID` | The `{labelId}` path value is not a valid label id. |
+| `400` | `NOT_SUPPORTED_FOR_META` | The number is an official (Meta) number. |
+| `403` | `PERMISSION_DENIED` | The role lacks `chat:read` or `messages:send`. |
+| `403` | `NUMBER_NOT_IN_GRANT` | The path `{id}` is outside the credential's per-number grant. |
+| `403` | `DESTRUCTIVE_OPERATIONS_BLOCKED` | A key with destructive operations blocked called `DELETE /v1/numbers/{id}/labels/{labelId}`. |
+| `404` | `NUMBER_NOT_FOUND` | The path `{id}` is not a number of this credential or workspace. |
+| `404` | `LABEL_NOT_FOUND` | The label does not exist on this number. |
+| `404` | `MESSAGE_NOT_FOUND` | Message label routes: the message is not a stored message of this number. |
+| `404` | `CHAT_NOT_FOUND` | Chat read-back: the chat is not stored for this number. |
+| `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | The number has no connected session. |
+| `409` | `MESSAGE_NOT_LABELABLE` | Message label routes: the message has no WhatsApp id yet or no chat to label. |
+| `409` | `IDEMPOTENCY_KEY_REUSED` / `IDEMPOTENCY_KEY_IN_USE` | The same idempotency key was used with a different body or is still running. |
+| `422` | `FEATURE_NOT_SUPPORTED` | The connection type does not support this label operation. |
+| `422` | `LABEL_OPERATION_REJECTED` | WhatsApp rejected the label operation. |
+| `429` | `RATE_LIMITED` | Too many label writes for this number. |
+| `429` | `WHATSAPP_RATE_LIMITED` | WhatsApp is limiting this number right now. |
+| `500` | `INTERNAL_ERROR` | Unexpected server error or local state failure after a provider success. |
+| `502` | `WHATSAPP_UPSTREAM_ERROR` | The provider request failed. The provider body is never returned. |
+| `503` | `WHATSAPP_SESSION_KEY_MISSING` | The number's session key is not configured. |
+| `504` | `WHATSAPP_UPSTREAM_TIMEOUT` | Timeout while listing labels. |
+| `504` | `LABEL_TIMEOUT` | Timeout on a label write; the change may have been applied. |
+
+<Note>
+  The label error text is trilingual, `English | Português | Español`. The `error` text is informational; always branch on `code`. See [Chat labels](/api/numbers/chat-labels) and [Message labels](/api/numbers/message-labels) for the error tables of the association routes.
+</Note>

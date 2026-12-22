@@ -5,11 +5,12 @@ description: "Todas as ferramentas do servidor MCP da Pilot Status, por tema: o 
 mode: "wide"
 ---
 
-As 234 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), agrupadas pelos mesmos temas que o `describe` do [modo de código](/pt-BR/integrations/mcp-code-mode) usa. Cada linha traz o propósito em uma frase e os argumentos **sem os quais a ferramenta não roda**; todo o resto é opcional. O seu cliente MCP mostra a descrição e o schema completos de cada ferramenta, e no modo de código `describe({ theme })` os devolve em TypeScript.
+As 244 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), agrupadas pelos mesmos temas que o `describe` do [modo de código](/pt-BR/integrations/mcp-code-mode) usa. Cada linha traz o propósito em uma frase e os argumentos **sem os quais a ferramenta não roda**; todo o resto é opcional. O seu cliente MCP mostra a descrição e o schema completos de cada ferramenta, e no modo de código `describe({ theme })` os devolve em TypeScript.
 
 ## Leia antes
 
 - **`whatsappNumberId`.** Toda ferramenta, exceto a `docs_search` e a `dashboard_map`, também aceita `whatsappNumberId`, o id do número em que agir (obtido em `numbers_list`). Com uma conexão OAuth ou uma chave do workspace inteiro, ele é **obrigatório nas ferramentas de número** (mensagens, conversas, grupos, templates, webhooks, chamadas, Chatwoot…); é ignorado quando a chave de API já está vinculada a um número. Ele não aparece nas tabelas abaixo.
+- **`numberId` de etiquetas.** As ferramentas `labels_*` usam um argumento explícito `numberId` (o segmento `{id}` do caminho, um `WhatsAppNumber.id` ou um id legado de instância), não `whatsappNumberId`. `labels_delete` é destrutiva: uma chave com operações destrutivas bloqueadas responde `403 DESTRUCTIVE_OPERATIONS_BLOCKED`.
 - **Quem pode chamar.** "ADMIN ou OWNER", "Só OWNER" e "Só OAuth" são os papéis no workspace e os tipos de credencial que a API exige; os demais recebem `403`. Numa conexão OAuth o papel é lido de novo a cada chamada.
 - **Token de confirmação.** `templates_delete`, `numbers_purge`, `numbers_instances_delete`, `numbers_connect_abandon`, `api_keys_regenerate`, `api_keys_regenerate_number`, `number_api_key_create`, `number_api_key_revoke`, `workspace_webhooks_rotate_secret`, `phone_lines_purchase`, `phone_lines_cancel`, `phone_lines_billing_keep`, `phone_lines_billing_retry`, `subscription_plan_subscribe`, `subscription_plan_schedule_downgrade`, `subscription_plan_cancel_downgrade`, `subscription_cancel`, `workspace_archive`, `workspace_transfer_ownership` e `workspace_members_remove` rodam em duas chamadas: a primeira devolve uma prévia e um `confirm_token`; a segunda (mesmos argumentos mais o `confirm_token`) executa. [Como funciona](/pt-BR/integrations/mcp-server#confirmação-para-ferramentas-destrutivas)
 - **`bearerAuth`.** `webhooks_create` e `webhooks_update` aceitam o booleano opcional `bearerAuth`: `true` cunha um token `Authorization: Bearer` gerado pelo servidor (`pswh_…`) que toda entrega carrega, devolvido uma única vez como `bearerToken`; um segundo `true` num webhook que já tem um dá `409 WEBHOOK_BEARER_ALREADY_SET` (use `webhooks_rotate_bearer`), `false` limpa o token e omiti-lo o deixa intacto. A URL do webhook precisa ser `https://` (`400 WEBHOOK_HTTPS_REQUIRED`). As leituras expõem só `hasBearerToken`; o token nunca é devolvido de novo.
@@ -100,6 +101,25 @@ As 234 ferramentas do [servidor MCP hospedado](/pt-BR/integrations/mcp-server), 
 | `community_groups_add` | Adiciona de 1 a 50 grupos a uma comunidade; devolve `{ added, failed }`. Só números QR. | `communityId`, `groupIds` |
 | `community_groups_remove` | Remove de 1 a 50 grupos de uma comunidade (os grupos continuam existindo); devolve `{ removed, failed }`. Destrutiva: confirme antes. Só números QR. | `communityId`, `groupIds` |
 | `newsletters_list` | Lista os canais (newsletters) do número. Não funciona em números Meta. | — |
+
+### Etiquetas (`labels`)
+
+Etiquetas nativas do WhatsApp de um número (`/v1/numbers/{id}/labels...`). Toda ferramenta recebe `numberId` explícito (um `WhatsAppNumber.id` ou um id legado de instância) e funciona só em números QR: números oficiais (Meta) respondem `400 NOT_SUPPORTED_FOR_META`, e alguns tipos de conexão QR suportam só listar etiquetas e etiquetas de conversa (`422 FEATURE_NOT_SUPPORTED` nas demais operações). Leituras exigem `chat:read`; escritas exigem `messages:send`. Veja [Etiquetas](/pt-BR/api/numbers/labels).
+
+| Ferramenta | O que faz | Argumentos obrigatórios |
+| --- | --- | --- |
+| `labels_list` | Lista as definições de etiqueta do número (`{ labelId, name, color, predefined }`, mais `asOf`). | `numberId` |
+| `labels_create` | Cria uma etiqueta (nome de 1 a 100 caracteres, cor opcional de 0 a 19). `idempotencyKey` opcional. | `numberId`, `name` |
+| `labels_update` | Renomeia e/ou troca a cor de uma etiqueta; pelo menos um de `name` ou `color`. `idempotencyKey` opcional. | `numberId`, `labelId` e pelo menos um de `name`, `color` |
+| `labels_delete` | Apaga uma etiqueta e todo vínculo de conversa/mensagem. Irreversível e destrutiva: uma chave com operações destrutivas bloqueadas responde `403 DESTRUCTIVE_OPERATIONS_BLOCKED`. `idempotencyKey` opcional. | `numberId`, `labelId` |
+| `labels_chat_list` | Lê as etiquetas conhecidas de uma conversa (`knownSince` por etiqueta, mais `asOf`). Só estado local. | `numberId`, `jid` |
+| `labels_chat_attach` | Anexa uma etiqueta a uma conversa (`{ attached: true }`). `idempotencyKey` opcional. | `numberId`, `jid`, `labelId` |
+| `labels_chat_detach` | Desanexa uma etiqueta de uma conversa (`{ attached: false }`). Reversível. `idempotencyKey` opcional. | `numberId`, `jid`, `labelId` |
+| `labels_message_list` | Lê as etiquetas conhecidas de uma mensagem (`knownSince` por etiqueta, mais `asOf`). Só estado local. | `numberId`, `messageId` |
+| `labels_message_attach` | Anexa uma etiqueta a uma mensagem (`{ attached: true }`). `idempotencyKey` opcional. | `numberId`, `messageId`, `labelId` |
+| `labels_message_detach` | Desanexa uma etiqueta de uma mensagem (`{ attached: false }`). Reversível. `idempotencyKey` opcional. | `numberId`, `messageId`, `labelId` |
+
+`jid` aceita um telefone E.164, um participantId, ou um JID completo `@s.whatsapp.net`, `@g.us` ou `@lid`. `messageId` aceita o id de mensagem da Pilot Status, o id do WhatsApp ou o `Message.id` de saída. A leitura de volta devolve etiquetas conhecidas do estado local: os vínculos começam vazios quando as etiquetas são ativadas, e uma lista vazia não prova que não há etiquetas no WhatsApp. Escritas bem-sucedidas emitem os eventos de webhook de etiqueta.
 
 ### Stories (`stories`)
 
