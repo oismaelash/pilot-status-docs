@@ -240,7 +240,7 @@ Para reagir a uma mensagem, veja [Reações](/pt-BR/api/messages/reaction).
 
 - `media` e `mediaType` não podem ser usados com `text` (texto livre).
 - `header` só é suportado quando `buttons` está presente; `footer` exige `buttons` ou `list` (limitação da Meta Cloud API).
-- Em números Meta, mensagens de texto livre só funcionam dentro da **janela de conversa de 24h** do WhatsApp. Fora da janela, um erro `META_OUTSIDE_24H_WINDOW` é retornado no webhook `message.failed` — use um template aprovado em vez disso. Verifique se a janela está aberta antes de enviar com [`GET /v1/service-window`](/pt-BR/playground/messages/service-window).
+- Em números Meta, mensagens de texto livre só funcionam dentro da **janela de conversa de 24h** do WhatsApp. Fora da janela, use um template aprovado: um envio de texto ou mídia é aceito com `202` e depois falha com `META_OUTSIDE_24H_WINDOW`. Em números oficiais essa falha não chega como `message.failed`: ela vem no evento nativo `messages` da Meta, em `statuses[]` com `status: "failed"` e `errors[].code` `131047`. Se a Meta recusar a própria requisição, nenhum webhook é enviado, então leia o `errorCode` em [`GET /v1/messages/{id}`](/pt-BR/api/messages/status). Verifique se a janela está aberta antes de enviar com [`GET /v1/service-window`](/pt-BR/playground/messages/service-window).
 
 ## Botões
 
@@ -551,8 +551,10 @@ Uma resposta reproduzida de uma requisição anterior com a mesma `Idempotency-K
 
 ## Correlação com webhooks
 
-- O campo **`id`** na resposta é o mesmo campo **`id`** em `message.sent`, `message.delivered`, `message.read` e `message.failed`. Em **`message.reply`**, use **`quotedMessageId`** (o `messageId` do WhatsApp da sua mensagem original) e **`correlationId`** para vincular a resposta ao seu envio.
-- O **`messageId`** do WhatsApp (wamid) **não** está no corpo do `202`; ele aparece pela primeira vez no webhook **`message.sent`** (e se repete nos eventos de status daquela mensagem).
+- Em números QR, o **`id`** da resposta é o **`data.internalMessageId`** de `message.sent`, `message.delivered`, `message.read` e `message.failed`. No `message.failed`, se esse campo não vier, leia o `internalMessageId` do nível de cima (o corpo não tem `data` quando o prazo de entrega passou ou a mensagem não pôde voltar para a fila de envio) e depois `data.messageId` (o limite do plano foi atingido ou o número estava sem conexão). Veja os [corpos do `message.failed`](/pt-BR/api/webhooks/events#message-failed).
+- Em números oficiais não há eventos de status `message.*`: o `statuses[]` nativo da Meta traz o mesmo `id` em [`biz_opaque_callback_data`](/pt-BR/api/webhooks/events#ligar-um-status-ao-seu-envio-—-biz_opaque_callback_data), e `statuses[].id` é o wamid, o mesmo valor de `externalMessageId` em [`GET /v1/messages/{id}`](/pt-BR/api/messages/status). Se `biz_opaque_callback_data` não vier, associe pelo wamid.
+- Em **`message.reply`**, use **`quotedMessageId`** (o `messageId` do WhatsApp da sua mensagem original) e **`correlationId`** para vincular a resposta ao seu envio.
+- O **`messageId`** do WhatsApp (wamid) **não** está no corpo do `202`; em números QR ele aparece pela primeira vez no webhook **`message.sent`** (e se repete em `message.delivered` e `message.read`), e em números oficiais, em `statuses[].id`.
 - Persista **`id`** quando receber o `202` e use [`GET /v1/messages/{id}`](/pt-BR/api/messages/status) com o mesmo valor.
 
 ## Idempotência

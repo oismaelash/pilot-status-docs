@@ -69,7 +69,7 @@ console.log(data.id); // guarda este valor para rastrear la entrega
 Envía texto simple con el campo `text` (sin `templateId`).
 
 <Warning>
-  En números de **Meta**, los mensajes de formato libre solo funcionan dentro de la **ventana de conversación de 24 h** de WhatsApp (es decir, después de que el destinatario te haya escrito en las últimas 24 horas). Fuera de la ventana, el envío falla de forma asíncrona con `META_OUTSIDE_24H_WINDOW` en el webhook `message.failed`; usa una plantilla aprobada en su lugar. Verifica si la ventana está abierta antes de enviar con [`GET /v1/service-window`](/es/playground/messages/service-window).
+  En números de **Meta**, los mensajes de formato libre solo funcionan dentro de la **ventana de conversación de 24 h** de WhatsApp (es decir, después de que el destinatario te haya escrito en las últimas 24 horas). Fuera de la ventana, el envío falla de forma asíncrona con `META_OUTSIDE_24H_WINDOW`; usa una plantilla aprobada en su lugar. En números oficiales esta falla no llega como `message.failed`: viene en el evento nativo `messages` de Meta, en `statuses[]` con `status: "failed"` y `errors[].code` `131047`. Si Meta rechaza la propia solicitud, no se envía ningún webhook, así que lee el `errorCode` en [`GET /v1/messages/{id}`](/es/api/messages/status). Verifica si la ventana está abierta antes de enviar con [`GET /v1/service-window`](/es/playground/messages/service-window).
 </Warning>
 
 <CodeGroup>
@@ -146,7 +146,7 @@ await fetch("https://pilotstatus.com.br/v1/messages/send", {
 La respuesta `202` devuelve un `id`. Guárdalo y:
 
 - Consulta [`GET /v1/messages/{id}`](/es/api/messages/status) para ver `QUEUED` → `SENT` → `DELIVERED` → `READ` → `PLAYED` (o `FAILED` / `CANCELED`), o
-- Consume webhooks: el `id` de la respuesta coincide con el campo `id` de los eventos `message.sent`, `message.delivered`, `message.read` y `message.failed`.
+- Consume webhooks. En números QR, el `id` de la respuesta es el `data.internalMessageId` de `message.sent`, `message.delivered`, `message.read` y `message.failed`. En números oficiales no hay eventos de estado `message.*`: el `statuses[]` nativo de Meta trae el mismo `id` en [`biz_opaque_callback_data`](/es/api/webhooks/events#vincular-un-estado-con-tu-envío-biz_opaque_callback_data), y `statuses[].id` es el wamid, el mismo valor que `externalMessageId` en [`GET /v1/messages/{id}`](/es/api/messages/status). Si falta `biz_opaque_callback_data`, asócialo por el wamid.
 
 ## Próximos pasos
 

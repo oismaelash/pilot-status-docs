@@ -69,7 +69,7 @@ console.log(data.id); // persist this to track delivery
 Send plain text with the `text` field (no `templateId`).
 
 <Warning>
-  On **Meta** numbers, free-form messages only work within the WhatsApp **24h conversation window** (i.e. after the recipient messaged you in the last 24 hours). Outside the window, the send fails asynchronously with `META_OUTSIDE_24H_WINDOW` in the `message.failed` webhook — use an approved template instead. Check whether the window is open before sending with [`GET /v1/service-window`](/playground/messages/service-window).
+  On **Meta** numbers, free-form messages only work within the WhatsApp **24h conversation window** (i.e. after the recipient messaged you in the last 24 hours). Outside the window, the send fails asynchronously with `META_OUTSIDE_24H_WINDOW`, so use an approved template instead. On official numbers this failure does not come as `message.failed`: it arrives in Meta's native `messages` event, as `statuses[]` with `status: "failed"` and `errors[].code` `131047`. If Meta refuses the request itself, no webhook is sent, so read the `errorCode` on [`GET /v1/messages/{id}`](/api/messages/status). Check whether the window is open before sending with [`GET /v1/service-window`](/playground/messages/service-window).
 </Warning>
 
 <CodeGroup>
@@ -146,7 +146,7 @@ await fetch("https://pilotstatus.com.br/v1/messages/send", {
 The `202` response returns an `id`. Persist it and:
 
 - Poll [`GET /v1/messages/{id}`](/api/messages/status) for `QUEUED` → `SENT` → `DELIVERED` → `READ` → `PLAYED` (or `FAILED` / `CANCELED`), or
-- Consume webhooks — the response `id` matches the `id` field in the `message.sent`, `message.delivered`, `message.read`, and `message.failed` events.
+- Consume webhooks. On QR numbers, the response `id` is the `data.internalMessageId` of `message.sent`, `message.delivered`, `message.read` and `message.failed`. On official numbers there are no `message.*` status events: Meta's native `statuses[]` brings the same `id` in [`biz_opaque_callback_data`](/api/webhooks/events#matching-a-status-to-your-send-—-biz_opaque_callback_data), and `statuses[].id` is the wamid, the same value as `externalMessageId` on [`GET /v1/messages/{id}`](/api/messages/status). If `biz_opaque_callback_data` is missing, match by the wamid.
 
 ## Next steps
 

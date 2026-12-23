@@ -69,7 +69,7 @@ console.log(data.id); // persist this to track delivery
 Envie texto simples com o campo `text` (sem `templateId`).
 
 <Warning>
-  Em números **Meta**, mensagens de texto livre só funcionam dentro da **janela de conversa de 24h** do WhatsApp (ou seja, após o destinatário ter enviado mensagem para você nas últimas 24 horas). Fora da janela, o envio falha de forma assíncrona com `META_OUTSIDE_24H_WINDOW` no webhook `message.failed` — use um template aprovado em vez disso. Verifique se a janela está aberta antes de enviar com [`GET /v1/service-window`](/pt-BR/playground/messages/service-window).
+  Em números **Meta**, mensagens de texto livre só funcionam dentro da **janela de conversa de 24h** do WhatsApp (ou seja, após o destinatário ter enviado mensagem para você nas últimas 24 horas). Fora da janela, o envio falha de forma assíncrona com `META_OUTSIDE_24H_WINDOW`; nesse caso, use um template aprovado. Em números oficiais essa falha não chega como `message.failed`: ela vem no evento nativo `messages` da Meta, em `statuses[]` com `status: "failed"` e `errors[].code` `131047`. Se a Meta recusar a própria requisição, nenhum webhook é enviado, então leia o `errorCode` em [`GET /v1/messages/{id}`](/pt-BR/api/messages/status). Verifique se a janela está aberta antes de enviar com [`GET /v1/service-window`](/pt-BR/playground/messages/service-window).
 </Warning>
 
 <CodeGroup>
@@ -146,7 +146,7 @@ await fetch("https://pilotstatus.com.br/v1/messages/send", {
 A resposta `202` retorna um `id`. Persista-o e:
 
 - Consulte [`GET /v1/messages/{id}`](/pt-BR/api/messages/status) para `QUEUED` → `SENT` → `DELIVERED` → `READ` → `PLAYED` (ou `FAILED` / `CANCELED`), ou
-- Consuma webhooks — o `id` da resposta corresponde ao campo `id` nos eventos `message.sent`, `message.delivered`, `message.read` e `message.failed`.
+- Consuma webhooks. Em números QR, o `id` da resposta é o `data.internalMessageId` de `message.sent`, `message.delivered`, `message.read` e `message.failed`. Em números oficiais não há eventos de status `message.*`: o `statuses[]` nativo da Meta traz o mesmo `id` em [`biz_opaque_callback_data`](/pt-BR/api/webhooks/events#ligar-um-status-ao-seu-envio-—-biz_opaque_callback_data), e `statuses[].id` é o wamid, o mesmo valor de `externalMessageId` em [`GET /v1/messages/{id}`](/pt-BR/api/messages/status). Se `biz_opaque_callback_data` não vier, associe pelo wamid.
 
 ## Próximos passos
 

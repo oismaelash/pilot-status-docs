@@ -301,7 +301,7 @@ Every delivery from a webhook with a secret carries the headers below, including
 | --- | --- | --- |
 | `x-pilot-status-signature` | Any secret | Hex-encoded HMAC-SHA256 of the raw request body, keyed with the full secret string as UTF-8 bytes. Unchanged from the original scheme. |
 | `X-Hub-Signature-256` | Any secret | `sha256=<hex>` — the same HMAC-SHA256 digest as `x-pilot-status-signature`, Meta-style. Additive: verify either one. |
-| `webhook-id` | Secret starts with `whsec_` | Stable event id across retries. It is the `Idempotency-Key` value when that header is present; events with no message id (native Meta envelopes, `number.*`, `lead.received`) get a stable `msg_…` value. |
+| `webhook-id` | Secret starts with `whsec_` | Stable event id across retries. It is the `Idempotency-Key` value when that header is present; events without that header (such as `number.*`, `lead.received`) get a stable `msg_…` value. |
 | `webhook-timestamp` | Secret starts with `whsec_` | Unix time in seconds, recomputed on every attempt. |
 | `webhook-signature` | Secret starts with `whsec_` | `v1,<base64>`: base64-encoded HMAC-SHA256 of `${webhook-id}.${webhook-timestamp}.${rawBody}`, keyed with the base64-decoded bytes after `whsec_` (the 32 random bytes). |
 
@@ -472,19 +472,26 @@ Verify the header in constant time against `Bearer <token>` and reject mismatche
 
 ## Deduplicate retries: `Idempotency-Key`
 
-When it is present, `Idempotency-Key` is **stable per event**: a retry, a backoff replay and a failover replay of the same event all carry the same value, so it is the right key to dedupe on. The same value is also merged into the delivered JSON body as a top-level `idempotencyKey` field, so you can read it from either place.
+When it is present, `Idempotency-Key` is **stable per event**: a retry, a backoff replay and a failover replay of the same event all carry the same value, so it is the right key to dedupe on. The same value is also merged into the delivered JSON body as a top-level `idempotencyKey` field, so you can read it from either place. The exception is a **Meta Cloud API native envelope**: the body is forwarded verbatim, so the key comes **only in the header**.
 
 <Warning>
-  **The header is not on every delivery.** It is derived from a message id found in the payload (`messageId` / `internalMessageId`, at the top level or under `data`). A payload with no such id gets **no header and no body field** — that includes:
+  **The header is not on every delivery.** On the canonical events it is derived from a message id found in the payload (`messageId` / `internalMessageId`, at the top level or under `data`). A canonical payload with no such id gets **no header and no body field** — that includes:
 
-  - every **Meta Cloud API native envelope** (`messages`, `smb_message_echoes`, `message_echoes`, the template and account fields …), whose top level is `{ object, entry }`,
   - the `number.*` lifecycle and number-health events — dedupe them on their top-level [`id`](/api/webhooks/events#number-payload), the same on every retry and replay,
   - `lead.received` — dedupe it on `data.leadgenId`.
-
-  So a Meta number's conversation traffic is **not** covered by this header today. Dedupe those on Meta's own ids instead — and read the wamid warning in the [event reference](/api/webhooks/events#meta-cloud-api-events-native-envelope) before keying on the wamid alone.
 </Warning>
 
-With a `whsec_` secret, the Standard Webhooks header `webhook-id` is also stable across retries for the same event: it is the `Idempotency-Key` value when that header is present, and a `msg_…` id otherwise — including native Meta envelopes, `number.*` and `lead.received`. Use it when `Idempotency-Key` is absent.
+On an official number, every **Meta native envelope** carries the header. The key is built from the content of the change:
+
+| Native envelope | `Idempotency-Key` |
+| --- | --- |
+| Messages and echoes (`messages`, `smb_message_echoes`, `message_echoes`) | `<field>:<wamid>:<type>`, for example `messages:wamid.HBg…:text` |
+| Statuses (`statuses[]` in the `messages` field) | `<field>:<wamid>:<status>:<timestamp>` |
+| Any other field (templates, account …) | `<field>:<digest of the change>` |
+
+The `type` is part of the key because Meta can deliver the same wamid twice with different content: see the wamid warning in the [event reference](/api/webhooks/events#meta-cloud-api-events-native-envelope) before keying on the wamid alone. When a change carries more than one message or status, the key names the first one: process every item of the array.
+
+With a `whsec_` secret, the Standard Webhooks header `webhook-id` is also stable across retries for the same event: it is the `Idempotency-Key` value when that header is present, and a `msg_…` id otherwise (such as `number.*` and `lead.received`). On native Meta envelopes it is the `Idempotency-Key`. Use it when `Idempotency-Key` is absent.
 
 ## Automatic pause and `reactivate`
 
