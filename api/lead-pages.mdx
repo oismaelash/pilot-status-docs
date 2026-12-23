@@ -6,7 +6,7 @@ mode: "wide"
 ---
 
 A lead submitted on a **Meta Lead Ads Instant Form** is stored by Pilot Status only when the
-form's Facebook Page is **linked** to one of your WhatsApp numbers. These endpoints do over the
+form's Facebook Page is **linked** to one of your official (Meta Cloud API) numbers. These endpoints do over the
 API — and through the [MCP server](/integrations/mcp-server) — what the dashboard does with those
 links: list and link Pages, move a Page to another number, unlink it, pull its leads again, and
 configure each form. The leads themselves are read with [`GET /v1/leads`](/api/leads).
@@ -16,8 +16,8 @@ configure each form. The leads themselves are read with [`GET /v1/leads`](/api/l
 | Method | Path | What it does |
 | --- | --- | --- |
 | `GET` | `/v1/lead-pages` | Linked Pages and the Pages you can still link |
-| `POST` | `/v1/lead-pages` | Link a Page to a number |
-| `PATCH` | `/v1/lead-pages/{pageLinkId}` | Move the link to another number |
+| `POST` | `/v1/lead-pages` | Link a Page to an official number |
+| `PATCH` | `/v1/lead-pages/{pageLinkId}` | Move the link to another official number |
 | `DELETE` | `/v1/lead-pages/{pageLinkId}` | Unlink the Page — **erases its leads** |
 | `POST` | `/v1/lead-pages/{pageLinkId}/resync` | Pull the last 90 days of leads again |
 | `GET` | `/v1/lead-pages/{pageLinkId}/forms` | The Page's Instant Forms and their configuration |
@@ -36,10 +36,13 @@ There is no Meta login step. On Meta's side, the advertiser:
    assigned to the system user at all. An empty list means ready; `null` means Meta could not be
    asked.
 
-A Page can be linked only when **its owner business also owns the WABA of one of your official
-(Meta Cloud API) numbers** — that is how Pilot Status knows the Page is yours. With no official
-number, `candidates` is empty and `eligibilityBlocker` is `NO_OFFICIAL_NUMBER`. The leads can then
-go to any number of the workspace, official or not.
+A Page can be linked only to an **official (Meta Cloud API) number whose WABA belongs to the Page's
+owner business**: that is how Pilot Status knows the Page is yours. With no official number in scope,
+`candidates` is empty and `eligibilityBlocker` is `NO_OFFICIAL_NUMBER`.
+
+Linking to, or moving to, a number that is not official answers `422 ADS_REQUIRE_OFFICIAL_NUMBER`. So
+do the resync and the forms of a link that sits on such a number. An account-wide credential can still
+list that link, move it to an official number or unlink it.
 
 ## Credentials and permissions
 
@@ -53,6 +56,11 @@ go to any number of the workspace, official or not.
   `403 NUMBER_NOT_IN_GRANT`.
 
 ## `GET /v1/lead-pages`
+
+<ParamField query="whatsappNumberId" type="string">
+  Restrict to one official number inside the credential's scope. A number outside it answers
+  `403 NUMBER_NOT_IN_GRANT`.
+</ParamField>
 
 ```json
 {
@@ -93,7 +101,8 @@ curl -X POST https://pilotstatus.com.br/v1/lead-pages \
   -d '{ "pageId": "109876543210987", "whatsappNumberId": "num_01HZX..." }'
 ```
 
-- `pageId` is the numeric Facebook Page id. `whatsappNumberId` may be left out only when the
+- `pageId` is the numeric Facebook Page id. `whatsappNumberId` is the official number that receives the
+  leads; it may be left out only when the
   credential is bound to one number. Any other field is refused with `400 UNKNOWN_FIELDS`.
 - Ownership and the Page tasks are checked **before** anything is written: `409 PAGE_NOT_ELIGIBLE`
   (with `reason` when known; without one when another workspace already linked the Page),
@@ -105,11 +114,11 @@ curl -X POST https://pilotstatus.com.br/v1/lead-pages \
 
 ## `PATCH /v1/lead-pages/{pageLinkId}`
 
-Moves the link to another number of the workspace. The body is `{ "whatsappNumberId": "…" }`.
+Moves the link to another official number of the workspace. The body is `{ "whatsappNumberId": "…" }`.
 Only **new** leads follow; leads already captured stay on the number they arrived on.
 
-When the new number sends a different kind of message — an official number sends templates, an
-unofficial one free text — or sits on another WABA, **every automatic message of the link's forms
+When the new number sits on another WABA, the Page's owner business must own that WABA too, otherwise
+the answer is `409 PAGE_NOT_ELIGIBLE`. Templates belong to one WABA, so in that case **every automatic message of the link's forms
 is switched off**, and the answer says `"autoSendDisabled": true`. Review the forms before turning
 it back on.
 
@@ -146,9 +155,8 @@ pull itself runs in the background and can take minutes.
 
 The Page's Instant Forms, read live from Meta, each with its `questions`, its `consentCheckboxes`
 and the configuration stored in Pilot Status (`config`, or `null` when never configured). The
-answer also carries `numberIsOfficial` and, for an official number, the **approved** templates the
-link's number can send automatically (`templates`, each `{ id, name, variables }`; empty on an
-unofficial number).
+answer also carries the **approved** templates the link's number can send automatically (`templates`,
+each `{ id, name, variables }`) and `numberIsOfficial`, which is always `true`.
 
 - `consentAvailable: false` — the form's checkboxes could not be read. The list is unknown, not
   empty.
@@ -162,8 +170,8 @@ Creates or replaces one form's configuration. Send the whole object:
 {
   "consentDisclaimerKey": "whatsapp_optin",
   "autoSendEnabled": true,
-  "templateId": null,
-  "freeText": "Olá {{nome}}, recebemos seu pedido de orçamento!",
+  "templateId": "tpl_01HZX...",
+  "freeText": null,
   "variableMap": { "nome": { "source": "field", "key": "full_name" } },
   "formName": "Orçamento — Outubro"
 }
@@ -178,12 +186,12 @@ Creates or replaces one form's configuration. Send the whole object:
 | --- | --- |
 | `consentDisclaimerKey` | `key` of the form's consent checkbox that means "you may message me on WhatsApp". Required for automatic messages (`400 CONSENT_REQUIRED`). |
 | `autoSendEnabled` | Message every new lead automatically. |
-| `templateId` | **Official numbers:** an approved template of the number (`templates[].id`). Required for automatic messages (`TEMPLATE_REQUIRED`); one that is not approved or not the number's is `TEMPLATE_NOT_ELIGIBLE`. Must be `null` on an unofficial number (`TEMPLATE_NOT_ALLOWED`). |
-| `freeText` | **Unofficial numbers:** the message, up to 4,096 characters, with `{{name}}` placeholders. Required for automatic messages (`FREE_TEXT_REQUIRED`). Must be `null` on an official number (`FREE_TEXT_NOT_ALLOWED`). A placeholder with spaces, like `{{ first name }}`, is refused as `VALIDATION_FAILED` with `INVALID_PLACEHOLDER`. |
-| `variableMap` | The value of each template variable or placeholder: a form answer `{ "source": "field", "key": "<question key>" }` or a fixed value `{ "source": "static", "value": "…" }`. A variable left out is `400 VARIABLES_UNMAPPED` with `missingVariables`. Defaults to `{}`. |
+| `templateId` | An approved template of the number (`templates[].id`), or `null`. Required for automatic messages (`TEMPLATE_REQUIRED`); one that is not approved or not the number's is `TEMPLATE_NOT_ELIGIBLE`. |
+| `freeText` | Send it as `null`, always: automatic messages are templates. A text is refused with `400 FREE_TEXT_NOT_ALLOWED`. |
+| `variableMap` | The value of each template variable: a form answer `{ "source": "field", "key": "<question key>" }` or a fixed value `{ "source": "static", "value": "…" }`. A variable left out is `400 VARIABLES_UNMAPPED` with `missingVariables`. Defaults to `{}`. |
 | `formName` | Optional display label. |
 
-The message rules apply only when `autoSendEnabled` is `true`, so you can save the consent
+Consent, a template and mapped variables are required only when `autoSendEnabled` is `true`, so you can save the consent
 checkbox and a draft first. The answer is `200 { "config": { … } }`.
 
 ## Errors
@@ -193,16 +201,17 @@ checkbox and a draft first. The answer is `200 { "config": { … } }`.
 | `400` | `INVALID_BODY` | The body is not a JSON object. |
 | `400` | `UNKNOWN_FIELDS` | The body has a field the endpoint does not accept; `unknownFields` lists them. |
 | `400` | `VALIDATION_FAILED` | Malformed `pageId`, `formId` or body; `details` says which field. |
-| `400` | `CONSENT_REQUIRED`, `TEMPLATE_REQUIRED`, `TEMPLATE_NOT_ELIGIBLE`, `TEMPLATE_NOT_ALLOWED`, `FREE_TEXT_REQUIRED`, `FREE_TEXT_NOT_ALLOWED`, `VARIABLES_UNMAPPED` | Form configuration rules (see above). |
+| `400` | `CONSENT_REQUIRED`, `TEMPLATE_REQUIRED`, `TEMPLATE_NOT_ELIGIBLE`, `FREE_TEXT_NOT_ALLOWED`, `VARIABLES_UNMAPPED` | Form configuration rules (see above). |
 | `400` | `NUMBER_REQUIRED` | Per-number OAuth grant without `x-whatsapp-number-id`. |
 | `401` | — | Missing or invalid `x-api-key`. |
-| `403` | `NUMBER_NOT_IN_GRANT` | The link's number, or the target number, is outside the credential's scope. |
+| `403` | `NUMBER_NOT_IN_GRANT` | The link's number, the target number or the `whatsappNumberId` filter is outside the credential's scope. |
 | `403` | `PERMISSION_DENIED` | OAuth/MCP token whose role lacks `integrations:manage`. |
 | `404` | `NOT_FOUND` | No active link with that `pageLinkId` in this workspace. |
 | `404` | `NUMBER_NOT_FOUND` | `whatsappNumberId` is not a number of this workspace. |
 | `409` | `PAGE_ALREADY_LINKED` | The Page is already linked in this workspace; `pageLinkId` is the existing link. |
 | `409` | `PAGE_NOT_ELIGIBLE` | The Page is not this workspace's (`reason`), or another workspace linked it. |
 | `409` | `PAGE_MISSING_PERMISSION` | The Pilot Status system user lacks Page tasks; `missingTasks` lists them. |
+| `422` | `ADS_REQUIRE_OFFICIAL_NUMBER` | The number of the request or of the link is not an official (Meta Cloud API) number with a WABA. |
 | `429` | `RESYNC_COOLDOWN` | A resync of this link ran less than 10 minutes ago; wait `retryAfterSeconds`. |
 | `502` | `LEADS_LOOKUP_UNAVAILABLE` | Meta could not be reached. Retry. |
 | `503` | `LEADS_NOT_CONFIGURED` | Lead capture is not configured on this installation. |

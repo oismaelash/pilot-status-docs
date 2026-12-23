@@ -16,6 +16,11 @@ Two things you could only do in the dashboard until now are also in the public A
 The Facebook Pages and Instant Forms of Meta Lead Ads have their own page:
 [Lead Ads Pages and forms](/api/lead-pages).
 
+<Note>
+  Ads exist only on **official (Meta Cloud API) numbers** with a WhatsApp Business Account. A request
+  about any other number answers `422 ADS_REQUIRE_OFFICIAL_NUMBER`.
+</Note>
+
 ## Endpoints
 
 | Method | Path | What it does |
@@ -37,15 +42,22 @@ system user.
 
 | Endpoint | Credential | Permission (OAuth/MCP) | Scope |
 | --- | --- | --- | --- |
-| `/v1/ads/accounts` (all verbs) | Account-wide only — a number-scoped key gets `403 NUMBER_SCOPE_NOT_ALLOWED` | `integrations:manage` (ADMIN, OWNER), reads included | The workspace |
+| `/v1/ads/accounts` (all verbs) | Any | `integrations:manage` (ADMIN, OWNER), reads included | The bound number, or the whole workspace |
 | `/v1/ads/summary` | Any | `analytics:read` (every role, ANALYST included) | The bound number, or the whole workspace |
 
-A classic `ps_` key has no role and passes the permission check by its scope. On the summary, a
-number-scoped key — or an account-wide credential with the
-[`x-whatsapp-number-id`](/api/authentication) header — reports that number only; an account-wide
-credential without the header reports the whole workspace.
+A classic `ps_` key has no role and passes the permission check by its scope. A
+number-scoped key, or an account-wide credential with the
+[`x-whatsapp-number-id`](/api/authentication) header, acts on that number only; an account-wide
+credential without the header acts on the whole workspace.
+
+Each ad account is linked to **one** number of the workspace.
 
 ## `GET /v1/ads/accounts`
+
+<ParamField query="whatsappNumberId" type="string">
+  Restrict to one number inside the credential's scope. A number outside it answers
+  `403 NUMBER_NOT_IN_GRANT`.
+</ParamField>
 
 ```bash
 curl https://pilotstatus.com.br/v1/ads/accounts \
@@ -58,6 +70,7 @@ curl https://pilotstatus.com.br/v1/ads/accounts \
     {
       "adAccountId": "act_1234567890",
       "adAccountName": "MM Design",
+      "whatsappNumberId": "num_01HZX...",
       "linkedAt": "2026-10-05T14:02:11.000Z",
       "sharingActive": true
     }
@@ -70,11 +83,14 @@ curl https://pilotstatus.com.br/v1/ads/accounts \
 }
 ```
 
+- **`whatsappNumberId`**: the number the account is linked to. It is `null` on a link made before
+  links were per number; link the account again to give it one.
 - **`sharingActive`** — `true` while the partner grant is in place, `false` when the advertiser
   revoked it on Meta, and `null` when Meta could not be asked right now. Never read `null` as
   revoked.
 - **`candidates`** — accounts shared with Pilot Status that provably belong to your workspace,
-  because an ad from them already reached one of your numbers, and are not linked yet. A new
+  because an ad from them already reached one of the numbers in scope, and are not linked to any
+  number yet. A new
   workspace starts with an empty list; link your account by its id.
 - **`sharingLookup`** — `ok`, `unavailable` (Meta did not answer; `linked` still comes back) or
   `not_configured`.
@@ -85,17 +101,27 @@ curl https://pilotstatus.com.br/v1/ads/accounts \
 curl -X POST https://pilotstatus.com.br/v1/ads/accounts \
   -H "x-api-key: ps_..." \
   -H "Content-Type: application/json" \
-  -d '{ "adAccountId": "act_1234567890" }'
+  -d '{ "adAccountId": "act_1234567890", "whatsappNumberId": "num_01HZX..." }'
 ```
 
-The body takes `adAccountId` (`act_` followed by digits) and nothing else: any other field —
-a token, for example — is refused with `400 UNKNOWN_FIELDS`. The answer is `201 { "link": { … } }`.
+- `adAccountId` is `act_` followed by digits.
+- `whatsappNumberId` is the official number the account is linked to. It is **required with an
+  account-wide credential**; a credential bound to one number may leave it out, and its own number is
+  used. A number outside the credential's scope answers `403 NUMBER_NOT_IN_GRANT`.
+- Any other field, such as a token, is refused with `400 UNKNOWN_FIELDS`.
 
-Two checks run before anything is written:
+The answer is `201 { "link": { … } }`, with `adAccountId`, `adAccountName`, `whatsappNumberId` and
+`linkedAt`.
 
-1. **The account must be yours.** If no ad from it reached your conversations yet, the answer is
-   `409 AD_ACCOUNT_NOT_PROVEN` — contact support to link it.
-2. **The partner grant must have reached Meta.** Otherwise `409 AD_ACCOUNT_NOT_SHARED`.
+These checks run before anything is written, in this order:
+
+1. **The number must be official.** Otherwise `422 ADS_REQUIRE_OFFICIAL_NUMBER`.
+2. **The account must not be linked to another number.** Otherwise
+   `409 AD_ACCOUNT_LINKED_TO_ANOTHER_NUMBER`, with the current number in `whatsappNumberId`. Unlink it
+   first, then link it to the new number.
+3. **The account must be this number's.** If no ad from it brought a conversation to the number yet,
+   the answer is `409 AD_ACCOUNT_NOT_PROVEN`. Contact support to link it.
+4. **The partner grant must have reached Meta.** Otherwise `409 AD_ACCOUNT_NOT_SHARED`.
 
 Linking an account you unlinked before revives the same link.
 
@@ -105,6 +131,9 @@ Disconnects the account: its ads stop getting new names. The link is kept as his
 already resolved stay. Answers `200 { "adAccountId": "act_…" }`, or
 `404 NOT_FOUND` when the account was never linked, was already unlinked, or belongs to another
 workspace.
+
+A number-scoped key, or an account-wide credential with `x-whatsapp-number-id`, unlinks only the
+accounts of that number: an account linked to another number also answers `404 NOT_FOUND`.
 
 ## `GET /v1/ads/summary`
 
@@ -174,17 +203,18 @@ traffic.
 | --- | --- | --- |
 | `400` | `INVALID_BODY` | The body is not a JSON object. |
 | `400` | `UNKNOWN_FIELDS` | The body has a field the endpoint does not accept; `unknownFields` lists them. |
-| `400` | `VALIDATION_FAILED` | `adAccountId` is not `act_<digits>`; `details` says which field. |
+| `400` | `VALIDATION_FAILED` | `adAccountId` is not `act_<digits>`, or `whatsappNumberId` is missing with an account-wide credential; `details` says which field. |
 | `400` | `INVALID_DATE_RANGE` | Summary: malformed date, or `startDate` after `endDate`. |
-| `400` | `NUMBER_REQUIRED` | Summary: per-number OAuth grant without `x-whatsapp-number-id`. |
+| `400` | `NUMBER_REQUIRED` | Per-number OAuth grant without `x-whatsapp-number-id`. |
 | `401` | — | Missing or invalid `x-api-key`. |
-| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | Ad accounts: a number-scoped key was used. |
-| `403` | `NUMBER_NOT_IN_GRANT` | Summary: `whatsappNumberId` is outside the credential's scope. |
+| `403` | `NUMBER_NOT_IN_GRANT` | `whatsappNumberId` is outside the credential's scope. |
 | `403` | `PERMISSION_DENIED` | OAuth/MCP token whose role lacks `integrations:manage` (accounts) or `analytics:read` (summary). |
-| `404` | `NOT_FOUND` | Unlink: no active link of this workspace for that account. |
-| `409` | `AD_ACCOUNT_NOT_PROVEN` | No ad from this account reached this workspace's conversations. |
+| `404` | `NOT_FOUND` | Unlink: no active link for that account within the credential's scope. |
+| `409` | `AD_ACCOUNT_LINKED_TO_ANOTHER_NUMBER` | The account is linked to another number of this workspace; `whatsappNumberId` says which. |
+| `409` | `AD_ACCOUNT_NOT_PROVEN` | No ad from this account brought a conversation to this number. |
 | `409` | `AD_ACCOUNT_NOT_SHARED` | The account has not shared access with Pilot Status yet. |
+| `422` | `ADS_REQUIRE_OFFICIAL_NUMBER` | The number is not an official (Meta Cloud API) number with a WABA. |
 | `502` | `ADS_LOOKUP_UNAVAILABLE` | Meta could not confirm the sharing right now. Retry. |
 | `503` | `ADS_NOT_CONFIGURED` | The ads integration is not configured on this installation. |
 
-The refusals of these endpoints carry `{ "error": "<English> | <Português>", "code": "…" }`; the authentication and permission refusals (`401`, `403 NUMBER_SCOPE_NOT_ALLOWED`, `403 PERMISSION_DENIED`) keep the body they have on every `/v1` endpoint.
+The refusals of these endpoints carry `{ "error": "<English> | <Português>", "code": "…" }`; the authentication and permission refusals (`401`, `403 PERMISSION_DENIED`) keep the body they have on every `/v1` endpoint.
