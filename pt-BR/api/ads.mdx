@@ -17,6 +17,11 @@ Duas coisas que até agora só existiam no painel também estão na API pública
 As Páginas do Facebook e os Formulários Instantâneos do Meta Lead Ads têm página própria:
 [Páginas e formulários do Lead Ads](/pt-BR/api/lead-pages).
 
+<Note>
+  Anúncios só existem em **números oficiais (Meta Cloud API)** com conta do WhatsApp Business. Uma
+  requisição sobre qualquer outro número responde `422 ADS_REQUIRE_OFFICIAL_NUMBER`.
+</Note>
+
 ## Endpoints
 
 | Método | Caminho | O que faz |
@@ -38,15 +43,22 @@ Pilot Status lê com o próprio usuário do sistema.
 
 | Endpoint | Credencial | Permissão (OAuth/MCP) | Escopo |
 | --- | --- | --- | --- |
-| `/v1/ads/accounts` (todos os verbos) | Só da conta inteira — chave com escopo de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED` | `integrations:manage` (ADMIN, OWNER), leituras incluídas | O workspace |
+| `/v1/ads/accounts` (todos os verbos) | Qualquer uma | `integrations:manage` (ADMIN, OWNER), leituras incluídas | O número vinculado, ou o workspace todo |
 | `/v1/ads/summary` | Qualquer uma | `analytics:read` (todos os papéis, ANALYST incluído) | O número vinculado, ou o workspace todo |
 
-Uma chave `ps_` clássica não tem papel e passa na checagem de permissão pelo escopo. No resumo,
-uma chave com escopo de número — ou uma credencial da conta inteira com o header
-[`x-whatsapp-number-id`](/pt-BR/api/authentication) — reporta só aquele número; uma credencial da
-conta inteira sem o header reporta o workspace todo.
+Uma chave `ps_` clássica não tem papel e passa na checagem de permissão pelo escopo.
+Uma chave com escopo de número, ou uma credencial da conta inteira com o header
+[`x-whatsapp-number-id`](/pt-BR/api/authentication), atua só naquele número; uma credencial da
+conta inteira sem o header atua no workspace todo.
+
+Cada conta de anúncios fica vinculada a **um** número do workspace.
 
 ## `GET /v1/ads/accounts`
+
+<ParamField query="whatsappNumberId" type="string">
+  Restringe a um número dentro do escopo da credencial. Um número fora dele responde
+  `403 NUMBER_NOT_IN_GRANT`.
+</ParamField>
 
 ```bash
 curl https://pilotstatus.com.br/v1/ads/accounts \
@@ -59,6 +71,7 @@ curl https://pilotstatus.com.br/v1/ads/accounts \
     {
       "adAccountId": "act_1234567890",
       "adAccountName": "MM Design",
+      "whatsappNumberId": "num_01HZX...",
       "linkedAt": "2026-10-05T14:02:11.000Z",
       "sharingActive": true
     }
@@ -71,11 +84,14 @@ curl https://pilotstatus.com.br/v1/ads/accounts \
 }
 ```
 
+- **`whatsappNumberId`**: o número ao qual a conta está vinculada. Vem `null` num vínculo feito antes
+  de os vínculos serem por número; vincule a conta de novo para dar um número a ela.
 - **`sharingActive`** — `true` enquanto a concessão de parceiro continua valendo, `false` quando o
   anunciante a revogou na Meta e `null` quando não foi possível consultar a Meta agora. Nunca leia
   `null` como revogada.
 - **`candidates`** — contas compartilhadas com a Pilot Status que comprovadamente são do seu
-  workspace, porque um anúncio delas já chegou a um dos seus números, e ainda não vinculadas. Um
+  workspace, porque um anúncio delas já chegou a um dos números no escopo, e ainda não vinculadas a
+  nenhum número. Um
   workspace novo começa com a lista vazia; vincule a sua conta pelo id.
 - **`sharingLookup`** — `ok`, `unavailable` (a Meta não respondeu; `linked` volta mesmo assim) ou
   `not_configured`.
@@ -86,17 +102,27 @@ curl https://pilotstatus.com.br/v1/ads/accounts \
 curl -X POST https://pilotstatus.com.br/v1/ads/accounts \
   -H "x-api-key: ps_..." \
   -H "Content-Type: application/json" \
-  -d '{ "adAccountId": "act_1234567890" }'
+  -d '{ "adAccountId": "act_1234567890", "whatsappNumberId": "num_01HZX..." }'
 ```
 
-O corpo recebe `adAccountId` (`act_` seguido de dígitos) e nada mais: qualquer outro campo — um
-token, por exemplo — é recusado com `400 UNKNOWN_FIELDS`. A resposta é `201 { "link": { … } }`.
+- `adAccountId` é `act_` seguido de dígitos.
+- `whatsappNumberId` é o número oficial ao qual a conta fica vinculada. Ele é **obrigatório com uma
+  credencial da conta inteira**; uma credencial vinculada a um número pode deixá-lo de fora, e vale o
+  próprio número. Um número fora do escopo da credencial responde `403 NUMBER_NOT_IN_GRANT`.
+- Qualquer outro campo, como um token, é recusado com `400 UNKNOWN_FIELDS`.
 
-Duas checagens rodam antes de gravar qualquer coisa:
+A resposta é `201 { "link": { … } }`, com `adAccountId`, `adAccountName`, `whatsappNumberId` e
+`linkedAt`.
 
-1. **A conta precisa ser sua.** Se nenhum anúncio dela chegou às suas conversas ainda, a resposta
-   é `409 AD_ACCOUNT_NOT_PROVEN` — fale com o suporte para vinculá-la.
-2. **A concessão de parceiro precisa ter chegado à Meta.** Senão, `409 AD_ACCOUNT_NOT_SHARED`.
+Estas checagens rodam antes de gravar qualquer coisa, nesta ordem:
+
+1. **O número precisa ser oficial.** Senão, `422 ADS_REQUIRE_OFFICIAL_NUMBER`.
+2. **A conta não pode estar vinculada a outro número.** Senão,
+   `409 AD_ACCOUNT_LINKED_TO_ANOTHER_NUMBER`, com o número atual em `whatsappNumberId`. Desvincule-a
+   primeiro e depois vincule ao número novo.
+3. **A conta precisa ser deste número.** Se nenhum anúncio dela trouxe uma conversa para o número
+   ainda, a resposta é `409 AD_ACCOUNT_NOT_PROVEN`. Fale com o suporte para vinculá-la.
+4. **A concessão de parceiro precisa ter chegado à Meta.** Senão, `409 AD_ACCOUNT_NOT_SHARED`.
 
 Vincular de novo uma conta que você desvinculou reativa o mesmo vínculo.
 
@@ -106,6 +132,10 @@ Desconecta a conta: os anúncios dela deixam de receber nomes novos. O vínculo 
 histórico, então os nomes já resolvidos continuam. Responde
 `200 { "adAccountId": "act_…" }`, ou `404 NOT_FOUND` quando a conta nunca foi
 vinculada, já foi desvinculada ou é de outro workspace.
+
+Uma chave com escopo de número, ou uma credencial da conta inteira com `x-whatsapp-number-id`,
+desvincula só as contas daquele número: uma conta vinculada a outro número também responde
+`404 NOT_FOUND`.
 
 ## `GET /v1/ads/summary`
 
@@ -176,17 +206,18 @@ tráfego.
 | --- | --- | --- |
 | `400` | `INVALID_BODY` | O corpo não é um objeto JSON. |
 | `400` | `UNKNOWN_FIELDS` | O corpo tem um campo que o endpoint não aceita; `unknownFields` lista quais. |
-| `400` | `VALIDATION_FAILED` | `adAccountId` não é `act_<dígitos>`; `details` diz qual campo. |
+| `400` | `VALIDATION_FAILED` | `adAccountId` não é `act_<dígitos>`, ou falta `whatsappNumberId` com uma credencial da conta inteira; `details` diz qual campo. |
 | `400` | `INVALID_DATE_RANGE` | Resumo: data malformada, ou `startDate` depois de `endDate`. |
-| `400` | `NUMBER_REQUIRED` | Resumo: concessão OAuth por número sem `x-whatsapp-number-id`. |
+| `400` | `NUMBER_REQUIRED` | Concessão OAuth por número sem `x-whatsapp-number-id`. |
 | `401` | — | `x-api-key` ausente ou inválida. |
-| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | Contas de anúncios: foi usada uma chave com escopo de número. |
-| `403` | `NUMBER_NOT_IN_GRANT` | Resumo: `whatsappNumberId` está fora do escopo da credencial. |
+| `403` | `NUMBER_NOT_IN_GRANT` | `whatsappNumberId` está fora do escopo da credencial. |
 | `403` | `PERMISSION_DENIED` | Token OAuth/MCP cujo papel não tem `integrations:manage` (contas) ou `analytics:read` (resumo). |
-| `404` | `NOT_FOUND` | Desvincular: nenhum vínculo ativo deste workspace para essa conta. |
-| `409` | `AD_ACCOUNT_NOT_PROVEN` | Nenhum anúncio desta conta chegou às conversas deste workspace. |
+| `404` | `NOT_FOUND` | Desvincular: nenhum vínculo ativo para essa conta no escopo da credencial. |
+| `409` | `AD_ACCOUNT_LINKED_TO_ANOTHER_NUMBER` | A conta está vinculada a outro número deste workspace; `whatsappNumberId` diz qual. |
+| `409` | `AD_ACCOUNT_NOT_PROVEN` | Nenhum anúncio desta conta trouxe uma conversa para este número. |
 | `409` | `AD_ACCOUNT_NOT_SHARED` | A conta ainda não compartilhou acesso com a Pilot Status. |
+| `422` | `ADS_REQUIRE_OFFICIAL_NUMBER` | O número não é um número oficial (Meta Cloud API) com WABA. |
 | `502` | `ADS_LOOKUP_UNAVAILABLE` | A Meta não conseguiu confirmar o compartilhamento agora. Tente de novo. |
 | `503` | `ADS_NOT_CONFIGURED` | A integração de anúncios não está configurada nesta instalação. |
 
-As recusas destes endpoints trazem `{ "error": "<English> | <Português>", "code": "…" }`; as recusas de autenticação e de permissão (`401`, `403 NUMBER_SCOPE_NOT_ALLOWED`, `403 PERMISSION_DENIED`) mantêm o corpo que têm em todo endpoint `/v1`.
+As recusas destes endpoints trazem `{ "error": "<English> | <Português>", "code": "…" }`; as recusas de autenticação e de permissão (`401`, `403 PERMISSION_DENIED`) mantêm o corpo que têm em todo endpoint `/v1`.

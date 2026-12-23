@@ -6,7 +6,7 @@ mode: "wide"
 ---
 
 Um lead enviado num **Formulário Instantâneo do Meta Lead Ads** só é guardado pela Pilot Status
-quando a Página do Facebook do formulário está **vinculada** a um dos seus números de WhatsApp.
+quando a Página do Facebook do formulário está **vinculada** a um dos seus números oficiais (Meta Cloud API).
 Estes endpoints fazem pela API — e pelo [servidor MCP](/pt-BR/integrations/mcp-server) — o que o
 painel faz com esses vínculos: listar e vincular Páginas, mover uma Página para outro número,
 desvinculá-la, buscar os leads de novo e configurar cada formulário. Os leads em si são lidos com
@@ -17,8 +17,8 @@ desvinculá-la, buscar os leads de novo e configurar cada formulário. Os leads 
 | Método | Caminho | O que faz |
 | --- | --- | --- |
 | `GET` | `/v1/lead-pages` | Páginas vinculadas e as que você ainda pode vincular |
-| `POST` | `/v1/lead-pages` | Vincula uma Página a um número |
-| `PATCH` | `/v1/lead-pages/{pageLinkId}` | Move o vínculo para outro número |
+| `POST` | `/v1/lead-pages` | Vincula uma Página a um número oficial |
+| `PATCH` | `/v1/lead-pages/{pageLinkId}` | Move o vínculo para outro número oficial |
 | `DELETE` | `/v1/lead-pages/{pageLinkId}` | Desvincula a Página — **apaga os leads dela** |
 | `POST` | `/v1/lead-pages/{pageLinkId}/resync` | Busca de novo os leads dos últimos 90 dias |
 | `GET` | `/v1/lead-pages/{pageLinkId}/forms` | Os Formulários Instantâneos da Página e a configuração deles |
@@ -37,10 +37,13 @@ Não há etapa de login na Meta. Do lado da Meta, o anunciante:
    `PAGE_ACCESS` quando a Página nem foi atribuída ao usuário do sistema. Lista vazia significa
    pronta; `null` significa que não foi possível consultar a Meta.
 
-Uma Página só pode ser vinculada quando **a empresa dona dela também é dona da WABA de um dos seus
-números oficiais (Meta Cloud API)** — é assim que a Pilot Status sabe que a Página é sua. Sem
-nenhum número oficial, `candidates` vem vazio e `eligibilityBlocker` é `NO_OFFICIAL_NUMBER`. Os
-leads, depois, podem ir para qualquer número do workspace, oficial ou não.
+Uma Página só pode ser vinculada a um **número oficial (Meta Cloud API) cuja WABA é da empresa dona da
+Página**: é assim que a Pilot Status sabe que a Página é sua. Sem nenhum número oficial no escopo,
+`candidates` vem vazio e `eligibilityBlocker` é `NO_OFFICIAL_NUMBER`.
+
+Vincular ou mover para um número que não é oficial responde `422 ADS_REQUIRE_OFFICIAL_NUMBER`. O mesmo
+vale para a ressincronização e os formulários de um vínculo que está num número assim. Uma credencial
+da conta inteira ainda pode listar esse vínculo, movê-lo para um número oficial ou desvinculá-lo.
 
 ## Credenciais e permissões
 
@@ -53,6 +56,11 @@ leads, depois, podem ir para qualquer número do workspace, oficial ou não.
   vínculo num número fora do escopo da credencial responde `403 NUMBER_NOT_IN_GRANT`.
 
 ## `GET /v1/lead-pages`
+
+<ParamField query="whatsappNumberId" type="string">
+  Restringe a um número oficial dentro do escopo da credencial. Um número fora dele responde
+  `403 NUMBER_NOT_IN_GRANT`.
+</ParamField>
 
 ```json
 {
@@ -93,7 +101,8 @@ curl -X POST https://pilotstatus.com.br/v1/lead-pages \
   -d '{ "pageId": "109876543210987", "whatsappNumberId": "num_01HZX..." }'
 ```
 
-- `pageId` é o id numérico da Página do Facebook. `whatsappNumberId` só pode ficar de fora quando
+- `pageId` é o id numérico da Página do Facebook. `whatsappNumberId` é o número oficial que recebe os
+  leads; ele só pode ficar de fora quando
   a credencial está vinculada a um número. Qualquer outro campo é recusado com
   `400 UNKNOWN_FIELDS`.
 - A posse e as tarefas da Página são conferidas **antes** de gravar qualquer coisa:
@@ -106,11 +115,11 @@ curl -X POST https://pilotstatus.com.br/v1/lead-pages \
 
 ## `PATCH /v1/lead-pages/{pageLinkId}`
 
-Move o vínculo para outro número do workspace. O corpo é `{ "whatsappNumberId": "…" }`. Só os
+Move o vínculo para outro número oficial do workspace. O corpo é `{ "whatsappNumberId": "…" }`. Só os
 leads **novos** acompanham; os já captados ficam no número em que chegaram.
 
-Quando o número novo envia outro tipo de mensagem — número oficial envia templates, não oficial
-envia texto livre — ou fica em outra WABA, **toda mensagem automática dos formulários do vínculo é
+Quando o número novo fica em outra WABA, a empresa dona da Página também precisa ser dona dessa WABA;
+senão, a resposta é `409 PAGE_NOT_ELIGIBLE`. Templates pertencem a uma WABA, então nesse caso **toda mensagem automática dos formulários do vínculo é
 desligada**, e a resposta traz `"autoSendDisabled": true`. Revise os formulários antes de religar.
 
 ## `DELETE /v1/lead-pages/{pageLinkId}`
@@ -147,9 +156,9 @@ busca em si roda em segundo plano e pode levar minutos.
 
 Os Formulários Instantâneos da Página, lidos ao vivo da Meta, cada um com as `questions`, as
 `consentCheckboxes` e a configuração guardada na Pilot Status (`config`, ou `null` quando nunca
-configurado). A resposta também traz `numberIsOfficial` e, para um número oficial, os templates
-**aprovados** que o número do vínculo pode enviar automaticamente (`templates`, cada um
-`{ id, name, variables }`; vazio num número não oficial).
+configurado). A resposta também traz os templates **aprovados** que o número do vínculo pode
+enviar automaticamente (`templates`, cada um `{ id, name, variables }`) e `numberIsOfficial`, que é
+sempre `true`.
 
 - `consentAvailable: false` — as caixas do formulário não puderam ser lidas. A lista é
   desconhecida, não vazia.
@@ -163,8 +172,8 @@ Cria ou substitui a configuração de um formulário. Envie o objeto inteiro:
 {
   "consentDisclaimerKey": "whatsapp_optin",
   "autoSendEnabled": true,
-  "templateId": null,
-  "freeText": "Olá {{nome}}, recebemos seu pedido de orçamento!",
+  "templateId": "tpl_01HZX...",
+  "freeText": null,
   "variableMap": { "nome": { "source": "field", "key": "full_name" } },
   "formName": "Orçamento — Outubro"
 }
@@ -180,12 +189,12 @@ Cria ou substitui a configuração de um formulário. Envie o objeto inteiro:
 | --- | --- |
 | `consentDisclaimerKey` | `key` da caixa de consentimento do formulário que significa "pode me mandar mensagem no WhatsApp". Obrigatória para as mensagens automáticas (`400 CONSENT_REQUIRED`). |
 | `autoSendEnabled` | Mandar mensagem automaticamente a todo lead novo. |
-| `templateId` | **Números oficiais:** um template aprovado do número (`templates[].id`). Obrigatório para as mensagens automáticas (`TEMPLATE_REQUIRED`); um que não esteja aprovado ou não seja do número é `TEMPLATE_NOT_ELIGIBLE`. Deve ser `null` num número não oficial (`TEMPLATE_NOT_ALLOWED`). |
-| `freeText` | **Números não oficiais:** a mensagem, com até 4.096 caracteres e variáveis `{{nome}}`. Obrigatório para as mensagens automáticas (`FREE_TEXT_REQUIRED`). Deve ser `null` num número oficial (`FREE_TEXT_NOT_ALLOWED`). Uma variável com espaços, como `{{ primeiro nome }}`, é recusada como `VALIDATION_FAILED` com `INVALID_PLACEHOLDER`. |
-| `variableMap` | O valor de cada variável do template ou do texto: uma resposta do formulário `{ "source": "field", "key": "<chave da pergunta>" }` ou um valor fixo `{ "source": "static", "value": "…" }`. Uma variável que ficou de fora é `400 VARIABLES_UNMAPPED` com `missingVariables`. Padrão `{}`. |
+| `templateId` | Um template aprovado do número (`templates[].id`), ou `null`. Obrigatório para as mensagens automáticas (`TEMPLATE_REQUIRED`); um que não esteja aprovado ou não seja do número é `TEMPLATE_NOT_ELIGIBLE`. |
+| `freeText` | Envie sempre `null`: as mensagens automáticas são templates. Um texto é recusado com `400 FREE_TEXT_NOT_ALLOWED`. |
+| `variableMap` | O valor de cada variável do template: uma resposta do formulário `{ "source": "field", "key": "<chave da pergunta>" }` ou um valor fixo `{ "source": "static", "value": "…" }`. Uma variável que ficou de fora é `400 VARIABLES_UNMAPPED` com `missingVariables`. Padrão `{}`. |
 | `formName` | Rótulo opcional. |
 
-As regras da mensagem só valem quando `autoSendEnabled` é `true`, então você pode salvar a caixa de
+Consentimento, template e variáveis mapeadas só são exigidos quando `autoSendEnabled` é `true`, então você pode salvar a caixa de
 consentimento e um rascunho antes. A resposta é `200 { "config": { … } }`.
 
 ## Erros
@@ -195,16 +204,17 @@ consentimento e um rascunho antes. A resposta é `200 { "config": { … } }`.
 | `400` | `INVALID_BODY` | O corpo não é um objeto JSON. |
 | `400` | `UNKNOWN_FIELDS` | O corpo tem um campo que o endpoint não aceita; `unknownFields` lista quais. |
 | `400` | `VALIDATION_FAILED` | `pageId`, `formId` ou corpo malformado; `details` diz qual campo. |
-| `400` | `CONSENT_REQUIRED`, `TEMPLATE_REQUIRED`, `TEMPLATE_NOT_ELIGIBLE`, `TEMPLATE_NOT_ALLOWED`, `FREE_TEXT_REQUIRED`, `FREE_TEXT_NOT_ALLOWED`, `VARIABLES_UNMAPPED` | Regras da configuração do formulário (veja acima). |
+| `400` | `CONSENT_REQUIRED`, `TEMPLATE_REQUIRED`, `TEMPLATE_NOT_ELIGIBLE`, `FREE_TEXT_NOT_ALLOWED`, `VARIABLES_UNMAPPED` | Regras da configuração do formulário (veja acima). |
 | `400` | `NUMBER_REQUIRED` | Concessão OAuth por número sem `x-whatsapp-number-id`. |
 | `401` | — | `x-api-key` ausente ou inválida. |
-| `403` | `NUMBER_NOT_IN_GRANT` | O número do vínculo, ou o de destino, está fora do escopo da credencial. |
+| `403` | `NUMBER_NOT_IN_GRANT` | O número do vínculo, o de destino ou o do filtro `whatsappNumberId` está fora do escopo da credencial. |
 | `403` | `PERMISSION_DENIED` | Token OAuth/MCP cujo papel não tem `integrations:manage`. |
 | `404` | `NOT_FOUND` | Nenhum vínculo ativo com esse `pageLinkId` neste workspace. |
 | `404` | `NUMBER_NOT_FOUND` | `whatsappNumberId` não é um número deste workspace. |
 | `409` | `PAGE_ALREADY_LINKED` | A Página já está vinculada neste workspace; `pageLinkId` é o vínculo existente. |
 | `409` | `PAGE_NOT_ELIGIBLE` | A Página não é deste workspace (`reason`), ou outro workspace a vinculou. |
 | `409` | `PAGE_MISSING_PERMISSION` | Faltam tarefas da Página ao usuário do sistema da Pilot Status; `missingTasks` lista quais. |
+| `422` | `ADS_REQUIRE_OFFICIAL_NUMBER` | O número da requisição ou do vínculo não é um número oficial (Meta Cloud API) com WABA. |
 | `429` | `RESYNC_COOLDOWN` | Uma ressincronização deste vínculo rodou há menos de 10 minutos; aguarde `retryAfterSeconds`. |
 | `502` | `LEADS_LOOKUP_UNAVAILABLE` | Não foi possível consultar a Meta. Tente de novo. |
 | `503` | `LEADS_NOT_CONFIGURED` | A captura de leads não está configurada nesta instalação. |

@@ -36382,6 +36382,28 @@
               }
             }
           },
+          "422": {
+            "description": "El número no es oficial (`ADS_REQUIRE_OFFICIAL_NUMBER`): los anuncios y Lead Ads solo existen en números oficiales (Meta Cloud API)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Ads and lead forms only exist on official (Cloud API) numbers with a WhatsApp Business Account. Use an official number. | Anúncios e formulários de lead existem apenas em números da API Oficial com conta do WhatsApp Business (WABA). Use um número oficial.",
+                  "code": "ADS_REQUIRE_OFFICIAL_NUMBER"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error interno",
             "content": {
@@ -36581,6 +36603,28 @@
               }
             }
           },
+          "422": {
+            "description": "El número no es oficial (`ADS_REQUIRE_OFFICIAL_NUMBER`): los anuncios y Lead Ads solo existen en números oficiales (Meta Cloud API)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Ads and lead forms only exist on official (Cloud API) numbers with a WhatsApp Business Account. Use an official number. | Anúncios e formulários de lead existem apenas em números da API Oficial com conta do WhatsApp Business (WABA). Use um número oficial.",
+                  "code": "ADS_REQUIRE_OFFICIAL_NUMBER"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error interno",
             "content": {
@@ -36608,11 +36652,33 @@
     "/v1/ads/accounts": {
       "get": {
         "summary": "Listar cuentas publicitarias",
-        "description": "Las cuentas publicitarias de Meta que este workspace conectó, para que Pilot Status pueda resolver los **nombres** del anuncio, conjunto de anuncios y campaña de tu tráfico Click-to-WhatsApp, además de las cuentas que todavía puedes conectar.\n\nNo hay paso de inicio de sesión en Meta: el anunciante agrega el portafolio comercial de Pilot Status (`partnerBusinessId`) como **socio** de la cuenta publicitaria en Meta Business Manager, y Pilot Status lee con su propio usuario del sistema.\n\n**Solo credencial de toda la cuenta** (una clave con alcance de número se rechaza con `403 NUMBER_SCOPE_NOT_ALLOWED`): una cuenta publicitaria pertenece al workspace, no a un número. Los tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, lecturas incluidas.\n\n`linked` son los vínculos activos; `sharingActive` es `true` mientras el permiso de socio sigue vigente, `false` cuando el anunciante lo revocó, y `null` cuando no se pudo consultar a Meta en este momento (nunca interpretes `null` como revocado). `candidates` son cuentas compartidas con Pilot Status que comprobadamente pertenecen a este workspace (un anuncio de ellas ya llegó a uno de tus números) y que todavía no están vinculadas; un workspace nuevo empieza con la lista vacía. `sharingLookup` es `ok`, `unavailable` (no se pudo contactar a Meta; `linked` igual se devuelve) o `not_configured`.",
+        "description": "Las cuentas publicitarias de Meta que este workspace conectó, para que Pilot Status pueda resolver los **nombres** del anuncio, conjunto de anuncios y campaña de tu tráfico Click-to-WhatsApp, además de las cuentas que todavía puedes conectar.\n\nNo hay paso de inicio de sesión en Meta: el anunciante agrega el portafolio comercial de Pilot Status (`partnerBusinessId`) como **socio** de la cuenta publicitaria en Meta Business Manager, y Pilot Status lee con su propio usuario del sistema.\n\n**Cada cuenta publicitaria pertenece a un número oficial (Meta Cloud API).** Una clave con alcance de número, o una credencial de toda la cuenta con `x-whatsapp-number-id`, actúa solo sobre ese número; una credencial de toda la cuenta sin el header actúa sobre todo el workspace. Un número que no es oficial responde `422 ADS_REQUIRE_OFFICIAL_NUMBER`. Los tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, lecturas incluidas.\n\n`linked` son los vínculos activos, cada uno con el `whatsappNumberId` al que pertenece (`null` en un vínculo creado antes de que los vínculos fueran por número); `sharingActive` es `true` mientras el permiso de socio sigue vigente, `false` cuando el anunciante lo revocó, y `null` cuando no se pudo consultar a Meta en este momento (nunca interpretes `null` como revocado). `candidates` son cuentas compartidas con Pilot Status que comprobadamente pertenecen a este workspace (un anuncio de ellas ya llegó a uno de los números dentro del alcance) y que todavía no están vinculadas a ningún número; un workspace nuevo empieza con la lista vacía. `sharingLookup` es `ok`, `unavailable` (no se pudo contactar a Meta; `linked` igual se devuelve) o `not_configured`.",
         "tags": [
           "Ads"
         ],
         "operationId": "get_ads-accounts",
+        "parameters": [
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Restringe una credencial de toda la cuenta a un número (su id o el id de instancia de `GET /v1/numbers`). Sin él, una credencial de toda la cuenta ve todo el workspace; una key limitada a un número siempre ve solo su propio número.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "num_01HZX..."
+          },
+          {
+            "name": "whatsappNumberId",
+            "in": "query",
+            "required": false,
+            "description": "Restringe a un número dentro del alcance de la credencial (de lo contrario, `403 NUMBER_NOT_IN_GRANT`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "num_01HZX..."
+          }
+        ],
         "responses": {
           "200": {
             "description": "Cuentas publicitarias vinculadas y vinculables",
@@ -36623,6 +36689,7 @@
                     {
                       "adAccountId": "act_1234567890",
                       "adAccountName": "MM Design",
+                      "whatsappNumberId": "num_01HZX...",
                       "linkedAt": "2026-10-05T14:02:11.000Z",
                       "sharingActive": true
                     }
@@ -36636,6 +36703,28 @@
                   ],
                   "partnerBusinessId": "123456789012345",
                   "sharingLookup": "ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`NUMBER_REQUIRED` (un permiso OAuth por número sin `x-whatsapp-number-id`) o `NUMBER_NOT_FOUND` (una key limitada a un número cuyo número fue eliminado)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Provide x-whatsapp-number-id for a per-number connection | Envie o header x-whatsapp-number-id para uma conexão por número",
+                  "code": "NUMBER_REQUIRED"
                 }
               }
             }
@@ -36662,7 +36751,7 @@
             }
           },
           "403": {
-            "description": "Clave con alcance de número (este endpoint necesita una credencial de toda la cuenta), o un token OAuth cuyo rol en el workspace no tiene `integrations:manage` (`PERMISSION_DENIED`)",
+            "description": "El número está fuera del alcance de la credencial (`NUMBER_NOT_IN_GRANT`), o un token OAuth cuyo rol en el workspace no tiene `integrations:manage` (`PERMISSION_DENIED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -36677,8 +36766,30 @@
                   }
                 },
                 "example": {
-                  "error": "This endpoint requires a tenant-scoped API key",
-                  "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                  "error": "This credential is not granted access to that WhatsApp number | Esta credencial não tem acesso a esse número de WhatsApp",
+                  "code": "NUMBER_NOT_IN_GRANT"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "El número no es oficial (`ADS_REQUIRE_OFFICIAL_NUMBER`): los anuncios y Lead Ads solo existen en números oficiales (Meta Cloud API)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Ads and lead forms only exist on official (Cloud API) numbers with a WhatsApp Business Account. Use an official number. | Anúncios e formulários de lead existem apenas em números da API Oficial com conta do WhatsApp Business (WABA). Use um número oficial.",
+                  "code": "ADS_REQUIRE_OFFICIAL_NUMBER"
                 }
               }
             }
@@ -36709,11 +36820,23 @@
       },
       "post": {
         "summary": "Vincular una cuenta publicitaria",
-        "description": "Las cuentas publicitarias de Meta que este workspace conectó, para que Pilot Status pueda resolver los **nombres** del anuncio, conjunto de anuncios y campaña de tu tráfico Click-to-WhatsApp, además de las cuentas que todavía puedes conectar.\n\nNo hay paso de inicio de sesión en Meta: el anunciante agrega el portafolio comercial de Pilot Status (`partnerBusinessId`) como **socio** de la cuenta publicitaria en Meta Business Manager, y Pilot Status lee con su propio usuario del sistema.\n\n**Solo credencial de toda la cuenta** (una clave con alcance de número se rechaza con `403 NUMBER_SCOPE_NOT_ALLOWED`): una cuenta publicitaria pertenece al workspace, no a un número. Los tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, lecturas incluidas.\n\nCuerpo: `{ \"adAccountId\": \"act_<digits>\" }` y nada más; cualquier otro campo se rechaza con `400 UNKNOWN_FIELDS`. Antes de escribir nada, Pilot Status verifica que la cuenta sea de este workspace (`409 AD_ACCOUNT_NOT_PROVEN` cuando ningún anuncio de ella llegó a tus conversaciones: contacta a soporte) y que el permiso de socio haya llegado a Meta (`409 AD_ACCOUNT_NOT_SHARED`). Vincular una cuenta que se desvinculó antes reactiva el mismo vínculo.",
+        "description": "Las cuentas publicitarias de Meta que este workspace conectó, para que Pilot Status pueda resolver los **nombres** del anuncio, conjunto de anuncios y campaña de tu tráfico Click-to-WhatsApp, además de las cuentas que todavía puedes conectar.\n\nNo hay paso de inicio de sesión en Meta: el anunciante agrega el portafolio comercial de Pilot Status (`partnerBusinessId`) como **socio** de la cuenta publicitaria en Meta Business Manager, y Pilot Status lee con su propio usuario del sistema.\n\n**Cada cuenta publicitaria pertenece a un número oficial (Meta Cloud API).** Una clave con alcance de número, o una credencial de toda la cuenta con `x-whatsapp-number-id`, actúa solo sobre ese número; una credencial de toda la cuenta sin el header actúa sobre todo el workspace. Un número que no es oficial responde `422 ADS_REQUIRE_OFFICIAL_NUMBER`. Los tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, lecturas incluidas.\n\nCuerpo: `adAccountId` (`act_<digits>`) y `whatsappNumberId`, el número oficial al que queda vinculada la cuenta. `whatsappNumberId` es obligatorio con una credencial de toda la cuenta y se puede omitir cuando la credencial está ligada a un número; un número fuera del alcance de la credencial da `403 NUMBER_NOT_IN_GRANT`. Cualquier otro campo se rechaza con `400 UNKNOWN_FIELDS`. Una cuenta ya vinculada a otro número del workspace responde `409 AD_ACCOUNT_LINKED_TO_ANOTHER_NUMBER`, con ese número en `whatsappNumberId`: desvincúlala primero. Antes de escribir nada, Pilot Status verifica que la cuenta sea de este número (`409 AD_ACCOUNT_NOT_PROVEN` cuando ningún anuncio de ella trajo una conversación al número: contacta a soporte) y que el permiso de socio haya llegado a Meta (`409 AD_ACCOUNT_NOT_SHARED`). Vincular una cuenta que se desvinculó antes reactiva el mismo vínculo.",
         "tags": [
           "Ads"
         ],
         "operationId": "post_ads-accounts",
+        "parameters": [
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Restringe una credencial de toda la cuenta a un número (su id o el id de instancia de `GET /v1/numbers`). Sin él, una credencial de toda la cuenta ve todo el workspace; una key limitada a un número siempre ve solo su propio número.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "num_01HZX..."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -36726,6 +36849,11 @@
                     "pattern": "^act_\\d+$",
                     "description": "Id de la cuenta publicitaria de Meta, `act_` seguido de dígitos.",
                     "example": "act_1234567890"
+                  },
+                  "whatsappNumberId": {
+                    "type": "string",
+                    "description": "Número oficial al que queda vinculada la cuenta. Obligatorio con una credencial de toda la cuenta; opcional cuando la credencial está ligada a un número.",
+                    "example": "num_01HZX..."
                   }
                 },
                 "required": [
@@ -36745,6 +36873,7 @@
                   "link": {
                     "adAccountId": "act_1234567890",
                     "adAccountName": "MM Design",
+                    "whatsappNumberId": "num_01HZX...",
                     "linkedAt": "2026-10-05T14:02:11.000Z"
                   }
                 }
@@ -36752,7 +36881,7 @@
             }
           },
           "400": {
-            "description": "El cuerpo no es un objeto JSON (`INVALID_BODY`), trae un campo desconocido (`UNKNOWN_FIELDS`, con `unknownFields`), o `adAccountId` no es `act_<digits>` (`VALIDATION_FAILED`, con `details`)",
+            "description": "El cuerpo no es un objeto JSON (`INVALID_BODY`), trae un campo desconocido (`UNKNOWN_FIELDS`, con `unknownFields`), `adAccountId` no es `act_<digits>` o falta `whatsappNumberId` en una credencial no ligada a un número (`VALIDATION_FAILED`, con `details`), o `NUMBER_REQUIRED` (un permiso OAuth por número sin `x-whatsapp-number-id`) o `NUMBER_NOT_FOUND` (una key limitada a un número cuyo número fue eliminado)",
             "content": {
               "application/json": {
                 "schema": {
@@ -36767,7 +36896,7 @@
                   }
                 },
                 "example": {
-                  "error": "Unknown field(s): token. This endpoint accepts only: adAccountId. | Campo(s) desconhecido(s): token. Este endpoint aceita apenas: adAccountId.",
+                  "error": "Unknown field(s): token. This endpoint accepts only: adAccountId, whatsappNumberId. | Campo(s) desconhecido(s): token. Este endpoint aceita apenas: adAccountId, whatsappNumberId.",
                   "code": "UNKNOWN_FIELDS",
                   "unknownFields": [
                     "token"
@@ -36798,7 +36927,7 @@
             }
           },
           "403": {
-            "description": "Clave con alcance de número (este endpoint necesita una credencial de toda la cuenta), o un token OAuth cuyo rol en el workspace no tiene `integrations:manage` (`PERMISSION_DENIED`)",
+            "description": "El número está fuera del alcance de la credencial (`NUMBER_NOT_IN_GRANT`), o un token OAuth cuyo rol en el workspace no tiene `integrations:manage` (`PERMISSION_DENIED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -36813,14 +36942,14 @@
                   }
                 },
                 "example": {
-                  "error": "This endpoint requires a tenant-scoped API key",
-                  "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                  "error": "This credential is not granted access to that WhatsApp number | Esta credencial não tem acesso a esse número de WhatsApp",
+                  "code": "NUMBER_NOT_IN_GRANT"
                 }
               }
             }
           },
           "409": {
-            "description": "`AD_ACCOUNT_NOT_PROVEN` (ningún anuncio de esta cuenta llegó a las conversaciones de este workspace) o `AD_ACCOUNT_NOT_SHARED` (la cuenta todavía no compartió acceso con Pilot Status)",
+            "description": "`AD_ACCOUNT_LINKED_TO_ANOTHER_NUMBER` (con el `whatsappNumberId` actual), `AD_ACCOUNT_NOT_PROVEN` (ningún anuncio de esta cuenta trajo una conversación a este número) o `AD_ACCOUNT_NOT_SHARED` (la cuenta todavía no compartió acceso con Pilot Status)",
             "content": {
               "application/json": {
                 "schema": {
@@ -36837,6 +36966,28 @@
                 "example": {
                   "error": "This ad account has not shared access with Pilot Status yet. | Esta conta de anúncios ainda não compartilhou acesso com a Pilot Status.",
                   "code": "AD_ACCOUNT_NOT_SHARED"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "El número no es oficial (`ADS_REQUIRE_OFFICIAL_NUMBER`): los anuncios y Lead Ads solo existen en números oficiales (Meta Cloud API)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Ads and lead forms only exist on official (Cloud API) numbers with a WhatsApp Business Account. Use an official number. | Anúncios e formulários de lead existem apenas em números da API Oficial com conta do WhatsApp Business (WABA). Use um número oficial.",
+                  "code": "ADS_REQUIRE_OFFICIAL_NUMBER"
                 }
               }
             }
@@ -36913,7 +37064,7 @@
     "/v1/ads/accounts/{adAccountId}": {
       "delete": {
         "summary": "Desvincular una cuenta publicitaria",
-        "description": "Desconecta una cuenta publicitaria del workspace. El vínculo se conserva como historial (los nombres ya resueltos con él se mantienen), así que vincular la misma cuenta más adelante lo reactiva. Los anuncios dejan de recibir nombres nuevos de esta cuenta.\n\n**Solo credencial de toda la cuenta**; los tokens OAuth/MCP necesitan `integrations:manage`. Una cuenta que nunca se vinculó, que ya se desvinculó o que pertenece a otro workspace responde `404 NOT_FOUND`.",
+        "description": "Desconecta una cuenta publicitaria del workspace. El vínculo se conserva como historial (los nombres ya resueltos con él se mantienen), así que vincular la misma cuenta más adelante lo reactiva. Los anuncios dejan de recibir nombres nuevos de esta cuenta.\n\nLos tokens OAuth/MCP necesitan `integrations:manage`. Una clave con alcance de número, o una credencial de toda la cuenta con `x-whatsapp-number-id`, desvincula solo una cuenta vinculada a ese número, que debe ser oficial (`422 ADS_REQUIRE_OFFICIAL_NUMBER`). Una cuenta que nunca se vinculó, que ya se desvinculó, que pertenece a otro workspace o que está vinculada a un número fuera del alcance de la credencial responde `404 NOT_FOUND`.",
         "tags": [
           "Ads"
         ],
@@ -36928,6 +37079,16 @@
               "type": "string"
             },
             "example": "act_1234567890"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Restringe una credencial de toda la cuenta a un número (su id o el id de instancia de `GET /v1/numbers`). Sin él, una credencial de toda la cuenta ve todo el workspace; una key limitada a un número siempre ve solo su propio número.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "num_01HZX..."
           }
         ],
         "responses": {
@@ -36985,7 +37146,7 @@
             }
           },
           "403": {
-            "description": "Clave con alcance de número (este endpoint necesita una credencial de toda la cuenta), o un token OAuth cuyo rol en el workspace no tiene `integrations:manage` (`PERMISSION_DENIED`)",
+            "description": "Token OAuth cuyo rol en el workspace no tiene `integrations:manage` (`PERMISSION_DENIED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -37000,8 +37161,8 @@
                   }
                 },
                 "example": {
-                  "error": "This endpoint requires a tenant-scoped API key",
-                  "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                  "error": "Your workspace role does not allow this action (integrations:manage).",
+                  "code": "PERMISSION_DENIED"
                 }
               }
             }
@@ -37024,6 +37185,28 @@
                 "example": {
                   "error": "Ad account link not found | Vínculo da conta de anúncios não encontrado",
                   "code": "NOT_FOUND"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "El número no es oficial (`ADS_REQUIRE_OFFICIAL_NUMBER`): los anuncios y Lead Ads solo existen en números oficiales (Meta Cloud API)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Ads and lead forms only exist on official (Cloud API) numbers with a WhatsApp Business Account. Use an official number. | Anúncios e formulários de lead existem apenas em números da API Oficial com conta do WhatsApp Business (WABA). Use um número oficial.",
+                  "code": "ADS_REQUIRE_OFFICIAL_NUMBER"
                 }
               }
             }
@@ -37202,6 +37385,28 @@
               }
             }
           },
+          "422": {
+            "description": "El número no es oficial (`ADS_REQUIRE_OFFICIAL_NUMBER`): los anuncios y Lead Ads solo existen en números oficiales (Meta Cloud API)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Ads and lead forms only exist on official (Cloud API) numbers with a WhatsApp Business Account. Use an official number. | Anúncios e formulários de lead existem apenas em números da API Oficial com conta do WhatsApp Business (WABA). Use um número oficial.",
+                  "code": "ADS_REQUIRE_OFFICIAL_NUMBER"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error interno",
             "content": {
@@ -37230,7 +37435,7 @@
     "/v1/lead-pages": {
       "get": {
         "summary": "Listar páginas de Lead Ads",
-        "description": "Las páginas de Facebook vinculadas a tus números de WhatsApp para la captura de **Meta Lead Ads**, y las páginas que todavía puedes vincular. Un lead enviado en un formulario instantáneo de una página vinculada se guarda bajo el número de esa página (consúltalos con [`GET /v1/leads`](/es/api/leads)).\n\nNo hay paso de inicio de sesión en Meta: el anunciante comparte la página con el portafolio comercial de Pilot Status (`partnerBusinessId`) en Meta Business Manager y le asigna al usuario del sistema de Pilot Status las tareas de la página. `candidates[].missingTasks` enumera lo que todavía falta (`MODERATE`, `MANAGE_LEADS`, o `PAGE_ACCESS` cuando la página no se asignó en absoluto al usuario del sistema); una lista vacía significa que está lista para vincular, `null` significa que no se pudo consultar a Meta.\n\nUna página solo se puede vincular cuando la empresa propietaria también es dueña de la WABA de uno de tus números **oficiales** (Meta Cloud API); si no hay ninguno, `candidates` está vacío y `eligibilityBlocker` es `NO_OFFICIAL_NUMBER`. En `linked`, `subscribedAt: null` significa que Meta **no** está enviando los leads de esa página: `subscriptionError` indica el motivo (`META_PERMISSION_MISSING`, `PAGE_ACCESS_MISSING`, `PAGE_NOT_SHARED`, `PAGE_BUSINESS_MISMATCH`, …) y [resync](/es/api/lead-pages) lo reintenta. `candidatesLookup` es `ok`, `unavailable` o `not_configured`.\n\nLos tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, incluidas las lecturas. Alcance: una key limitada a un número, o una credencial de toda la cuenta con `x-whatsapp-number-id`, actúa solo sobre los vínculos de ese número; una credencial de toda la cuenta sin el header ve todo el workspace.",
+        "description": "Las páginas de Facebook vinculadas a tus números de WhatsApp para la captura de **Meta Lead Ads**, y las páginas que todavía puedes vincular. Un lead enviado en un formulario instantáneo de una página vinculada se guarda bajo el número de esa página (consúltalos con [`GET /v1/leads`](/es/api/leads)).\n\nNo hay paso de inicio de sesión en Meta: el anunciante comparte la página con el portafolio comercial de Pilot Status (`partnerBusinessId`) en Meta Business Manager y le asigna al usuario del sistema de Pilot Status las tareas de la página. `candidates[].missingTasks` enumera lo que todavía falta (`MODERATE`, `MANAGE_LEADS`, o `PAGE_ACCESS` cuando la página no se asignó en absoluto al usuario del sistema); una lista vacía significa que está lista para vincular, `null` significa que no se pudo consultar a Meta.\n\nUna página solo se puede vincular cuando la empresa propietaria también es dueña de la WABA del número **oficial** (Meta Cloud API) al que se vincula; si no hay ningún número oficial dentro del alcance, `candidates` está vacío y `eligibilityBlocker` es `NO_OFFICIAL_NUMBER`. En `linked`, `subscribedAt: null` significa que Meta **no** está enviando los leads de esa página: `subscriptionError` indica el motivo (`META_PERMISSION_MISSING`, `PAGE_ACCESS_MISSING`, `PAGE_NOT_SHARED`, `PAGE_BUSINESS_MISMATCH`, …) y [resync](/es/api/lead-pages) lo reintenta. `candidatesLookup` es `ok`, `unavailable` o `not_configured`.\n\nLos tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, incluidas las lecturas. Alcance: una key limitada a un número, o una credencial de toda la cuenta con `x-whatsapp-number-id`, actúa solo sobre los vínculos de ese número; una credencial de toda la cuenta sin el header ve todo el workspace.",
         "tags": [
           "Ads"
         ],
@@ -37241,6 +37446,16 @@
             "in": "header",
             "required": false,
             "description": "Restringe una credencial de toda la cuenta a un número (su id o el id de instancia de `GET /v1/numbers`). Sin él, una credencial de toda la cuenta ve todo el workspace; una key limitada a un número siempre ve solo su propio número.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "num_01HZX..."
+          },
+          {
+            "name": "whatsappNumberId",
+            "in": "query",
+            "required": false,
+            "description": "Restringe a un número dentro del alcance de la credencial (de lo contrario, `403 NUMBER_NOT_IN_GRANT`).",
             "schema": {
               "type": "string"
             },
@@ -37326,7 +37541,7 @@
             }
           },
           "403": {
-            "description": "Un token OAuth cuyo rol en el workspace no tiene `integrations:manage`",
+            "description": "El número está fuera del alcance de la credencial (`NUMBER_NOT_IN_GRANT`), o un token OAuth cuyo rol en el workspace no tiene `integrations:manage` (`PERMISSION_DENIED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -37341,8 +37556,30 @@
                   }
                 },
                 "example": {
-                  "error": "Your workspace role does not allow this action (integrations:manage).",
-                  "code": "PERMISSION_DENIED"
+                  "error": "This credential is not granted access to that WhatsApp number | Esta credencial não tem acesso a esse número de WhatsApp",
+                  "code": "NUMBER_NOT_IN_GRANT"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "El número no es oficial (`ADS_REQUIRE_OFFICIAL_NUMBER`): los anuncios y Lead Ads solo existen en números oficiales (Meta Cloud API)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Ads and lead forms only exist on official (Cloud API) numbers with a WhatsApp Business Account. Use an official number. | Anúncios e formulários de lead existem apenas em números da API Oficial com conta do WhatsApp Business (WABA). Use um número oficial.",
+                  "code": "ADS_REQUIRE_OFFICIAL_NUMBER"
                 }
               }
             }
@@ -37373,7 +37610,7 @@
       },
       "post": {
         "summary": "Vincular una página de Lead Ads",
-        "description": "Vincula una página de Facebook a un número de WhatsApp del workspace, suscribe a Pilot Status a los leads de la página y empieza a traer en segundo plano sus leads de los últimos 90 días.\n\nCuerpo: `pageId` (el id numérico de la página de Facebook) y `whatsappNumberId`. `whatsappNumberId` solo se puede omitir cuando la credencial está ligada a un número (una key limitada a un número, o `x-whatsapp-number-id`); un número fuera del alcance de la credencial da `403 NUMBER_NOT_IN_GRANT`. Cualquier otro campo se rechaza con `400 UNKNOWN_FIELDS`.\n\nLa propiedad y los permisos se verifican antes de escribir nada: `409 PAGE_NOT_ELIGIBLE` (con `reason` cuando se conoce: `NO_OFFICIAL_NUMBER`, `PAGE_NOT_SHARED`, `PAGE_BUSINESS_MISMATCH`; sin `reason` cuando otro workspace ya la vinculó), `409 PAGE_MISSING_PERMISSION` (con `missingTasks`), `409 PAGE_ALREADY_LINKED` (con el `pageLinkId` existente). Si Meta rechaza la suscripción, el vínculo se crea de todos modos y el motivo se devuelve en `subscriptionError`; resync lo reintenta.\n\nLos tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, incluidas las lecturas. Alcance: una key limitada a un número, o una credencial de toda la cuenta con `x-whatsapp-number-id`, actúa solo sobre los vínculos de ese número; una credencial de toda la cuenta sin el header ve todo el workspace.",
+        "description": "Vincula una página de Facebook a un número oficial (Meta Cloud API) del workspace, suscribe a Pilot Status a los leads de la página y empieza a traer en segundo plano sus leads de los últimos 90 días.\n\nCuerpo: `pageId` (el id numérico de la página de Facebook) y `whatsappNumberId`. `whatsappNumberId` solo se puede omitir cuando la credencial está ligada a un número (una key limitada a un número, o `x-whatsapp-number-id`); un número fuera del alcance de la credencial da `403 NUMBER_NOT_IN_GRANT`, y uno que no es oficial da `422 ADS_REQUIRE_OFFICIAL_NUMBER`. Cualquier otro campo se rechaza con `400 UNKNOWN_FIELDS`.\n\nLa propiedad y los permisos se verifican antes de escribir nada: `409 PAGE_NOT_ELIGIBLE` (con `reason` cuando se conoce: `NO_OFFICIAL_NUMBER`, `PAGE_NOT_SHARED`, `PAGE_BUSINESS_MISMATCH`; sin `reason` cuando otro workspace ya la vinculó), `409 PAGE_MISSING_PERMISSION` (con `missingTasks`), `409 PAGE_ALREADY_LINKED` (con el `pageLinkId` existente). Si Meta rechaza la suscripción, el vínculo se crea de todos modos y el motivo se devuelve en `subscriptionError`; resync lo reintenta.\n\nLos tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, incluidas las lecturas. Alcance: una key limitada a un número, o una credencial de toda la cuenta con `x-whatsapp-number-id`, actúa solo sobre los vínculos de ese número; una credencial de toda la cuenta sin el header ve todo el workspace.",
         "tags": [
           "Ads"
         ],
@@ -37405,7 +37642,7 @@
                   },
                   "whatsappNumberId": {
                     "type": "string",
-                    "description": "Número que recibe los leads de la página. Opcional cuando la credencial está ligada a un número.",
+                    "description": "Número oficial que recibe los leads de la página. Opcional cuando la credencial está ligada a un número.",
                     "example": "num_01HZX..."
                   }
                 },
@@ -37549,6 +37786,28 @@
               }
             }
           },
+          "422": {
+            "description": "El número no es oficial (`ADS_REQUIRE_OFFICIAL_NUMBER`): los anuncios y Lead Ads solo existen en números oficiales (Meta Cloud API)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Ads and lead forms only exist on official (Cloud API) numbers with a WhatsApp Business Account. Use an official number. | Anúncios e formulários de lead existem apenas em números da API Oficial com conta do WhatsApp Business (WABA). Use um número oficial.",
+                  "code": "ADS_REQUIRE_OFFICIAL_NUMBER"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error interno",
             "content": {
@@ -37621,7 +37880,7 @@
     "/v1/lead-pages/{pageLinkId}": {
       "patch": {
         "summary": "Mover una página de Lead Ads a otro número",
-        "description": "Mueve un vínculo de página a otro número de WhatsApp del workspace. Cuerpo: `{ \"whatsappNumberId\": \"<id>\" }` y nada más. Solo los leads **nuevos** se mueven; los leads ya capturados conservan el número por el que llegaron.\n\nCuando el nuevo número envía otro tipo de mensaje (plantilla oficial vs. texto libre no oficial) o está en otra WABA, todos los envíos automáticos de los formularios del vínculo se **desactivan** y la respuesta indica `autoSendDisabled: true`: revisa los formularios con `PUT /v1/lead-pages/{pageLinkId}/forms/{formId}` antes de volver a activarlos.\n\nTanto el número actual como el de destino deben estar dentro del alcance de la credencial (`403 NUMBER_NOT_IN_GRANT`). Los tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, incluidas las lecturas. Alcance: una key limitada a un número, o una credencial de toda la cuenta con `x-whatsapp-number-id`, actúa solo sobre los vínculos de ese número; una credencial de toda la cuenta sin el header ve todo el workspace.",
+        "description": "Mueve un vínculo de página a otro número oficial (Meta Cloud API) del workspace; cualquier otro número da `422 ADS_REQUIRE_OFFICIAL_NUMBER`. Cuerpo: `{ \"whatsappNumberId\": \"<id>\" }` y nada más. Solo los leads **nuevos** se mueven; los leads ya capturados conservan el número por el que llegaron.\n\nCuando el nuevo número está en otra WABA, la empresa propietaria de la página también debe ser dueña de esa WABA (`409 PAGE_NOT_ELIGIBLE`), y todos los envíos automáticos de los formularios del vínculo se **desactivan** y la respuesta indica `autoSendDisabled: true`: revisa los formularios con `PUT /v1/lead-pages/{pageLinkId}/forms/{formId}` antes de volver a activarlos.\n\nTanto el número actual como el de destino deben estar dentro del alcance de la credencial (`403 NUMBER_NOT_IN_GRANT`). Los tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, incluidas las lecturas. Alcance: una key limitada a un número, o una credencial de toda la cuenta con `x-whatsapp-number-id`, actúa solo sobre los vínculos de ese número; una credencial de toda la cuenta sin el header ve todo el workspace.",
         "tags": [
           "Ads"
         ],
@@ -37657,7 +37916,7 @@
                 "properties": {
                   "whatsappNumberId": {
                     "type": "string",
-                    "description": "Número que recibe los leads nuevos de la página.",
+                    "description": "Número oficial que recibe los leads nuevos de la página.",
                     "example": "num_01HZY..."
                   }
                 },
@@ -37780,6 +38039,51 @@
               }
             }
           },
+          "409": {
+            "description": "La empresa propietaria de la página no es dueña de la WABA del número de destino (`PAGE_NOT_ELIGIBLE`, con `reason`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This Page is not available to be linked to this workspace. | Esta página não está disponível para vínculo neste workspace.",
+                  "code": "PAGE_NOT_ELIGIBLE",
+                  "reason": "PAGE_BUSINESS_MISMATCH"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "El número no es oficial (`ADS_REQUIRE_OFFICIAL_NUMBER`): los anuncios y Lead Ads solo existen en números oficiales (Meta Cloud API)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Ads and lead forms only exist on official (Cloud API) numbers with a WhatsApp Business Account. Use an official number. | Anúncios e formulários de lead existem apenas em números da API Oficial com conta do WhatsApp Business (WABA). Use um número oficial.",
+                  "code": "ADS_REQUIRE_OFFICIAL_NUMBER"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error interno",
             "content": {
@@ -37798,6 +38102,50 @@
                 "example": {
                   "error": "Internal server error | Erro interno do servidor",
                   "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "No se pudo contactar a Meta. Reintenta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Could not reach Meta right now. Try again. | Não foi possível consultar a Meta agora. Tente novamente.",
+                  "code": "LEADS_LOOKUP_UNAVAILABLE"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "La captura de leads no está configurada en esta instalación",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Meta lead capture is not configured on this installation. | Captura de leads da Meta não configurada nesta instalação.",
+                  "code": "LEADS_NOT_CONFIGURED"
                 }
               }
             }
@@ -38109,6 +38457,28 @@
               }
             }
           },
+          "422": {
+            "description": "El número no es oficial (`ADS_REQUIRE_OFFICIAL_NUMBER`): los anuncios y Lead Ads solo existen en números oficiales (Meta Cloud API)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Ads and lead forms only exist on official (Cloud API) numbers with a WhatsApp Business Account. Use an official number. | Anúncios e formulários de lead existem apenas em números da API Oficial com conta do WhatsApp Business (WABA). Use um número oficial.",
+                  "code": "ADS_REQUIRE_OFFICIAL_NUMBER"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Un resync de este vínculo se ejecutó hace menos de 10 minutos. Espera `retryAfterSeconds`.",
             "content": {
@@ -38207,7 +38577,7 @@
     "/v1/lead-pages/{pageLinkId}/forms": {
       "get": {
         "summary": "Listar los formularios instantáneos de una página",
-        "description": "Los formularios instantáneos de la página vinculada, leídos en vivo desde Meta, cada uno con sus preguntas, sus casillas de consentimiento y su configuración guardada en Pilot Status (`config`, o `null` si nunca se configuró). También devuelve `numberIsOfficial` y, para un número oficial (Meta Cloud API), las plantillas **APPROVED** que el número del vínculo puede enviar automáticamente (`templates`, vacío en un número no oficial).\n\n`consentAvailable: false` significa que no se pudieron leer las casillas del formulario: la lista es desconocida, no vacía. `formsTruncated: true` significa que la página tiene más formularios de los que leyó Pilot Status. Los tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, incluidas las lecturas. Alcance: una key limitada a un número, o una credencial de toda la cuenta con `x-whatsapp-number-id`, actúa solo sobre los vínculos de ese número; una credencial de toda la cuenta sin el header ve todo el workspace.",
+        "description": "Los formularios instantáneos de la página vinculada, leídos en vivo desde Meta, cada uno con sus preguntas, sus casillas de consentimiento y su configuración guardada en Pilot Status (`config`, o `null` si nunca se configuró). También devuelve las plantillas **APPROVED** que el número del vínculo puede enviar automáticamente (`templates`) y `numberIsOfficial`, que siempre es `true`: un vínculo en un número que no es oficial responde `422 ADS_REQUIRE_OFFICIAL_NUMBER`.\n\n`consentAvailable: false` significa que no se pudieron leer las casillas del formulario: la lista es desconocida, no vacía. `formsTruncated: true` significa que la página tiene más formularios de los que leyó Pilot Status. Los tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, incluidas las lecturas. Alcance: una key limitada a un número, o una credencial de toda la cuenta con `x-whatsapp-number-id`, actúa solo sobre los vínculos de ese número; una credencial de toda la cuenta sin el header ve todo el workspace.",
         "tags": [
           "Ads"
         ],
@@ -38276,8 +38646,8 @@
                         "formName": "Orçamento — Outubro",
                         "consentDisclaimerKey": "whatsapp_optin",
                         "autoSendEnabled": true,
-                        "templateId": null,
-                        "freeText": "Olá {{nome}}, recebemos seu pedido de orçamento!",
+                        "templateId": "tpl_01HZX...",
+                        "freeText": null,
                         "variableMap": {
                           "nome": {
                             "source": "field",
@@ -38289,8 +38659,16 @@
                     }
                   ],
                   "formsTruncated": false,
-                  "numberIsOfficial": false,
-                  "templates": []
+                  "numberIsOfficial": true,
+                  "templates": [
+                    {
+                      "id": "tpl_01HZX...",
+                      "name": "lead_orcamento",
+                      "variables": [
+                        "nome"
+                      ]
+                    }
+                  ]
                 }
               }
             }
@@ -38407,6 +38785,28 @@
               }
             }
           },
+          "422": {
+            "description": "El número no es oficial (`ADS_REQUIRE_OFFICIAL_NUMBER`): los anuncios y Lead Ads solo existen en números oficiales (Meta Cloud API)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Ads and lead forms only exist on official (Cloud API) numbers with a WhatsApp Business Account. Use an official number. | Anúncios e formulários de lead existem apenas em números da API Oficial com conta do WhatsApp Business (WABA). Use um número oficial.",
+                  "code": "ADS_REQUIRE_OFFICIAL_NUMBER"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error interno",
             "content": {
@@ -38479,7 +38879,7 @@
     "/v1/lead-pages/{pageLinkId}/forms/{formId}": {
       "put": {
         "summary": "Configurar un formulario instantáneo",
-        "description": "Crea o reemplaza la configuración de un formulario: qué casilla de consentimiento significa \"puede enviarme mensajes por WhatsApp\", y si cada lead nuevo del formulario recibe un **mensaje automático de WhatsApp**, enviado por Pilot Status sin intervención humana, así que una configuración que este endpoint acepta enviará mensajes a los leads.\n\nEnvía el objeto completo. Reglas: el envío automático requiere `consentDisclaimerKey` (`400 CONSENT_REQUIRED`). En un número **oficial**, el mensaje es una plantilla APPROVED del número (`templateId`; `400 TEMPLATE_REQUIRED`, `TEMPLATE_NOT_ELIGIBLE`, `FREE_TEXT_NOT_ALLOWED`). En un número **no oficial**, es `freeText` con marcadores `{{name}}` (`400 FREE_TEXT_REQUIRED`, `TEMPLATE_NOT_ALLOWED`; un marcador con espacios se rechaza como `VALIDATION_FAILED` con `INVALID_PLACEHOLDER`). Cada variable debe estar mapeada en `variableMap` a una respuesta del formulario (`{ \"source\": \"field\", \"key\": \"<question key>\" }`) o a un valor fijo (`{ \"source\": \"static\", \"value\": \"...\" }`); de lo contrario, `400 VARIABLES_UNMAPPED` con `missingVariables`. Las reglas del mensaje solo se aplican con `autoSendEnabled: true`, así que puedes guardar primero la casilla de consentimiento y un borrador.\n\nLos tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, incluidas las lecturas. Alcance: una key limitada a un número, o una credencial de toda la cuenta con `x-whatsapp-number-id`, actúa solo sobre los vínculos de ese número; una credencial de toda la cuenta sin el header ve todo el workspace.",
+        "description": "Crea o reemplaza la configuración de un formulario: qué casilla de consentimiento significa \"puede enviarme mensajes por WhatsApp\", y si cada lead nuevo del formulario recibe un **mensaje automático de WhatsApp**, enviado por Pilot Status sin intervención humana, así que una configuración que este endpoint acepta enviará mensajes a los leads.\n\nEnvía el objeto completo. Reglas: el envío automático requiere `consentDisclaimerKey` (`400 CONSENT_REQUIRED`). El mensaje es una plantilla APPROVED del número (`templateId`; `400 TEMPLATE_REQUIRED`, `TEMPLATE_NOT_ELIGIBLE`), y `freeText` siempre debe ser `null` (`400 FREE_TEXT_NOT_ALLOWED`). El número del vínculo debe ser oficial (`422 ADS_REQUIRE_OFFICIAL_NUMBER`). Cada variable debe estar mapeada en `variableMap` a una respuesta del formulario (`{ \"source\": \"field\", \"key\": \"<question key>\" }`) o a un valor fijo (`{ \"source\": \"static\", \"value\": \"...\" }`); de lo contrario, `400 VARIABLES_UNMAPPED` con `missingVariables`. El consentimiento, la plantilla y las variables mapeadas solo son obligatorios con `autoSendEnabled: true`, así que puedes guardar primero la casilla de consentimiento y un borrador.\n\nLos tokens OAuth/MCP necesitan `integrations:manage` (ADMIN u OWNER del workspace) en todos los verbos, incluidas las lecturas. Alcance: una key limitada a un número, o una credencial de toda la cuenta con `x-whatsapp-number-id`, actúa solo sobre los vínculos de ese número; una credencial de toda la cuenta sin el header ve todo el workspace.",
         "tags": [
           "Ads"
         ],
@@ -38541,8 +38941,8 @@
                       "string",
                       "null"
                     ],
-                    "description": "Números oficiales: una plantilla APPROVED del número (`templates[].id`). Debe ser `null` en números no oficiales.",
-                    "example": null
+                    "description": "Una plantilla APPROVED del número (`templates[].id`), o `null`. Obligatorio para el envío automático.",
+                    "example": "tpl_01HZX..."
                   },
                   "freeText": {
                     "type": [
@@ -38550,8 +38950,8 @@
                       "null"
                     ],
                     "maxLength": 4096,
-                    "description": "Números no oficiales: el mensaje, con marcadores `{{name}}`. Debe ser `null` en números oficiales.",
-                    "example": "Olá {{nome}}, recebemos seu pedido de orçamento!"
+                    "description": "Obligatorio en el cuerpo y siempre `null`: los mensajes automáticos son plantillas (de lo contrario, `400 FREE_TEXT_NOT_ALLOWED`).",
+                    "example": null
                   },
                   "variableMap": {
                     "type": "object",
@@ -38598,8 +38998,8 @@
                     "formName": "Orçamento — Outubro",
                     "consentDisclaimerKey": "whatsapp_optin",
                     "autoSendEnabled": true,
-                    "templateId": null,
-                    "freeText": "Olá {{nome}}, recebemos seu pedido de orçamento!",
+                    "templateId": "tpl_01HZX...",
+                    "freeText": null,
                     "variableMap": {
                       "nome": {
                         "source": "field",
@@ -38613,7 +39013,7 @@
             }
           },
           "400": {
-            "description": "`INVALID_BODY`, `UNKNOWN_FIELDS`, `VALIDATION_FAILED` (`formId` o cuerpo inválido, con `details`), o un rechazo por regla: `CONSENT_REQUIRED`, `TEMPLATE_REQUIRED`, `TEMPLATE_NOT_ELIGIBLE`, `TEMPLATE_NOT_ALLOWED`, `FREE_TEXT_REQUIRED`, `FREE_TEXT_NOT_ALLOWED`, `VARIABLES_UNMAPPED` (con `missingVariables`); también `NUMBER_REQUIRED` (un permiso OAuth por número sin `x-whatsapp-number-id`) o `NUMBER_NOT_FOUND` (una key limitada a un número cuyo número fue eliminado)",
+            "description": "`INVALID_BODY`, `UNKNOWN_FIELDS`, `VALIDATION_FAILED` (`formId` o cuerpo inválido, con `details`), o un rechazo por regla: `CONSENT_REQUIRED`, `TEMPLATE_REQUIRED`, `TEMPLATE_NOT_ELIGIBLE`, `FREE_TEXT_NOT_ALLOWED`, `VARIABLES_UNMAPPED` (con `missingVariables`); también `NUMBER_REQUIRED` (un permiso OAuth por número sin `x-whatsapp-number-id`) o `NUMBER_NOT_FOUND` (una key limitada a un número cuyo número fue eliminado)",
             "content": {
               "application/json": {
                 "schema": {
@@ -38628,7 +39028,7 @@
                   }
                 },
                 "example": {
-                  "error": "Every variable in the text needs a value. | Todas as variáveis do texto precisam de um valor.",
+                  "error": "Every template variable needs a value. | Todas as variáveis do template precisam de um valor.",
                   "code": "VARIABLES_UNMAPPED",
                   "missingVariables": [
                     "cidade"
@@ -38698,6 +39098,28 @@
                 "example": {
                   "error": "Page link not found | Vínculo de página não encontrado",
                   "code": "NOT_FOUND"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "El número no es oficial (`ADS_REQUIRE_OFFICIAL_NUMBER`): los anuncios y Lead Ads solo existen en números oficiales (Meta Cloud API)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Ads and lead forms only exist on official (Cloud API) numbers with a WhatsApp Business Account. Use an official number. | Anúncios e formulários de lead existem apenas em números da API Oficial com conta do WhatsApp Business (WABA). Use um número oficial.",
+                  "code": "ADS_REQUIRE_OFFICIAL_NUMBER"
                 }
               }
             }
