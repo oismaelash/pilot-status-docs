@@ -115,6 +115,25 @@ const rotatedSecret = await client.webhooks.rotateSecret("wh_abc"); // { secret 
 
 Las entregas firmadas llevan `x-pilot-status-signature` y `X-Hub-Signature-256`; con un secreto `whsec_` también llevan los encabezados Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`); consulta [Verificar la firma](/es/api/webhooks/configure#verificar-la-firma). `verifyWebhookSignature({ payload, signature, secret })` verifica `x-pilot-status-signature` con cualquiera de los dos formatos de secreto.
 
+### Webhooks del workspace en Node (`client.workspace.webhooks`)
+
+Desde la **0.48.0**, `create` y `update` de los [webhooks del workspace](/es/api/workspace-webhooks) aceptan `bearerAuth`, y `rotateBearer(id)` genera un token nuevo:
+
+```typescript
+const { webhook } = await client.workspace.webhooks.create({
+  url: "https://hooks.example.com/pilot/workspace",
+  events: ["*"],
+  bearerAuth: true,
+});
+// webhook.secret (whsec_…), webhook.bearerToken (pswh_…): se muestra una vez
+
+const { bearerToken } = await client.workspace.webhooks.rotateBearer(webhook.id);
+```
+
+El token (`pswh_…`) se devuelve una sola vez y exige una URL `https` (`400 WEBHOOK_HTTPS_REQUIRED`). En `update`, `bearerAuth: true` responde `409 WEBHOOK_BEARER_ALREADY_SET` cuando ya existe un token, y `bearerAuth: false` lo elimina. La rotación no tiene solapamiento: el token anterior deja de funcionar de inmediato. Las lecturas traen `hasSecret` y `hasBearerToken`, nunca los valores.
+
+La misma versión agrega `apiKeyAction` (`"revoke"` o `"keep"`) a `workspace.members.update` y `workspace.members.updateNumbers`, para [limitar a un Admin que creó claves del workspace](/es/api/workspace#limitar-a-un-admin-que-creó-claves-del-workspace), y el campo de solo lectura `canBuyAndCancelLines` en los miembros.
+
 ### Etiquetas de WhatsApp (`client.labels`)
 
 `client.labels` cubre las 10 rutas de etiqueta de un número ([Etiquetas](/es/api/numbers/labels)). Cada método recibe `numberId` primero (un `WhatsAppNumber.id` o un id legado de instancia). La lectura necesita `chat:read`; la escritura necesita `messages:send`. Solo números QR: los números oficiales (Meta) responden `400 NOT_SUPPORTED_FOR_META`, y algunos tipos de conexión QR solo soportan listar etiquetas y etiquetas de chat (`422 FEATURE_NOT_SUPPORTED` para crear, editar, eliminar y etiquetas de mensaje). Un `labelId` tiene alcance en un número.
@@ -228,6 +247,25 @@ rotated_secret = client.webhooks.rotate_secret("wh_abc")  # {secret}
 ```
 
 Las entregas firmadas llevan `x-pilot-status-signature` y `X-Hub-Signature-256`; con un secreto `whsec_` también llevan los encabezados Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`); consulta [Verificar la firma](/es/api/webhooks/configure#verificar-la-firma). `verify_webhook_signature` verifica `x-pilot-status-signature`.
+
+### Webhooks del workspace en Python (`client.workspace.webhooks`)
+
+Desde la **3.14.0**, `create` y `update` de los [webhooks del workspace](/es/api/workspace-webhooks) aceptan `bearer_auth`, y `rotate_bearer(id)` genera un token nuevo:
+
+```python
+created = client.workspace.webhooks.create(
+    url="https://hooks.example.com/pilot/workspace",
+    events=["*"],
+    bearer_auth=True,
+)
+webhook = created["webhook"]  # secret (whsec_…), bearerToken (pswh_…): se muestra una vez
+
+new_token = client.workspace.webhooks.rotate_bearer(webhook["id"])["bearerToken"]
+```
+
+El token (`pswh_…`) se devuelve una sola vez y exige una URL `https` (`400 WEBHOOK_HTTPS_REQUIRED`). En `update`, `bearer_auth=True` responde `409 WEBHOOK_BEARER_ALREADY_SET` cuando ya existe un token, y `bearer_auth=False` lo elimina. La rotación no tiene solapamiento: el token anterior deja de funcionar de inmediato. Las lecturas traen `hasSecret` y `hasBearerToken`, nunca los valores.
+
+La misma versión agrega `api_key_action` (`"revoke"` o `"keep"`) a `workspace.members.update` y `workspace.members.set_numbers`, para [limitar a un Admin que creó claves del workspace](/es/api/workspace#limitar-a-un-admin-que-creó-claves-del-workspace), y el campo de solo lectura `canBuyAndCancelLines` en los miembros.
 
 ### Etiquetas de WhatsApp en Python (`client.labels`)
 

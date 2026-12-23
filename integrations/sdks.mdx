@@ -115,6 +115,25 @@ const rotatedSecret = await client.webhooks.rotateSecret("wh_abc"); // { secret 
 
 Signed deliveries carry `x-pilot-status-signature` and `X-Hub-Signature-256`; with a `whsec_` secret they also carry the Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`) — see [Verify the signature](/api/webhooks/configure#verify-the-signature). `verifyWebhookSignature({ payload, signature, secret })` verifies `x-pilot-status-signature` with either secret format.
 
+### Workspace webhooks in Node (`client.workspace.webhooks`)
+
+From **0.48.0**, `create` and `update` of the [workspace webhooks](/api/workspace-webhooks) accept `bearerAuth`, and `rotateBearer(id)` mints a new token:
+
+```typescript
+const { webhook } = await client.workspace.webhooks.create({
+  url: "https://hooks.example.com/pilot/workspace",
+  events: ["*"],
+  bearerAuth: true,
+});
+// webhook.secret (whsec_…), webhook.bearerToken (pswh_…): shown once
+
+const { bearerToken } = await client.workspace.webhooks.rotateBearer(webhook.id);
+```
+
+The token (`pswh_…`) is returned once and needs an `https` URL (`400 WEBHOOK_HTTPS_REQUIRED`). On `update`, `bearerAuth: true` answers `409 WEBHOOK_BEARER_ALREADY_SET` when a token already exists, and `bearerAuth: false` removes it. Rotation has no overlap: the previous token stops working immediately. Reads carry `hasSecret` and `hasBearerToken`, never the values.
+
+The same version adds `apiKeyAction` (`"revoke"` or `"keep"`) to `workspace.members.update` and `workspace.members.updateNumbers`, for [limiting an Admin who created workspace keys](/api/workspace#limiting-an-admin-who-created-workspace-keys), and the read-only `canBuyAndCancelLines` on members.
+
 ### WhatsApp labels (`client.labels`)
 
 `client.labels` covers the 10 label routes of a number ([Labels](/api/numbers/labels)). Every method takes `numberId` first (a `WhatsAppNumber.id` or a legacy instance id). Reading needs `chat:read`; writes need `messages:send`. QR numbers only: official (Meta) numbers answer `400 NOT_SUPPORTED_FOR_META`, and some QR connection types support only list and chat labels (`422 FEATURE_NOT_SUPPORTED` for create, update, delete and message labels). A `labelId` is scoped to one number.
@@ -228,6 +247,25 @@ rotated_secret = client.webhooks.rotate_secret("wh_abc")  # {secret}
 ```
 
 Signed deliveries carry `x-pilot-status-signature` and `X-Hub-Signature-256`; with a `whsec_` secret they also carry the Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature`) — see [Verify the signature](/api/webhooks/configure#verify-the-signature). `verify_webhook_signature` checks `x-pilot-status-signature`.
+
+### Workspace webhooks in Python (`client.workspace.webhooks`)
+
+From **3.14.0**, `create` and `update` of the [workspace webhooks](/api/workspace-webhooks) accept `bearer_auth`, and `rotate_bearer(id)` mints a new token:
+
+```python
+created = client.workspace.webhooks.create(
+    url="https://hooks.example.com/pilot/workspace",
+    events=["*"],
+    bearer_auth=True,
+)
+webhook = created["webhook"]  # secret (whsec_…), bearerToken (pswh_…): shown once
+
+new_token = client.workspace.webhooks.rotate_bearer(webhook["id"])["bearerToken"]
+```
+
+The token (`pswh_…`) is returned once and needs an `https` URL (`400 WEBHOOK_HTTPS_REQUIRED`). On `update`, `bearer_auth=True` answers `409 WEBHOOK_BEARER_ALREADY_SET` when a token already exists, and `bearer_auth=False` removes it. Rotation has no overlap: the previous token stops working immediately. Reads carry `hasSecret` and `hasBearerToken`, never the values.
+
+The same version adds `api_key_action` (`"revoke"` or `"keep"`) to `workspace.members.update` and `workspace.members.set_numbers`, for [limiting an Admin who created workspace keys](/api/workspace#limiting-an-admin-who-created-workspace-keys), and the read-only `canBuyAndCancelLines` on members.
 
 ### WhatsApp labels in Python (`client.labels`)
 
