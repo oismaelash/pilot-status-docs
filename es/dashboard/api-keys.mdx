@@ -1,7 +1,7 @@
 ---
 title: "Pantallas API Keys y Workspace keys en el panel de Pilot Status"
 sidebarTitle: "API keys"
-description: "Las dos pantallas de claves del panel: API Keys (/api-keys), con la clave predeterminada de cada número (ps_number_), y Workspace keys (/workspace-api-keys), con la clave principal del workspace y las claves con nombre, además de la pantalla de webhooks del workspace (/workspace-webhooks), cuyo secreto de firma plwh_ se muestra una sola vez. Cada clave en bruto se muestra solo una vez, al crearla o regenerarla: el panel nunca la vuelve a mostrar, así que una clave perdida se recupera regenerándola. También cubre las claves de cuenta (Profile → API), los botones de revocación de emergencia y quién puede hacer qué."
+description: "Las dos pantallas de claves del panel: API Keys (/api-keys), con la clave predeterminada de cada número (ps_number_), y Workspace keys (/workspace-api-keys), con la clave principal del workspace y las claves con nombre, además de la pantalla de webhooks del workspace (/workspace-webhooks), cuyo secreto de firma se muestra una sola vez. Cada clave en bruto se muestra solo una vez, al crearla o regenerarla: el panel nunca la vuelve a mostrar, así que una clave perdida se recupera regenerándola. También cubre las claves de cuenta (Profile → API), los botones de revocación de emergencia y quién puede hacer qué."
 mode: "wide"
 ---
 
@@ -121,6 +121,8 @@ Una tarjeta **Per-number keys** con **Open per-number keys**, que te lleva a `/a
 
 Elemento **Webhooks** de la barra lateral, en la sección de configuración del workspace (junto a **Workspace keys**), para Owners y Admins. La pantalla tiene dos pestañas, que se guardan en la dirección como `?tab=`: **Webhooks** (`webhooks`, por defecto) y **Deliveries** (`entregas`). La antigua pantalla **Phone lines → Line webhooks** (`/linhas/webhooks`) también abre aquí.
 
+Un Admin [limitado a algunos números](/es/dashboard/members#qué-puede-hacer-un-admin-limitado) no ve **Workspace keys** ni esta pantalla.
+
 ### Pestaña Webhooks
 
 **Workspace webhooks**: _"One registry for the workspace events: the phone line ones and the paid wallet top-up (wallet.topup_paid). Deliveries are signed with the x-pilot-status-signature header."_ (un registro para los eventos del workspace: los de las líneas telefónicas y la recarga pagada de la billetera; las entregas se firman con el encabezado x-pilot-status-signature). Es un registro distinto de los webhooks de número de la [pantalla **Webhooks**](/es/dashboard/webhooks).
@@ -132,8 +134,10 @@ Elemento **Webhooks** de la barra lateral, en la sección de configuración del 
 - Eliminar pregunta **Delete this webhook?**: _"Deliveries to this URL stop right away."_ (las entregas a esta URL se detienen de inmediato).
 
 <Warning>
-  **El secreto de firma (`plwh_…`) se muestra una vez.** Justo después de **Create webhook**, el diálogo **Signing secret** lo muestra con **Copy** y la nota _"Shown once. Store it now — no read returns it again."_ (se muestra una vez; guárdalo ahora, ninguna lectura lo devuelve de nuevo). Cada entrega lleva `x-pilot-status-signature` (el HMAC-SHA256 en hexadecimal del cuerpo en bruto, con este secreto como clave) y `X-Hub-Signature-256: sha256=<hex>` con el mismo digest. ¿Lo perdiste o se filtró? **Cambiar secreto** en el webhook muestra uno nuevo, una sola vez, y el anterior deja de funcionar en ese momento.
+  **El secreto de firma (`whsec_…`) se muestra una vez.** Justo después de **Create webhook**, el diálogo **Signing secret** lo muestra con **Copy** y la nota _"Shown once. Store it now — no read returns it again."_ (se muestra una vez; guárdalo ahora, ninguna lectura lo devuelve de nuevo). Cada entrega lleva `x-pilot-status-signature` (el HMAC-SHA256 en hexadecimal del cuerpo en bruto, con este secreto como clave) y `X-Hub-Signature-256: sha256=<hex>` con el mismo digest; un secreto `whsec_` agrega los encabezados Standard Webhooks. Un webhook creado antes con un secreto `plwh_` sigue funcionando. ¿Lo perdiste o se filtró? **Cambiar secreto** en el webhook muestra uno nuevo, una sola vez, y el anterior deja de funcionar en ese momento.
 </Warning>
+
+**Authorization: Bearer** es opcional. Márcalo en **New webhook** o **Edit webhook** y cada entrega también lleva `Authorization: Bearer pswh_…`; el token se muestra una sola vez. El resumen del webhook elegido dice **Deliveries use Authorization: Bearer** o **No bearer token**, con **Rotate bearer token** al lado. Para eliminar un token, usa la [API](/es/api/workspace-webhooks#autenticación-con-token-bearer-opcional).
 
 ### Pestaña Deliveries
 
@@ -164,6 +168,7 @@ Todo miembro, sea cual sea su rol, puede crear y revocar sus propias claves de c
 | Regenerar la clave principal | [`POST /v1/api-keys/regenerate`](/es/api/api-keys) | — |
 | Listar / crear / revocar claves de workspace con nombre | [`/v1/workspaces/{id}/api-keys`](/es/api/workspaces#claves-de-workspace) (clave de cuenta) | `workspaces_api_keys_list`, `workspaces_api_keys_create`, `workspaces_api_keys_revoke` |
 | Webhooks del workspace: listar, obtener, crear, editar, eliminar | [`/v1/workspace/webhooks`](/es/api/workspace-webhooks) | `workspace_webhooks_list`, `workspace_webhooks_get`, `workspace_webhooks_create`, `workspace_webhooks_update`, `workspace_webhooks_delete` |
+| Rotar el secreto o el token Bearer de un webhook del workspace | `POST /v1/workspace/webhooks/{id}/rotate-secret`, `POST …/{id}/rotate-bearer` | `workspace_webhooks_rotate_secret`, `workspace_webhooks_rotate_bearer` |
 | Entregas de webhooks del workspace | `GET /v1/workspace/webhooks/{id}/deliveries[/{deliveryId}]` | `workspace_webhooks_deliveries_list`, `workspace_webhooks_deliveries_get` |
 | Revocación de emergencia (número / workspace / todo) | Solo en el panel | — |
 | Claves de cuenta (Profile → API) | Solo en el panel | — |

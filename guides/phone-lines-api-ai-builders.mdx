@@ -31,7 +31,7 @@ AI builders get all three wrong by default. Every prompt below repeats the rules
 4. A backend. Every builder listed above can run one: a Replit server, a Next.js route handler on v0, a Supabase Edge Function on Lovable or Bolt. For the webhook (Prompt 4) it needs a public `https` URL.
 
 <Warning>
-  **The `ps_` key is a server-side secret.** It must never appear in frontend code, and never in a variable prefixed `VITE_`, `NEXT_PUBLIC_`, `REACT_APP_` or `PUBLIC_` — those are compiled into the JavaScript bundle your users download. The same goes for the webhook's `plwh_` secret.
+  **The `ps_` key is a server-side secret.** It must never appear in frontend code, and never in a variable prefixed `VITE_`, `NEXT_PUBLIC_`, `REACT_APP_` or `PUBLIC_` — those are compiled into the JavaScript bundle your users download. The same goes for the webhook's `whsec_` secret.
 </Warning>
 
 ## How the pieces fit
@@ -386,12 +386,12 @@ b) Otherwise, calls:
      Body: { "name": "My app",
              "url": "https://<this app's public URL>/api/pilot/phone-lines-webhook",
              "events": ["*"] }
-   The body accepts only name, url and events. Here "*" means every phone-line
+   The body accepts only name, url, events and bearerAuth (leave it out). Here "*" means every phone-line
    event, plus the workspace wallet event wallet.topup_paid (ignore it, see f).
    The URL must be https and public: localhost, a private IP or a
    preview-only URL is refused with 400 WEBHOOK_URL_REFUSED.
 
-c) The 201 response carries { "webhook": { "id", ..., "secret": "plwh_..." } }.
+c) The 201 response carries { "webhook": { "id", ..., "secret": "whsec_..." } }.
    THE SECRET APPEARS ONLY ONCE, IN THIS RESPONSE. Store it immediately in a
    server-only place (an environment variable PILOT_PHONE_LINES_WEBHOOK_SECRET,
    or encrypted in the database). No read returns it later; to replace it,
@@ -408,13 +408,13 @@ a) Read the RAW BODY (the bytes exactly as they arrived), BEFORE any JSON
    the request text. Re-serializing the JSON breaks the signature.
 
 b) Verify the x-pilot-status-signature header: it is the HMAC-SHA256 of the
-   raw body, hex-encoded, keyed with the whole secret (including the "plwh_"
+   raw body, hex-encoded, keyed with the whole secret (including the "whsec_"
    prefix). Every delivery also carries X-Hub-Signature-256: sha256=<hex> with
    the same digest (Meta-style); verify either one. Compare in constant time
    (crypto.timingSafeEqual, checking first that the lengths match). Missing or
-   invalid signature -> 401 and stop. Workspace webhooks send only these two
-   signature headers — no Standard Webhooks headers and no bearer token.
-   There is no timestamp header.
+   invalid signature -> 401 and stop. These two headers are enough for
+   this app; deliveries also carry the Standard Webhooks headers (webhook-id,
+   webhook-timestamp, webhook-signature), which you can ignore.
 
 c) Parse. The body is:
      { "id": "...", "event": "phone_line.code_received",
@@ -480,7 +480,7 @@ These account for nearly every broken integration. If something does not work, c
   </Accordion>
 
   <Accordion title="Registering the webhook with POST /v1/webhooks">
-    `POST /v1/webhooks` is the registration for **number** webhooks and never receives `phone_line.*` events, not even with `"*"`. The phone-line one is `POST /v1/workspace/webhooks` — and the `plwh_` secret it returns appears only in that response. See [Workspace webhooks](/api/workspace-webhooks).
+    `POST /v1/webhooks` is the registration for **number** webhooks and never receives `phone_line.*` events, not even with `"*"`. The phone-line one is `POST /v1/workspace/webhooks` — and the `whsec_` secret it returns appears only in that response. See [Workspace webhooks](/api/workspace-webhooks).
   </Accordion>
 
   <Accordion title="Verifying the signature over already-parsed JSON">

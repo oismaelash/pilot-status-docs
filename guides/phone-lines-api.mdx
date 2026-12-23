@@ -209,7 +209,9 @@ Only your backend touches the Pilot Status API. The `/api/...` routes above are 
         "url": "https://your-app.com/webhooks/phone-lines",
         "events": ["*"],
         "active": true,
-        "secret": "plwh_3f9a1c7e5b2d8f4a6c0e9b1d7f3a5c8e2b4d6f8a0c1e3b5d",
+        "hasSecret": true,
+        "hasBearerToken": false,
+        "secret": "whsec_RVhBTVBMRS1PTkxZLU5PVC1BLVJFQUwtU0VDUkVUISE=",
         "createdAt": "2026-10-27T14:03:11.000Z"
       }
     }
@@ -218,15 +220,15 @@ Only your backend touches the Pilot Status API. The `/api/...` routes above are 
     `"*"` means **every workspace event**: every phone-line event plus `wallet.topup_paid` — ignore events you do not handle and answer `2xx`. The URL must be `https` and public: `localhost`, a private IP or a name that resolves to one is refused with **400 `WEBHOOK_URL_REFUSED`** — during development, use a tunnel with a public URL in `PUBLIC_BASE_URL`.
 
     <Warning>
-      **The `plwh_` secret appears once, in this response.** Store it on your server right away: no read returns it later. Lost or leaked it? Rotate it with `POST /v1/workspace/webhooks/{id}/rotate-secret`. Creating is **not** idempotent: two `POST`s create two webhooks with two secrets — list the existing ones with `GET /v1/workspace/webhooks` before creating another.
+      **The `whsec_` secret appears once, in this response.** Store it on your server right away: no read returns it later. Lost or leaked it? Rotate it with `POST /v1/workspace/webhooks/{id}/rotate-secret`. Creating is **not** idempotent: two `POST`s create two webhooks with two secrets — list the existing ones with `GET /v1/workspace/webhooks` before creating another.
     </Warning>
 
-    **Verify the signature and deduplicate.** Every delivery carries `x-pilot-status-signature`: the HMAC-SHA256 of the **raw body**, hex-encoded, keyed with the whole secret (including `plwh_`). Every delivery also carries `X-Hub-Signature-256: sha256=<hex>` with the same digest (Meta-style) — verify either one. Workspace webhooks use only these two headers: no Standard Webhooks headers and no bearer token. Compute it over the bytes exactly as received, before parsing the JSON, and compare in constant time:
+    **Verify the signature and deduplicate.** Every delivery carries `x-pilot-status-signature`: the HMAC-SHA256 of the **raw body**, hex-encoded, keyed with the whole secret (prefix included). Every delivery also carries `X-Hub-Signature-256: sha256=<hex>` with the same digest (Meta-style) — verify either one. With a `whsec_` secret, deliveries also carry the [Standard Webhooks headers](/api/workspace-webhooks#secret-formats-and-signing-headers), and you can add an optional [bearer token](/api/workspace-webhooks#bearer-token-authentication-optional). A webhook created earlier with a `plwh_` secret keeps working with the code below. Compute it over the bytes exactly as received, before parsing the JSON, and compare in constant time:
 
     ```javascript Backend — webhook receiver (Express)
     import crypto from "node:crypto";
 
-    const WEBHOOK_SECRET = process.env.PILOT_PHONE_LINES_WEBHOOK_SECRET; // the plwh_ stored at creation
+    const WEBHOOK_SECRET = process.env.PILOT_PHONE_LINES_WEBHOOK_SECRET; // the secret stored at creation
     const seen = new Set(); // in production: a table with a unique index on the id
 
     // express.raw: the signature covers the bytes received, not re-serialized JSON.
@@ -252,7 +254,7 @@ Only your backend touches the Pilot Status API. The `/api/...` routes above are 
     });
     ```
 
-    - **Deduplicate on `id`.** It is the same on every retry of a delivery (and also comes in the `Idempotency-Key` header). Delivery is **at least once**, order is not guaranteed, and the signature has no timestamp.
+    - **Deduplicate on `id`.** It is the same on every retry of a delivery (and also comes in the `Idempotency-Key` header). Delivery is **at least once**, order is not guaranteed, and these two headers carry no timestamp.
     - **Answer `2xx` within 10 seconds.** Anything else counts as a failure; there are **6 attempts** over about 15 minutes, and a `3xx` redirect is not followed.
     - **Events are notifications, not the source of truth.** A `phone_line.code_received` saves you the polling of step 4, but if your endpoint was down for longer than the retries, read the current state with `GET /v1/phone-lines` or `GET /v1/phone-lines/activations/{activationId}`.
 
@@ -350,7 +352,7 @@ app.listen(process.env.PORT || 8789);
 For the numbers that came back with `PAYMENT_FAILED` or `SUPPLIER_UNAVAILABLE`, your customer fixes the cause and makes a **new** purchase — a new `purchaseId`, and therefore a new key.
 
 <Warning>
-  The `ps_` key is a server secret. **Never** put it in a variable exposed to the browser (`VITE_...`, `NEXT_PUBLIC_...`) or return it in JSON the frontend can read. The same goes for the webhook's `plwh_` secret.
+  The `ps_` key is a server secret. **Never** put it in a variable exposed to the browser (`VITE_...`, `NEXT_PUBLIC_...`) or return it in JSON the frontend can read. The same goes for the webhook's `whsec_` secret.
 </Warning>
 
 ## Cancel a line
