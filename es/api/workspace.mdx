@@ -152,6 +152,7 @@ Devuelve los miembros activos y las invitaciones en una sola lista, diferenciado
       "role": "AGENT",
       "status": "ACTIVE",
       "allowedNumberIds": [],
+      "canBuyAndCancelLines": false,
       "invitedAt": "2026-08-01T12:00:00.000Z",
       "joinedAt": "2026-08-01T12:30:00.000Z",
       "inviteExpiresAt": null,
@@ -169,7 +170,8 @@ Devuelve los miembros activos y las invitaciones en una sola lista, diferenciado
 |---|---|
 | `id` | Id de la membresía: el `{id}` que reciben los demás endpoints de miembros. **No** es el id del usuario |
 | `status` | `ACTIVE`, `PENDING` (invitado, todavía no aceptó) o `DECLINED` |
-| `allowedNumberIds` | Números a los que está limitado un `AGENT`/`ANALYST`. `[]` = todos los números (siempre `[]` para `OWNER` y `ADMIN`) |
+| `allowedNumberIds` | Números a los que está limitado el miembro (`ADMIN`, `AGENT` o `ANALYST`). `[]` = todos los números (siempre `[]` para `OWNER`) |
+| `canBuyAndCancelLines` | Solo lectura. `true` cuando el Owner permitió que este `ADMIN` compre y cancele [líneas telefónicas](/es/dashboard/members#permitir-que-un-admin-compre-y-cancele-líneas) en el dashboard; `false` para todos los demás, incluido el `OWNER`. Solo se cambia en el dashboard y no da nada a las credenciales de API |
 | `inviteExpired` | `true` cuando una invitación pendiente pasó de `inviteExpiresAt` |
 | `inviteEmailStatus` | Para una invitación pendiente: `SENT`, `QUEUED` (con menos de 5 minutos) o `NOT_SENT`. `null` para quien no está pendiente |
 
@@ -190,7 +192,7 @@ curl -X POST https://pilotstatus.com.br/v1/workspace/members \
 |---|---|
 | `email` | Se recorta y se normaliza a minúsculas. Una invitación por dirección por workspace |
 | `role` | Opcional, predeterminado `AGENT`. Un `OWNER` puede asignar `ADMIN`, `AGENT` o `ANALYST`; un `ADMIN` solo `AGENT` o `ANALYST`. **`OWNER` nunca se puede asignar** |
-| `allowedNumberIds` | Opcional. Limita a un Agent o Analyst a números específicos; se ignora para los Admins |
+| `allowedNumberIds` | Opcional. Limita al miembro a números específicos. Un Admin limitado aquí administra solo esos números |
 | `sendEmail` | Predeterminado `true`. Con `false` (el booleano JSON), no se envía ningún correo y la respuesta trae `inviteUrl` |
 
 Un rol que quien llama no puede asignar (incluido `OWNER`, o `ADMIN` cuando quien llama es Admin) es **`403 ROLE_NOT_ASSIGNABLE`**, con los roles que puedes asignar en `assignableRoles`.
@@ -238,9 +240,9 @@ curl -X PATCH https://pilotstatus.com.br/v1/workspace/members/mb_... \
   -d '{"role":"ANALYST"}'
 ```
 
-Cambiar el rol es **solo para el OWNER** y siempre necesita `role` (`ADMIN`, `AGENT` o `ANALYST`); un rol ausente, u `OWNER`, es `400 ROLE_NOT_ASSIGNABLE` con `assignableRoles`. El `allowedNumberIds` opcional define el alcance de números en la misma llamada; **si se omite, se mantiene el alcance actual**. Promover a `ADMIN` borra el alcance de números, porque los Admins abarcan todo el workspace. Se revocan los refresh tokens OAuth del miembro. La respuesta es `{ "member": { ... } }`. El rol del propio owner no se puede cambiar aquí (`409 OWNER_IMMUTABLE`): usa [Transferir la propiedad](#transferir-la-propiedad).
+Cambiar el rol es **solo para el OWNER** y siempre necesita `role` (`ADMIN`, `AGENT` o `ANALYST`); un rol ausente, u `OWNER`, es `400 ROLE_NOT_ASSIGNABLE` con `assignableRoles`. El `allowedNumberIds` opcional define el alcance de números en la misma llamada; **si se omite, se mantiene el alcance actual**. Eso incluye la promoción a `ADMIN`: un miembro limitado se convierte en un Admin limitado, salvo que envíes `"allowedNumberIds": []`. Si el cambio deja a un Admin limitado a algunos números y esa persona creó claves de API del workspace, la llamada se detiene con `409 MEMBER_HAS_API_KEYS` ([ver abajo](#limitar-a-un-admin-que-creó-claves-del-workspace)). Se revocan los refresh tokens OAuth del miembro. La respuesta es `{ "member": { ... } }`. El rol del propio owner no se puede cambiar aquí (`409 OWNER_IMMUTABLE`): usa [Transferir la propiedad](#transferir-la-propiedad).
 
-Para cambiar **solo los números** que ve un Agent o Analyst, sin tocar el rol, usa `PATCH /v1/workspace/members/{id}/numbers` más abajo: los Admins también pueden llamarlo.
+Para cambiar **solo los números** que ve un miembro, sin tocar el rol, usa `PATCH /v1/workspace/members/{id}/numbers` más abajo. Los Admins también pueden llamarlo, para Agents y Analysts.
 
 ## Cambiar qué números ve un miembro
 
@@ -251,19 +253,21 @@ curl -X PATCH https://pilotstatus.com.br/v1/workspace/members/mb_.../numbers \
   -d '{"allowedNumberIds":["wa_...","wa_..."]}'
 ```
 
-Define qué números de WhatsApp del workspace ve y opera un `AGENT` o `ANALYST`. El rol no cambia. También funciona en invitaciones pendientes.
+Define qué números de WhatsApp del workspace ve y opera un `ADMIN`, `AGENT` o `ANALYST`. El rol no cambia. También funciona en invitaciones pendientes.
 
 | Campo | Significado |
 |---|---|
 | `allowedNumberIds` | **Obligatorio.** Arreglo de ids de números. **Reemplaza la lista completa**: envía cada id que el miembro deba conservar |
+| `apiKeyAction` | Opcional, `revoke` o `keep`. Solo cuando limitar a un Admin responde `409 MEMBER_HAS_API_KEYS`: qué hacer con las claves de API del workspace que creó ([detalles](#limitar-a-un-admin-que-creó-claves-del-workspace)) |
 
 <Warning>
 **`[]` significa TODOS los números, no ninguno**, incluidos los números conectados después. Un miembro restringido a números específicos **no** gana números nuevos automáticamente: cuando conectes un número, agrégalo aquí para cada miembro restringido que lo necesite.
 </Warning>
 
-- **Quién puede llamarlo:** un token OAuth/MCP o una clave de cuenta cuyo usuario sea `ADMIN` u `OWNER` del workspace. Una clave `ps_` de workspace o de número recibe `403 MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS`; un `AGENT` o `ANALYST` recibe `403 PERMISSION_DENIED`.
+- **Quién puede llamarlo:** un token OAuth/MCP o una clave de cuenta cuyo usuario sea `ADMIN` u `OWNER` del workspace. **Solo el `OWNER` puede cambiar los números de un `ADMIN`**: un `ADMIN` que lo intenta recibe `403 OWNER_REQUIRED`. Quien está limitado a algunos números no puede usar este endpoint (`403 NUMBER_SCOPE_NOT_ALLOWED`); en el dashboard puede gestionar a personas dentro de sus propios números. Una clave `ps_` de workspace o de número recibe `403 MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS`; un `AGENT` o `ANALYST` recibe `403 PERMISSION_DENIED`.
 - **Corta de inmediato:** se revocan los refresh tokens OAuth del miembro, así que un alcance más restringido se aplica en su siguiente llamada en lugar de sobrevivir en un token autorizado con el alcance más amplio. Es posible que sus conectores MCP tengan que volver a iniciar sesión.
-- **Los Owners y Admins siempre ven todos los números**, así que la llamada los rechaza con `409 SCOPE_NOT_APPLICABLE`.
+- **El Owner siempre ve todos los números**, así que la llamada rechaza ese destino con `409 SCOPE_NOT_APPLICABLE`.
+- **Un Admin limitado conserva el rol, solo en esos números.** Lo que pertenece a todo el workspace queda fuera de su alcance: consulta [qué puede hacer un Admin limitado](/es/dashboard/members#qué-puede-hacer-un-admin-limitado).
 
 La respuesta es el miembro actualizado, con la misma forma que devuelve la lista:
 
@@ -288,7 +292,10 @@ La respuesta es el miembro actualizado, con la misma forma que devuelve la lista
 | `401` | `OAUTH_MEMBERSHIP_REVOKED` | Token OAuth cuyo usuario ya no es miembro activo del workspace: vuelve a iniciar sesión |
 | `403` | `WORKSPACE_MEMBERSHIP_REQUIRED` | Clave de cuenta cuyo usuario ya no es miembro activo del workspace |
 | `404` | `NOT_FOUND` | Ese id de membresía no está en este workspace |
-| `409` | `SCOPE_NOT_APPLICABLE` | El destino es `OWNER` o `ADMIN` |
+| `403` | `OWNER_REQUIRED` | El destino es un `ADMIN` y quien llama no es el `OWNER` |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | Quien llama está limitado a algunos números |
+| `409` | `SCOPE_NOT_APPLICABLE` | El destino es el `OWNER` |
+| `409` | `MEMBER_HAS_API_KEYS` | Estás limitando a un `ADMIN` que creó claves de API del workspace. Nada cambió: repite con `apiKeyAction` |
 
 ## Eliminar un miembro o revocar una invitación
 
@@ -318,7 +325,7 @@ Se revocan los refresh tokens OAuth del usuario eliminado (`oauthTokensRevoked`)
 | `409` | `ALREADY_MEMBER` | Esa dirección ya es un miembro activo (o, al reenviar, la invitación ya fue aceptada) |
 | `409` | `ALREADY_INVITED` | La cuenta detrás de esa dirección ya tiene una invitación pendiente con otro correo (reenvía esa) |
 | `409` | `OWNER_IMMUTABLE` | El destino es el owner: cambio o eliminación rechazados |
-| `409` | `MEMBER_HAS_API_KEYS` | Ver abajo |
+| `409` | `MEMBER_HAS_API_KEYS` | Eliminación de un miembro que creó claves de API, o límite a un Admin que creó claves del workspace. Ver abajo |
 | `409` | `WOULD_ORPHAN_WORKSPACE` | El cambio dejaría el workspace sin owner |
 | `429` | `RATE_LIMITED` | Invitación o reenvío por encima de un límite. `retryAfterSeconds` y `Retry-After` indican cuándo reintentar |
 
@@ -350,6 +357,22 @@ curl -X DELETE "https://pilotstatus.com.br/v1/workspace/members/mb_...?apiKeyAct
 No hay valor predeterminado. Un integrador no debe tumbar integraciones en producción por omisión.
 
 Revocar nunca es eliminar: el registro sobrevive para que el historial de mensajes y llamadas siga apuntando a algo real.
+
+### Limitar a un Admin que creó claves del workspace
+
+Una clave de API del workspace llega a todos los números, así que pasaría por encima del límite que estás definiendo. Cuando un cambio de rol o de números deja a un `ADMIN` limitado a algunos números, y esa persona creó claves del workspace que todavía funcionan, el `PATCH` se detiene con el mismo `409 MEMBER_HAS_API_KEYS` y la misma lista. Aquí solo cuentan las claves del workspace, no las de número. Nada se guarda hasta que repites la llamada con `apiKeyAction` **en el cuerpo**:
+
+```bash
+curl -X PATCH https://pilotstatus.com.br/v1/workspace/members/mb_.../numbers \
+  -H "Authorization: Bearer <oauth-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"allowedNumberIds":["wa_..."],"apiKeyAction":"revoke"}'
+```
+
+- `revoke`: las claves dejan de autenticar de inmediato.
+- `keep`: las claves siguen funcionando y todavía llegan a todos los números. Quedan a nombre del Admin que las creó; no se reasignan a ti.
+
+Un Admin que ya está limitado no vuelve a generar esa pregunta.
 
 ## Transferir la propiedad
 

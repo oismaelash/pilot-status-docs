@@ -31,7 +31,7 @@ Os builders de IA erram nesses três pontos por padrão. Todos os prompts abaixo
 4. Um backend. Todos os builders acima conseguem rodar um: um servidor no Replit, um route handler Next.js no v0, uma Supabase Edge Function no Lovable ou no Bolt. Para o webhook (Prompt 4), ele precisa de uma URL `https` pública.
 
 <Warning>
-  **A chave `ps_` é um segredo de servidor.** Nunca pode aparecer em código de frontend, nem em variável com prefixo `VITE_`, `NEXT_PUBLIC_`, `REACT_APP_` ou `PUBLIC_` — esses prefixos são compilados dentro do bundle JavaScript que seus usuários baixam. O mesmo vale para o segredo `plwh_` do webhook.
+  **A chave `ps_` é um segredo de servidor.** Nunca pode aparecer em código de frontend, nem em variável com prefixo `VITE_`, `NEXT_PUBLIC_`, `REACT_APP_` ou `PUBLIC_` — esses prefixos são compilados dentro do bundle JavaScript que seus usuários baixam. O mesmo vale para o segredo `whsec_` do webhook.
 </Warning>
 
 ## Como as peças se encaixam
@@ -384,12 +384,12 @@ b) Senão, chama:
      Body: { "name": "Meu app",
              "url": "https://<URL pública deste app>/api/pilot/phone-lines-webhook",
              "events": ["*"] }
-   O body aceita só name, url e events. Aqui "*" significa todos os eventos de
+   O body aceita só name, url, events e bearerAuth (deixe de fora). Aqui "*" significa todos os eventos de
    linha, mais o evento da carteira do workspace wallet.topup_paid (ignore-o,
    veja f). A URL precisa ser https e pública: localhost, IP privado ou URL só de
    preview é recusada com 400 WEBHOOK_URL_REFUSED.
 
-c) A resposta 201 traz { "webhook": { "id", ..., "secret": "plwh_..." } }.
+c) A resposta 201 traz { "webhook": { "id", ..., "secret": "whsec_..." } }.
    O SECRET APARECE UMA ÚNICA VEZ, NESTA RESPOSTA. Guarde-o na hora num lugar
    só do servidor (uma variável de ambiente PILOT_PHONE_LINES_WEBHOOK_SECRET, ou
    cifrado no banco). Nenhuma leitura o devolve depois; para trocá-lo,
@@ -407,12 +407,13 @@ a) Leia o CORPO BRUTO (os bytes exatamente como chegaram), ANTES de qualquer
 
 b) Verifique o header x-pilot-status-signature: é o HMAC-SHA256 do corpo bruto,
    em hexadecimal, usando como chave o secret inteiro (incluindo o prefixo
-   "plwh_"). Toda entrega também traz X-Hub-Signature-256: sha256=<hex> com o
+   "whsec_"). Toda entrega também traz X-Hub-Signature-256: sha256=<hex> com o
    mesmo digest (estilo Meta); valide qualquer um dos dois. Compare em tempo
    constante (crypto.timingSafeEqual, conferindo antes que os tamanhos são
-   iguais). Assinatura ausente ou inválida -> 401 e pare. Os webhooks do
-   workspace enviam só esses dois cabeçalhos de assinatura — sem cabeçalhos
-   Standard Webhooks e sem token Bearer. Não existe header de timestamp.
+   iguais). Assinatura ausente ou inválida -> 401 e pare. Esses dois
+   cabeçalhos bastam para este app; as entregas também levam os cabeçalhos
+   Standard Webhooks (webhook-id, webhook-timestamp, webhook-signature), que
+   você pode ignorar.
 
 c) Faça o parse. O corpo é:
      { "id": "...", "event": "phone_line.code_received",
@@ -477,7 +478,7 @@ Estes respondem por quase toda integração quebrada. Se algo não funcionar, co
   </Accordion>
 
   <Accordion title="Cadastrar o webhook em POST /v1/webhooks">
-    `POST /v1/webhooks` é o cadastro dos webhooks **de número** e nunca recebe eventos `phone_line.*`, nem com `"*"`. O das linhas é `POST /v1/workspace/webhooks` — e o segredo `plwh_` que ele devolve aparece só nessa resposta. Veja [Webhooks do workspace](/pt-BR/api/workspace-webhooks).
+    `POST /v1/webhooks` é o cadastro dos webhooks **de número** e nunca recebe eventos `phone_line.*`, nem com `"*"`. O das linhas é `POST /v1/workspace/webhooks` — e o segredo `whsec_` que ele devolve aparece só nessa resposta. Veja [Webhooks do workspace](/pt-BR/api/workspace-webhooks).
   </Accordion>
 
   <Accordion title="Verificar a assinatura sobre o JSON já interpretado">

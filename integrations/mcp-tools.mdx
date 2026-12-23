@@ -5,15 +5,15 @@ description: "Every tool of the Pilot Status MCP server, by theme: what it does,
 mode: "wide"
 ---
 
-The 244 tools of the [hosted MCP server](/integrations/mcp-server), grouped by the same themes that [Code Mode](/integrations/mcp-code-mode)'s `describe` uses. Each row gives the purpose in one line and the arguments the tool **cannot run without**; everything else is optional. Your MCP client shows the full description and schema of each tool, and in Code Mode `describe({ theme })` returns them as TypeScript.
+The 245 tools of the [hosted MCP server](/integrations/mcp-server), grouped by the same themes that [Code Mode](/integrations/mcp-code-mode)'s `describe` uses. Each row gives the purpose in one line and the arguments the tool **cannot run without**; everything else is optional. Your MCP client shows the full description and schema of each tool, and in Code Mode `describe({ theme })` returns them as TypeScript.
 
 ## Read this first
 
 - **`whatsappNumberId`.** Every tool except `docs_search` and `dashboard_map` also accepts `whatsappNumberId`, the id of the number to act on (from `numbers_list`). With an OAuth connection or a workspace-wide key it is **required for number-scoped tools** (messages, conversations, groups, templates, webhooks, calls, Chatwoot…); it is ignored when the API key is already bound to one number. It is not listed in the tables below.
 - **Labels `numberId`.** The `labels_*` tools take an explicit `numberId` argument (the `{id}` path segment, a `WhatsAppNumber.id` or a legacy instance id), not `whatsappNumberId`. `labels_delete` is destructive: a key with destructive operations blocked answers `403 DESTRUCTIVE_OPERATIONS_BLOCKED`.
 - **Who may call.** "ADMIN or OWNER", "OWNER only" and "OAuth only" are the workspace roles and credential types the API demands; other callers get `403`. With an OAuth connection the role is read live on every call.
-- **Confirmation token.** `templates_delete`, `numbers_purge`, `numbers_instances_delete`, `numbers_connect_abandon`, `api_keys_regenerate`, `api_keys_regenerate_number`, `number_api_key_create`, `number_api_key_revoke`, `workspace_webhooks_rotate_secret`, `phone_lines_purchase`, `phone_lines_cancel`, `phone_lines_billing_keep`, `phone_lines_billing_retry`, `subscription_plan_subscribe`, `subscription_plan_schedule_downgrade`, `subscription_plan_cancel_downgrade`, `subscription_cancel`, `workspace_archive`, `workspace_transfer_ownership` and `workspace_members_remove` run in two calls: the first returns a preview and a `confirm_token`, the second (same arguments plus `confirm_token`) runs. [How it works](/integrations/mcp-server#confirmation-for-destructive-tools)
-- **`bearerAuth`.** `webhooks_create` and `webhooks_update` accept the optional boolean `bearerAuth`: `true` mints a server-generated `Authorization: Bearer` token (`pswh_…`) that every delivery carries, returned once as `bearerToken`; a second `true` on a webhook that already has one is `409 WEBHOOK_BEARER_ALREADY_SET` (use `webhooks_rotate_bearer`), `false` clears the token, and omitting it leaves it untouched. The webhook URL must be `https://` (`400 WEBHOOK_HTTPS_REQUIRED`). Reads expose `hasBearerToken` only; the token is never returned again.
+- **Confirmation token.** `templates_delete`, `numbers_purge`, `numbers_instances_delete`, `numbers_connect_abandon`, `api_keys_regenerate`, `api_keys_regenerate_number`, `number_api_key_create`, `number_api_key_revoke`, `workspace_webhooks_rotate_secret`, `workspace_webhooks_rotate_bearer`, `phone_lines_purchase`, `phone_lines_cancel`, `phone_lines_billing_keep`, `phone_lines_billing_retry`, `subscription_plan_subscribe`, `subscription_plan_schedule_downgrade`, `subscription_plan_cancel_downgrade`, `subscription_cancel`, `workspace_archive`, `workspace_transfer_ownership` and `workspace_members_remove` run in two calls: the first returns a preview and a `confirm_token`, the second (same arguments plus `confirm_token`) runs. [How it works](/integrations/mcp-server#confirmation-for-destructive-tools)
+- **`bearerAuth`.** `webhooks_create`, `webhooks_update`, `workspace_webhooks_create` and `workspace_webhooks_update` accept the optional boolean `bearerAuth`: `true` mints a server-generated `Authorization: Bearer` token (`pswh_…`) that every delivery carries, returned once as `bearerToken`; a second `true` on a webhook that already has one is `409 WEBHOOK_BEARER_ALREADY_SET` (use `webhooks_rotate_bearer` or `workspace_webhooks_rotate_bearer`), `false` clears the token, and omitting it leaves it untouched. The webhook URL must be `https://` (`400 WEBHOOK_HTTPS_REQUIRED`). Reads expose `hasBearerToken` only; the token is never returned again.
 - **`confirm: true`.** `flows_publish`, `flows_endpoint_key_rotate` (when a key is already registered) and `subscription_extra_numbers_add` (on a FREE plan) refuse to run without the boolean `confirm: true`. Only send it after the user said yes.
 - **Annotations.** Every tool declares the MCP hints `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so clients can skip the approval prompt for reads and warn before destructive calls. Every confirmation-token tool is marked destructive.
 - **Per-number grant.** An OAuth connection that granted only some numbers cannot use account-level tools such as `billing_checkout`, `api_keys_*` and `numbers_create`.
@@ -351,7 +351,7 @@ Without `intent` on `wallet_topup` the answer is `400 INTENT_REQUIRED`; any othe
 | `workspace_members_invite` | Invite someone (ADMIN, AGENT or ANALYST). OAuth only. | `email` |
 | `workspace_members_resend` | Re-issue a pending invite and get a fresh URL. OAuth only. | `id` |
 | `workspace_members_update` | Change a member's role and numbers. OWNER only, OAuth only. | `id`, `role` |
-| `workspace_members_set_numbers` | Set which numbers an AGENT or ANALYST may use. ADMIN or OWNER, OAuth only. | `id`, `allowedNumberIds` |
+| `workspace_members_set_numbers` | Set which numbers a member may use. ADMIN or OWNER (only the OWNER can limit an ADMIN), OAuth only. | `id`, `allowedNumberIds` |
 | `workspace_members_remove` | Remove a member or revoke an invite. OWNER only, OAuth only, confirmation token. | `id` |
 | `workspace_archive` | Archive the workspace (locks everyone out). OWNER only, confirmation token. | `confirmName` |
 | `workspace_transfer_ownership` | Make another active member the OWNER. OWNER only, confirmation token. | `email` |
@@ -389,12 +389,13 @@ Without `intent` on `wallet_topup` the answer is `400 INTENT_REQUIRED`; any othe
 | --- | --- | --- |
 | `workspace_webhooks_list` | List workspace webhooks and the event catalogue. ADMIN or OWNER. | — |
 | `workspace_webhooks_get` | Read one workspace webhook. ADMIN or OWNER. | `webhookId` |
-| `workspace_webhooks_create` | Create a workspace webhook; returns the `plwh_` secret once (audited over OAuth). ADMIN or OWNER. | `url`, `events` |
-| `workspace_webhooks_update` | Update a workspace webhook. ADMIN or OWNER. | `webhookId` |
+| `workspace_webhooks_create` | Create a workspace webhook; returns the `whsec_` secret once, and a bearer token once with `bearerAuth: true` (audited over OAuth). ADMIN or OWNER. | `url`, `events` |
+| `workspace_webhooks_update` | Update a workspace webhook (name, URL, events, active, `bearerAuth`). ADMIN or OWNER. | `webhookId` |
 | `workspace_webhooks_delete` | Delete a workspace webhook and its history (irreversible). ADMIN or OWNER. | `webhookId` |
 | `workspace_webhooks_deliveries_list` | List a workspace webhook's deliveries. ADMIN or OWNER. | `webhookId` |
 | `workspace_webhooks_deliveries_get` | Read one delivery with its signed payload. ADMIN or OWNER. | `webhookId`, `deliveryId` |
 | `workspace_webhooks_rotate_secret` | Mint a new signing secret for one workspace webhook. ADMIN or OWNER, confirmation token, audited over OAuth. | `webhookId` |
+| `workspace_webhooks_rotate_bearer` | Mint a new `Authorization: Bearer` token (`pswh_…`) for one workspace webhook and return it once; the old one stops at once. Requires an `https` URL. ADMIN or OWNER, confirmation token, audited over OAuth. | `webhookId` |
 
 ### Workspaces (account key) (`workspaces`)
 

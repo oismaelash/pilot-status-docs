@@ -8,7 +8,7 @@ mode: "wide"
 # Webhooks del workspace
 
 <Tip>
-  Pruébalos con tu key en el Playground: [`GET /v1/workspace/webhooks`](/es/playground/workspace/list-workspace-webhooks), [`POST /v1/workspace/webhooks`](/es/playground/workspace/create-workspace-webhook), [`GET …/{id}`](/es/playground/workspace/get-workspace-webhook), [`PATCH …/{id}`](/es/playground/workspace/update-workspace-webhook), [`DELETE …/{id}`](/es/playground/workspace/delete-workspace-webhook), [`POST …/{id}/rotate-secret`](/es/playground/workspace/rotate-workspace-webhook-secret), [`GET …/{id}/deliveries`](/es/playground/workspace/list-workspace-webhook-deliveries), [`GET …/deliveries/{deliveryId}`](/es/playground/workspace/get-workspace-webhook-delivery).
+  Pruébalos con tu key en el Playground: [`GET /v1/workspace/webhooks`](/es/playground/workspace/list-workspace-webhooks), [`POST /v1/workspace/webhooks`](/es/playground/workspace/create-workspace-webhook), [`GET …/{id}`](/es/playground/workspace/get-workspace-webhook), [`PATCH …/{id}`](/es/playground/workspace/update-workspace-webhook), [`DELETE …/{id}`](/es/playground/workspace/delete-workspace-webhook), [`POST …/{id}/rotate-secret`](/es/playground/workspace/rotate-workspace-webhook-secret), [`POST …/{id}/rotate-bearer`](/es/playground/workspace/rotate-workspace-webhook-bearer), [`GET …/{id}/deliveries`](/es/playground/workspace/list-workspace-webhook-deliveries), [`GET …/deliveries/{deliveryId}`](/es/playground/workspace/get-workspace-webhook-delivery).
 </Tip>
 
 Algunos eventos pertenecen al **workspace**, no a un número de WhatsApp: se compró o se renovó una línea telefónica, llegó un código de activación, se pagó una recarga de billetera. Van a los **webhooks del workspace**, un registro separado de los [webhooks de número](/es/api/webhooks/configure). Los dos nunca se mezclan:
@@ -17,22 +17,23 @@ Algunos eventos pertenecen al **workspace**, no a un número de WhatsApp: se com
 - Un webhook del workspace recibe **solo** eventos del workspace, nunca eventos de mensajes ni de números.
 
 <Note>
-  `/v1/phone-lines/webhooks` se eliminó el 2026-12-04. `/v1/workspace/webhooks` sirve los mismos webhooks (mismas filas, ids, secretos `plwh_`, firma y registro de entregas), así que un webhook creado allí sigue funcionando sin cambios: solo cambia la ruta de tus llamadas de gestión. Consulta el [changelog](/es/changelog).
+  `/v1/phone-lines/webhooks` se eliminó el 2026-12-04. `/v1/workspace/webhooks` sirve los mismos webhooks (mismas filas, ids, secretos de firma (incluidos los `plwh_`) y registro de entregas), así que un webhook creado allí sigue funcionando sin cambios: solo cambia la ruta de tus llamadas de gestión. Consulta el [changelog](/es/changelog).
 </Note>
 
 ## Configurar
 
-- **En el panel:** **Webhooks** en la barra lateral (configuración del workspace) → `/workspace-webhooks`, como **Owner o Admin**. La antigua pantalla **Phone lines → Line webhooks** (`/linhas/webhooks`) ahora abre la pantalla de webhooks del workspace (`/workspace-webhooks`). El secreto de firma se muestra **una sola vez**, en la ventana **Signing secret** que se abre justo después de crear el webhook: cópialo antes de hacer clic en **Got it**. ¿Lo perdiste o se filtró? Haz clic en **Cambiar secreto** en el webhook: se muestra un secreto nuevo una sola vez, en la misma ventana, y el anterior deja de funcionar en ese momento.
+- **En el panel:** **Webhooks** en la barra lateral (configuración del workspace) → `/workspace-webhooks`, como **Owner o Admin**. La antigua pantalla **Phone lines → Line webhooks** (`/linhas/webhooks`) ahora abre la pantalla de webhooks del workspace (`/workspace-webhooks`). El secreto de firma se muestra **una sola vez**, en la ventana **Signing secret** que se abre justo después de crear el webhook: cópialo antes de hacer clic en **Got it**. ¿Lo perdiste o se filtró? Haz clic en **Cambiar secreto** en el webhook: se muestra un secreto nuevo una sola vez, en la misma ventana, y el anterior deja de funcionar en ese momento. El mismo resumen tiene **Rotate bearer token**, para el [token Bearer](#autenticación-con-token-bearer-opcional) opcional.
 - **A través de la API:** los endpoints de abajo, con una [clave de workspace](/es/concepts/key-types#claves-de-workspace) (`ps_`), una concesión OAuth/MCP de todo el workspace, o una [clave de cuenta](/es/concepts/key-types#claves-de-cuenta) (`ps_account_`) con el header `x-workspace-id`. Una clave de número recibe **403 `NUMBER_SCOPE_NOT_ALLOWED`**. Con una clave de cuenta o un token OAuth/MCP, el usuario debe ser **Owner o Admin** (de lo contrario, `403 PERMISSION_DENIED`).
 
 | Método | Endpoint | Descripción |
 | --- | --- | --- |
 | `GET` | `/v1/workspace/webhooks` | Lista los webhooks del workspace (los más antiguos primero) y el catálogo de eventos. |
-| `POST` | `/v1/workspace/webhooks` | Crea un webhook. Devuelve el secreto de firma, **solo esta vez**. |
+| `POST` | `/v1/workspace/webhooks` | Crea un webhook. Devuelve el secreto de firma (y el `bearerToken` cuando `bearerAuth: true`), **solo esta vez**. |
 | `GET` | `/v1/workspace/webhooks/{id}` | Obtiene un webhook. |
-| `PATCH` | `/v1/workspace/webhooks/{id}` | Edita nombre, URL y eventos, o pausa y reanuda (`active`). |
+| `PATCH` | `/v1/workspace/webhooks/{id}` | Edita nombre, URL y eventos, pausa y reanuda (`active`), o activa y desactiva el token Bearer (`bearerAuth`). |
 | `DELETE` | `/v1/workspace/webhooks/{id}` | Elimina un webhook y su historial de entregas. Responde `{ "id" }`. |
 | `POST` | `/v1/workspace/webhooks/{id}/rotate-secret` | Genera un nuevo secreto de firma. Lo devuelve **solo esta vez**; el anterior deja de funcionar de inmediato. |
+| `POST` | `/v1/workspace/webhooks/{id}/rotate-bearer` | Genera un nuevo token Bearer de entrega (`pswh_…`). Lo devuelve **solo esta vez**; el anterior deja de funcionar de inmediato. |
 | `GET` | `/v1/workspace/webhooks/{id}/deliveries` | Las entregas más recientes, las más nuevas primero, sin su cuerpo. `limit` de 1 a 200, por defecto 50. |
 | `GET` | `/v1/workspace/webhooks/{id}/deliveries/{deliveryId}` | Una entrega completa, con el cuerpo exacto que se envió y firmó. |
 
@@ -41,7 +42,8 @@ Las reglas son las mismas en el panel y en la API:
 - **Nombre**: opcional, hasta 100 caracteres, para distinguir tus webhooks en la lista. Si se deja en blanco, el webhook recibe el nombre del host de la URL (`hooks.example.com`), igual que los webhooks de número. Este nombre del webhook no se envía en las entregas (el `name` de una entrega es el de la línea).
 - **URL de destino**: debe ser `https` y debe apuntar a una dirección pública. Una URL que apunta a una dirección interna o de red privada (`localhost`, una IP de loopback o privada, un nombre de host sin punto, o un nombre que resuelve a alguna de esas) se rechaza al guardarla (`WEBHOOK_URL_REFUSED`), ya que nunca se llamaría.
 - **Eventos**: elige uno o más de los eventos de abajo, o **todos** (`"*"`). `"*"` significa todos los eventos del workspace: los de líneas telefónicas y los de billetera (ver abajo). Se requiere al menos uno.
-- **Secret de firma**: se muestra **una sola vez**, cuando se crea el webhook (empieza con `plwh_`): en el dashboard, en la ventana **Signing secret** que se abre justo después de hacer clic en **Create webhook** (con un botón **Copy**; se cierra con **Got it**); en la API, en la respuesta del `POST`. Guárdalo de inmediato: nada lo vuelve a mostrar. ¿Lo perdiste o se filtró? [Rótalo](#rotar-el-secreto-de-firma).
+- **Secret de firma**: se muestra **una sola vez**, cuando se crea el webhook (empieza con `whsec_`, el formato Standard Webhooks; un webhook creado antes puede tener todavía un secreto `plwh_`, que [sigue funcionando](#formatos-de-secreto-y-encabezados-de-firma)): en el dashboard, en la ventana **Signing secret** que se abre justo después de hacer clic en **Create webhook** (con un botón **Copy**; se cierra con **Got it**); en la API, en la respuesta del `POST`. Guárdalo de inmediato: nada lo vuelve a mostrar. ¿Lo perdiste o se filtró? [Rótalo](#rotar-el-secreto-de-firma).
+- **Token Bearer**: opcional, desactivado por defecto. Cuando está activo, cada entrega también lleva `Authorization: Bearer pswh_…`. En el dashboard, marca **Authorization: Bearer** al crear o editar el webhook; en la API, envía `bearerAuth: true`. Igual que el secreto, se muestra una sola vez. Consulta [Autenticación con token Bearer](#autenticación-con-token-bearer-opcional).
 - **Pausar / reanudar, editar (nombre, URL y eventos) y eliminar.** Editar nunca cambia el secret de firma. Una URL nueva se verifica igual que al crear; guardar sin cambiar la URL no la vuelve a verificar, así que un webhook siempre se puede pausar.
 - **Registro de entregas**: por webhook: evento, estado (pendiente, entregado, fallido), intentos, el status HTTP que respondió tu endpoint y el último error.
 
@@ -49,7 +51,7 @@ Un workspace puede tener más de un webhook; cada uno recibe los eventos a los q
 
 ### Crear un webhook
 
-`POST https://pilotstatus.com.br/v1/workspace/webhooks` con `{ name?, url, events }`. Responde **`201`** con `{ "webhook": { … } }`, enviado con `Cache-Control: no-store`.
+`POST https://pilotstatus.com.br/v1/workspace/webhooks` con `{ name?, url, events, bearerAuth? }`. Responde **`201`** con `{ "webhook": { … } }`, enviado con `Cache-Control: no-store`.
 
 <ParamField body="url" type="string" required>
   La URL pública `https` que recibe las entregas.
@@ -61,6 +63,10 @@ Un workspace puede tener más de un webhook; cada uno recibe los eventos a los q
 
 <ParamField body="name" type="string">
   Hasta 100 caracteres. Si está ausente o en blanco, se convierte en el host de la URL.
+</ParamField>
+
+<ParamField body="bearerAuth" type="boolean" default="false">
+  `true` genera un token Bearer, devuelto una sola vez como `bearerToken`; cada entrega envía entonces `Authorization: Bearer <token>`. Consulta [Autenticación con token Bearer](#autenticación-con-token-bearer-opcional).
 </ParamField>
 
 Cualquier otro campo del body se rechaza con **400 `UNKNOWN_FIELDS`**, que nombra los campos.
@@ -86,7 +92,9 @@ curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks" \
     "url": "https://hooks.example.com/pilot/wallet",
     "events": ["wallet.topup_paid"],
     "active": true,
-    "secret": "plwh_7a1c3e5b9d0f2a4c6e8b0d1f3a5c7e9b2d4f6a8c0e1b3d5f",
+    "hasSecret": true,
+    "hasBearerToken": false,
+    "secret": "whsec_RVhBTVBMRS1PTkxZLU5PVC1BLVJFQUwtU0VDUkVUISE=",
     "createdAt": "2026-10-28T11:00:00.000Z"
   }
 }
@@ -97,7 +105,7 @@ curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks" \
 <Warning>
   **El `secret` llega solo en esta respuesta.** Guárdalo antes que nada; si lo pierdes, [rótalo](#rotar-el-secreto-de-firma). La creación no es idempotente: un `POST` repetido crea un segundo webhook.
 
-  Con un token OAuth/MCP, si la creación no puede registrarse en el registro de auditoría, el webhook se crea igual, pero `secret` vuelve como `null` con `"secretWithheld": true`, `secretWithheldReason` y `"secretWithheldCode": "OAUTH_SECRET_AUDIT_UNAVAILABLE"`: elimínalo y crea otro.
+  Con un token OAuth/MCP, si la creación no puede registrarse en el registro de auditoría, el webhook se crea igual, pero `secret` vuelve como `null` con `"secretWithheld": true`, `secretWithheldReason` y `"secretWithheldCode": "OAUTH_SECRET_AUDIT_UNAVAILABLE"`: llama a [`rotate-secret`](#rotar-el-secreto-de-firma) para obtener uno nuevo. Un token Bearer se retiene de la misma forma: `bearerToken` vuelve como `null` con `"bearerTokenWithheld": true`, `bearerTokenWithheldReason` y `"bearerTokenWithheldCode": "OAUTH_SECRET_AUDIT_UNAVAILABLE"`; llama a `rotate-bearer` para obtener uno.
 </Warning>
 
 ### Listar y obtener
@@ -115,7 +123,9 @@ curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks" \
       "active": true,
       "lastDeliveryAt": "2026-10-27T14:11:51.000Z",
       "lastStatusCode": 200,
-      "createdAt": "2026-10-27T13:58:02.000Z"
+      "createdAt": "2026-10-27T13:58:02.000Z",
+      "hasSecret": true,
+      "hasBearerToken": false
     }
   ],
   "events": [
@@ -128,7 +138,8 @@ curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks" \
     "phone_line.suspended",
     "phone_line.returned",
     "phone_line.canceled",
-    "phone_line.verification_updated"
+    "phone_line.verification_updated",
+    "wallet.topup_paid"
   ]
 }
 ```
@@ -143,10 +154,12 @@ curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks" \
 | `lastDeliveryAt` | ISO 8601 de la última entrega **exitosa**, o `null`. Un intento fallido no lo cambia. |
 | `lastStatusCode` | El último status HTTP que respondió tu endpoint, exitoso o no, o `null`. |
 | `createdAt` | ISO 8601: cuándo se creó el webhook. |
+| `hasSecret` | Si las entregas van firmadas. El secreto en sí nunca se devuelve en una lectura. |
+| `hasBearerToken` | Si las entregas llevan `Authorization: Bearer <token>`. El token en sí nunca se devuelve en una lectura. |
 
 ### Editar, pausar y eliminar
 
-`PATCH https://pilotstatus.com.br/v1/workspace/webhooks/{id}` acepta `name`, `url`, `events` y `active`, todos opcionales; lo que no se envía queda como está. Responde `{ "webhook": { … } }` sin el secret, que nunca cambia. Solo una URL que **cambia** se vuelve a verificar: pausar o cambiar los eventos siempre funciona, incluso cuando la URL guardada sería rechazada hoy. Un `name` enviado en blanco vuelve al host de la URL.
+`PATCH https://pilotstatus.com.br/v1/workspace/webhooks/{id}` acepta `name`, `url`, `events`, `active` y `bearerAuth`, todos opcionales; lo que no se envía queda como está. Responde `{ "webhook": { … } }` sin el secret, que nunca cambia. Solo una URL que **cambia** se vuelve a verificar: pausar o cambiar los eventos siempre funciona, incluso cuando la URL guardada sería rechazada hoy. Un `name` enviado en blanco vuelve al host de la URL. `bearerAuth: true` genera un token y lo devuelve una sola vez como `bearerToken`; `false` lo elimina ([detalles](#autenticación-con-token-bearer-opcional)).
 
 ```bash
 # Pausar
@@ -199,14 +212,16 @@ Los errores siguen el [envoltorio de líneas telefónicas](/es/api/phone-lines/o
 | Status | `code` | Dónde | Qué pasó |
 | --- | --- | --- | --- |
 | `400` | `INVALID_BODY` | `POST`, `PATCH` | El body no es un objeto JSON. |
-| `400` | `UNKNOWN_FIELDS` | `POST`, `PATCH` | Campos distintos de `name`, `url`, `events` (y `active`, en `PATCH`). `details.unknownFields` indica cuáles. |
+| `400` | `UNKNOWN_FIELDS` | `POST`, `PATCH` | Campos distintos de `name`, `url`, `events`, `bearerAuth` (y `active`, en `PATCH`). `details.unknownFields` indica cuáles. |
 | `400` | `INVALID_FIELD_TYPE` | `POST`, `PATCH` | Un campo tiene el tipo incorrecto, por ejemplo `"active": "false"` o `null`. `details.field` y `details.expected` indican cuál y qué se esperaba. |
 | `400` | `INVALID_WEBHOOK` | `POST`, `PATCH` | `url` ausente, inválida o no `https`, o `events` vacío o con un evento desconocido. |
 | `400` | `INVALID_WEBHOOK_NAME` | `POST`, `PATCH` | `name` de más de 100 caracteres. |
 | `400` | `WEBHOOK_URL_REFUSED` | `POST`, `PATCH` | La URL apunta a una dirección interna o de red privada. |
+| `400` | `WEBHOOK_HTTPS_REQUIRED` | `POST`, `PATCH`, `…/rotate-bearer` | Un token Bearer requiere una URL `https`: `bearerAuth: true` o `rotate-bearer` con otro esquema, o pasar a `http` un webhook que tiene token. |
 | `400` | `INVALID_LIMIT` | `GET …/deliveries` | `limit` no es un entero de 1 a 200. |
 | `404` | `WEBHOOK_NOT_FOUND` | `…/{id}`, `…/deliveries` | No hay ningún webhook con ese id en tu workspace. |
 | `404` | `WEBHOOK_DELIVERY_NOT_FOUND` | `…/deliveries/{deliveryId}` | No hay ninguna entrega con ese id en ese webhook. |
+| `409` | `WEBHOOK_BEARER_ALREADY_SET` | `PATCH` | `bearerAuth: true` en un webhook que ya tiene token. Usa `rotate-bearer`. |
 | `500` | `INTERNAL_ERROR` | todos | Fallo inesperado. |
 
 <Accordion title="Mensajes de error exactos">
@@ -215,6 +230,8 @@ Los errores siguen el [envoltorio de líneas telefónicas](/es/api/phone-lines/o
   | `INVALID_WEBHOOK` | `Invalid webhook: use an https URL and known events. \| Webhook inválido: use uma URL https e eventos conhecidos.` |
   | `INVALID_WEBHOOK_NAME` | `Invalid webhook name: use at most 100 characters. \| Nome do webhook inválido: use no máximo 100 caracteres.` |
   | `WEBHOOK_URL_REFUSED` | `Webhook URL refused: it points to an internal or private network address, which we never call. Use a public address. \| URL do webhook recusada: ela aponta para um endereço interno ou de rede privada, que nunca chamamos. Use um endereço público.` |
+  | `WEBHOOK_HTTPS_REQUIRED` | `A bearer token requires an https webhook URL. \| Um token Bearer exige uma URL https para o webhook. \| Un token Bearer requiere una URL https para el webhook.` |
+  | `WEBHOOK_BEARER_ALREADY_SET` | `This webhook already has a bearer token; rotate it instead. \| Este webhook já tem um token Bearer; rotacione-o em vez disso. \| Este webhook ya tiene un token Bearer; rótalo en su lugar.` |
   | `WEBHOOK_NOT_FOUND` | `Webhook not found. \| Webhook não encontrado.` |
   | `WEBHOOK_DELIVERY_NOT_FOUND` | `Webhook delivery not found. \| Entrega do webhook não encontrada.` |
 
@@ -240,7 +257,7 @@ curl "https://pilotstatus.com.br/v1/workspace/webhooks" \
 
 ### Rotar el secreto de firma
 
-`POST /v1/workspace/webhooks/{id}/rotate-secret` genera un nuevo secreto `plwh_` y lo devuelve **una sola vez**. Sin cuerpo en la solicitud.
+`POST /v1/workspace/webhooks/{id}/rotate-secret` genera un nuevo secreto `whsec_` y lo devuelve **una sola vez**. Sin cuerpo en la solicitud. En un webhook que todavía tiene un secreto `plwh_`, rotar también activa los [encabezados Standard Webhooks](#formatos-de-secreto-y-encabezados-de-firma).
 
 <CodeGroup>
 
@@ -253,7 +270,7 @@ curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks/cmh2c1d2e0001wh8e
 {
   "id": "cmh2c1d2e0001wh8example4f",
   "hasSecret": true,
-  "secret": "plwh_9f2c4e6a8b0d1f3a5c7e9b1d3f5a7c9e2b4d6f8a0c1e3b5d"
+  "secret": "whsec_RVhBTVBMRS1ST1RBVEVELU5PVC1SRUFMLVNFQ1JFVCE="
 }
 ```
 
@@ -271,6 +288,59 @@ curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks/cmh2c1d2e0001wh8e
 | `403` | `PERMISSION_DENIED` | Usuario que no es Owner ni Admin. |
 | `404` | `WEBHOOK_NOT_FOUND` | No existe ese webhook en este workspace (un webhook de otro workspace responde igual). |
 | `500` | `OAUTH_SECRET_AUDIT_UNAVAILABLE` | Solo OAuth/MCP: la rotación no se pudo auditar, así que nada cambió y el secreto anterior sigue siendo válido. |
+
+### Autenticación con token Bearer (opcional)
+
+Un webhook del workspace también puede enviar `Authorization: Bearer <token>` en cada entrega. Está desactivado por defecto y no depende de la firma: una entrega puede llevar ambos. Pilot Status genera el token, que empieza con `pswh_`, y lo devuelve **en claro una sola vez**. Ninguna lectura lo vuelve a devolver: el `GET` y la lista traen `hasBearerToken` en su lugar. Funciona exactamente igual que en los [webhooks de número](/es/api/webhooks/configure#autenticación-con-token-bearer-opcional).
+
+| Acción | Solicitud | Resultado |
+| --- | --- | --- |
+| Activar al crear | `POST /v1/workspace/webhooks` con `"bearerAuth": true` | El `201` trae `hasBearerToken: true` y el `bearerToken`, una sola vez. |
+| Activar después | `PATCH /v1/workspace/webhooks/{id}` con `{ "bearerAuth": true }` | Genera un token y devuelve el `bearerToken` una sola vez. **409 `WEBHOOK_BEARER_ALREADY_SET`** si el webhook ya tiene uno: rótalo. |
+| Rotar | `POST /v1/workspace/webhooks/{id}/rotate-bearer`, sin cuerpo | Devuelve `{ id, hasBearerToken: true, bearerToken }` una sola vez. También genera el primer token de un webhook que no tiene ninguno. |
+| Eliminar | `PATCH /v1/workspace/webhooks/{id}` con `{ "bearerAuth": false }` | Borra el token; las entregas siguientes no llevan el encabezado `Authorization`. Omitir `bearerAuth` no cambia nada. |
+
+<CodeGroup>
+
+```bash Crear con token
+curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_workspace_tu_clave" \
+  -d '{ "url": "https://hooks.example.com/pilot/wallet", "events": ["*"], "bearerAuth": true }'
+```
+
+```bash Activar después / eliminar
+curl -X PATCH "https://pilotstatus.com.br/v1/workspace/webhooks/cmh2c1d2e0001wh8example4f" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: ps_workspace_tu_clave" \
+  -d '{ "bearerAuth": true }'
+
+# Para eliminarlo:
+# -d '{ "bearerAuth": false }'
+```
+
+```bash Rotar
+curl -X POST "https://pilotstatus.com.br/v1/workspace/webhooks/cmh2c1d2e0001wh8example4f/rotate-bearer" \
+  -H "x-api-key: ps_workspace_tu_clave"
+```
+
+```json Rotar: respuesta (200)
+{
+  "id": "cmh2c1d2e0001wh8example4f",
+  "hasBearerToken": true,
+  "bearerToken": "pswh_RVhBTVBMRS1ST1RBVEVELU5PVC1SRUFMLVRPS0VOISE"
+}
+```
+
+</CodeGroup>
+
+<Warning>
+  **La rotación es inmediata**: no hay ventana de superposición. Actualiza tu receptor justo después de la llamada; una entrega ya en curso puede llevar todavía el token anterior. Compara el encabezado con `Bearer <token>` en tiempo constante y responde `401` cuando no coincida.
+</Warning>
+
+Un token Bearer requiere una URL `https` (de lo contrario, **400 `WEBHOOK_HTTPS_REQUIRED`**). `rotate-bearer` acepta las mismas credenciales que [`rotate-secret`](#rotar-el-secreto-de-firma) y responde los mismos errores, más ese. Con OAuth/MCP, la rotación se registra primero en la auditoría; si ese registro no se puede escribir, nada cambia y la respuesta es **500 `OAUTH_SECRET_AUDIT_UNAVAILABLE`**.
+
+En el dashboard, el token aparece una sola vez en el panel **Authorization: Bearer** después de crear el webhook, activar el token o hacer clic en **Rotate bearer token**. Para eliminarlo se usa la API.
 
 ### `"*"` y los eventos de billetera
 
@@ -336,6 +406,10 @@ Headers:
 | `Content-Type` | `application/json` |
 | `x-pilot-status-signature` | HMAC-SHA256 en hexadecimal del body crudo, con el secret del webhook como clave. |
 | `X-Hub-Signature-256` | `sha256=<hex>`: el mismo digest HMAC-SHA256, al estilo de Meta (aditivo). |
+| `webhook-id` | Solo con un secreto `whsec_`: el id de la entrega, el mismo valor que el `id` del body y el `Idempotency-Key`, en cada reintento. |
+| `webhook-timestamp` | Solo con un secreto `whsec_`: hora Unix en segundos, recalculada en cada intento. |
+| `webhook-signature` | Solo con un secreto `whsec_`: `v1,<base64>`, la [firma Standard Webhooks](#formatos-de-secreto-y-encabezados-de-firma). |
+| `Authorization` | Solo cuando el webhook tiene un [token Bearer](#autenticación-con-token-bearer-opcional): `Bearer pswh_…`. |
 | `Idempotency-Key` | El mismo valor que el `id` del body. |
 
 Cada evento sobre una línea (todos salvo `phone_line.verification_updated`) trae el `lineId`, el `number` y el **`name`** de la línea: el nombre que tu equipo le dio en el dashboard o, cuando no tiene, su número formateado (`(11) 4863-7200`), igual que [`name`](/es/api/phone-lines/list#campos-del-objeto-de-línea) en el objeto de la línea. Una línea se compra sin nombre, así que `phone_line.purchased` siempre trae el número formateado. `name` es el nombre al momento del evento: renombrar una línea no envía ningún evento, y un reintento de una entrega trae el nombre con el que se registró. Igual que `displayName` en los webhooks de número, es una etiqueta: identifica las líneas por `lineId`.
@@ -599,9 +673,23 @@ Se dispara **una vez por orden de recarga acreditada**, en todos los rieles: Pix
 
 ## Verificar la firma
 
-Cada webhook del workspace tiene un secret, así que **cada entrega está firmada**. `x-pilot-status-signature` es el **HMAC-SHA256 del body crudo de la solicitud** en hexadecimal, con el secret del webhook como clave (el string completo, incluido el prefijo `plwh_`). Cada entrega también lleva `X-Hub-Signature-256: sha256=<hex>` con el mismo digest. Calcúlalo sobre los bytes exactamente como se recibieron, antes de cualquier parseo de JSON, y compara en tiempo constante.
+Cada webhook del workspace tiene un secret, así que **cada entrega está firmada**. `x-pilot-status-signature` es el **HMAC-SHA256 del body crudo de la solicitud** en hexadecimal, con el secret del webhook como clave (el string completo, incluido el prefijo `whsec_` o `plwh_`). Cada entrega también lleva `X-Hub-Signature-256: sha256=<hex>` con el mismo digest. Calcúlalo sobre los bytes exactamente como se recibieron, antes de cualquier parseo de JSON, y compara en tiempo constante.
 
-**Con el SDK de Python** (`pilot-status` 1.16.0 o posterior), `verify_webhook_signature(raw_body, signature_header, secret)` lo hace por ti: es la misma función que para los webhooks de número, llamada con el secret completo `plwh_...`. Pasa el body exactamente como llegó por la red (Flask `request.get_data()`, FastAPI `await request.body()`), nunca el JSON parseado y re-serializado. Compara en tiempo constante y devuelve `False`, sin lanzar nunca una excepción, ante un header ausente o mal formado, un secret vacío o un body alterado:
+### Formatos de secreto y encabezados de firma
+
+Los secretos nuevos y rotados usan el formato **Standard Webhooks**: `whsec_` seguido de la codificación base64 de 32 bytes aleatorios. **Los secretos `plwh_` existentes siguen funcionando sin cambios**: firman los mismos dos encabezados de antes. Los encabezados Standard Webhooks empiezan después de que [rotas](#rotar-el-secreto-de-firma) ese webhook a un secreto `whsec_`.
+
+| Encabezado | Se envía cuando | Qué se firma, y con qué clave |
+| --- | --- | --- |
+| `x-pilot-status-signature` | Cualquier secreto | HMAC-SHA256 del body crudo, en hexadecimal. Clave: el string completo del secreto en bytes UTF-8, con el prefijo. |
+| `X-Hub-Signature-256` | Cualquier secreto | `sha256=<hex>`: el mismo digest, con la misma clave. |
+| `webhook-signature` | El secreto empieza con `whsec_` | `v1,<base64>`: HMAC-SHA256 en base64 de `${webhook-id}.${webhook-timestamp}.${rawBody}`. Clave: los 32 bytes que obtienes al decodificar en base64 lo que viene después de `whsec_`. |
+
+Verificar uno de ellos es suficiente. Los eventos de líneas telefónicas y los de billetera salen por la misma entrega, así que llevan los mismos encabezados, y el esquema es el mismo que el de los [webhooks de número](/es/api/webhooks/configure#formatos-de-secreto-y-encabezados-de-firma).
+
+### Verificar en el código
+
+**Con el SDK de Python** (`pilot-status` 1.16.0 o posterior), `verify_webhook_signature(raw_body, signature_header, secret)` verifica `x-pilot-status-signature` por ti: es la misma función que para los webhooks de número, llamada con el secret completo, en cualquiera de los dos formatos. Pasa el body exactamente como llegó por la red (Flask `request.get_data()`, FastAPI `await request.body()`), nunca el JSON parseado y re-serializado. Compara en tiempo constante y devuelve `False`, sin lanzar nunca una excepción, ante un header ausente o mal formado, un secret vacío o un body alterado:
 
 ```bash
 pip install "pilot-status>=1.16.0"
@@ -616,7 +704,7 @@ from flask import Flask, abort, request
 from pilot_status import WEBHOOK_SIGNATURE_HEADER, verify_webhook_signature
 
 app = Flask(__name__)
-SECRET = os.environ["PILOT_STATUS_WEBHOOK_SECRET"]  # el string completo plwh_...
+SECRET = os.environ["PILOT_STATUS_WEBHOOK_SECRET"]  # el string completo whsec_... o plwh_...
 
 @app.post("/hooks/pilot-status")
 def pilot_status_hook():
@@ -634,7 +722,7 @@ from fastapi import FastAPI, HTTPException, Request
 from pilot_status import WEBHOOK_SIGNATURE_HEADER, verify_webhook_signature
 
 app = FastAPI()
-SECRET = os.environ["PILOT_STATUS_WEBHOOK_SECRET"]  # el string completo plwh_...
+SECRET = os.environ["PILOT_STATUS_WEBHOOK_SECRET"]  # el string completo whsec_... o plwh_...
 
 @app.post("/hooks/pilot-status")
 async def pilot_status_hook(request: Request):
@@ -651,7 +739,7 @@ async def pilot_status_hook(request: Request):
 
 <CodeGroup>
 
-```javascript Node
+```javascript Node: x-pilot-status-signature
 const crypto = require("node:crypto");
 
 // rawBody: el body de la solicitud exactamente como se recibió (Buffer o string).
@@ -661,6 +749,37 @@ function isValidSignature(rawBody, signatureHeader, secret) {
   return (
     received.length === expected.length &&
     crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(received))
+  );
+}
+```
+
+```javascript Node: Standard Webhooks (whsec_)
+const crypto = require("node:crypto");
+
+// rawBody: el body de la solicitud exactamente como se recibió (un Buffer).
+function verifyStandardWebhook(rawBody, headers, secret) {
+  if (!secret.startsWith("whsec_")) return false;
+
+  const id = headers["webhook-id"];
+  const timestamp = headers["webhook-timestamp"];
+  const signature = headers["webhook-signature"];
+  if (!id || !timestamp || !signature) return false;
+
+  // Opcional: rechaza un timestamp a más de 5 minutos, para limitar repeticiones.
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
+
+  // La clave son los 32 bytes codificados después del prefijo, no el string en sí.
+  const key = Buffer.from(secret.slice("whsec_".length), "base64");
+  const expected = "v1," + crypto
+    .createHmac("sha256", key)
+    .update(`${id}.${timestamp}.`)
+    .update(rawBody)
+    .digest("base64");
+
+  const received = String(signature).trim();
+  return (
+    received.length === expected.length &&
+    crypto.timingSafeEqual(Buffer.from(received), Buffer.from(expected))
   );
 }
 ```
@@ -677,7 +796,7 @@ def is_valid_signature(raw_body: bytes, signature_header: str | None, secret: st
 
 </CodeGroup>
 
-Es el mismo cálculo que en los webhooks de número, así que un receptor que ya los verifica funciona aquí con el secret de este webhook. La firma cubre solo el body (no hay header de timestamp), así que apóyate en `id` para descartar duplicados.
+Es el mismo cálculo que en los webhooks de número, así que un receptor que ya los verifica funciona aquí con el secret de este webhook. `x-pilot-status-signature` y `X-Hub-Signature-256` cubren solo el body. `webhook-signature` cubre también el id y el timestamp, que se recalcula en cada intento, así que puedes rechazar timestamps antiguos sin romper los reintentos. En todos los casos, usa `id` para descartar duplicados.
 
 ## Entrega y reintentos
 

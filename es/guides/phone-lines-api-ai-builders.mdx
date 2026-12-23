@@ -31,7 +31,7 @@ Los AI builders se equivocan en las tres cosas por defecto. Cada prompt de abajo
 4. Un backend. Todos los builders listados arriba pueden ejecutar uno: un servidor de Replit, un route handler de Next.js en v0, una Supabase Edge Function en Lovable o Bolt. Para el webhook (Prompt 4) necesita una URL `https` pública.
 
 <Warning>
-  **La clave `ps_` es un secreto del lado del servidor.** Nunca debe aparecer en código del frontend, ni en una variable con prefijo `VITE_`, `NEXT_PUBLIC_`, `REACT_APP_` o `PUBLIC_`: esas se compilan en el bundle de JavaScript que descargan tus usuarios. Lo mismo vale para el secreto `plwh_` del webhook.
+  **La clave `ps_` es un secreto del lado del servidor.** Nunca debe aparecer en código del frontend, ni en una variable con prefijo `VITE_`, `NEXT_PUBLIC_`, `REACT_APP_` o `PUBLIC_`: esas se compilan en el bundle de JavaScript que descargan tus usuarios. Lo mismo vale para el secreto `whsec_` del webhook.
 </Warning>
 
 ## Cómo encajan las piezas
@@ -386,12 +386,12 @@ b) Si no, llame a:
      Body: { "name": "My app",
              "url": "https://<URL pública de esta app>/api/pilot/phone-lines-webhook",
              "events": ["*"] }
-   El body acepta solo name, url y events. Aquí "*" significa todos los eventos
+   El body acepta solo name, url, events y bearerAuth (no lo envíes). Aquí "*" significa todos los eventos
    de líneas telefónicas, más el evento de billetera del workspace
    wallet.topup_paid (ignóralo, ver f). La URL debe ser https y pública: localhost, una IP privada o una
    URL solo de vista previa se rechaza con 400 WEBHOOK_URL_REFUSED.
 
-c) La respuesta 201 trae { "webhook": { "id", ..., "secret": "plwh_..." } }.
+c) La respuesta 201 trae { "webhook": { "id", ..., "secret": "whsec_..." } }.
    EL SECRETO APARECE UNA SOLA VEZ, EN ESTA RESPUESTA. Guárdalo de inmediato en un
    lugar solo del servidor (una variable de entorno PILOT_PHONE_LINES_WEBHOOK_SECRET,
    o cifrado en la base de datos). Ninguna lectura lo devuelve después; para
@@ -409,12 +409,13 @@ a) Lee el BODY CRUDO (los bytes exactamente como llegaron), ANTES de cualquier
 
 b) Verifica el encabezado x-pilot-status-signature: es el HMAC-SHA256 del
    body crudo, codificado en hex, con el secreto completo como clave (incluido el
-   prefijo "plwh_"). Cada entrega también lleva X-Hub-Signature-256: sha256=<hex>
+   prefijo "whsec_"). Cada entrega también lleva X-Hub-Signature-256: sha256=<hex>
    con el mismo digest (estilo Meta); verifica cualquiera de los dos. Compara en
    tiempo constante (crypto.timingSafeEqual, verificando primero que las
-   longitudes coincidan). Firma ausente o inválida -> 401 y detente. Los webhooks
-   del workspace envían solo esos dos encabezados de firma: sin encabezados
-   Standard Webhooks y sin token Bearer. No hay encabezado de timestamp.
+   longitudes coincidan). Firma ausente o inválida -> 401 y detente. Estos dos
+   encabezados bastan para esta app; las entregas también llevan los encabezados
+   Standard Webhooks (webhook-id, webhook-timestamp, webhook-signature), que
+   puedes ignorar.
 
 c) Parsea. El body es:
      { "id": "...", "event": "phone_line.code_received",
@@ -480,7 +481,7 @@ Estos explican casi todas las integraciones rotas. Si algo no funciona, revísal
   </Accordion>
 
   <Accordion title="Registrar el webhook con POST /v1/webhooks">
-    `POST /v1/webhooks` es el registro para webhooks de **números** y nunca recibe eventos `phone_line.*`, ni siquiera con `"*"`. El de líneas telefónicas es `POST /v1/workspace/webhooks`, y el secreto `plwh_` que devuelve aparece solo en esa respuesta. Consulta [Webhooks del workspace](/es/api/workspace-webhooks).
+    `POST /v1/webhooks` es el registro para webhooks de **números** y nunca recibe eventos `phone_line.*`, ni siquiera con `"*"`. El de líneas telefónicas es `POST /v1/workspace/webhooks`, y el secreto `whsec_` que devuelve aparece solo en esa respuesta. Consulta [Webhooks del workspace](/es/api/workspace-webhooks).
   </Accordion>
 
   <Accordion title="Verificar la firma sobre JSON ya parseado">

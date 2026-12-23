@@ -152,6 +152,7 @@ Devolve membros ativos e convites numa lista só, distinguidos por `status`. Uma
       "role": "AGENT",
       "status": "ACTIVE",
       "allowedNumberIds": [],
+      "canBuyAndCancelLines": false,
       "invitedAt": "2026-08-01T12:00:00.000Z",
       "joinedAt": "2026-08-01T12:30:00.000Z",
       "inviteExpiresAt": null,
@@ -169,7 +170,8 @@ Devolve membros ativos e convites numa lista só, distinguidos por `status`. Uma
 |---|---|
 | `id` | Id da membership — o `{id}` que os outros endpoints de membro recebem. **Não** é o id do usuário |
 | `status` | `ACTIVE`, `PENDING` (convidado, ainda não aceitou) ou `DECLINED` |
-| `allowedNumberIds` | Números a que um `AGENT`/`ANALYST` está restrito. `[]` = todos os números (sempre `[]` para `OWNER` e `ADMIN`) |
+| `allowedNumberIds` | Números a que o membro está restrito (`ADMIN`, `AGENT` ou `ANALYST`). `[]` = todos os números (sempre `[]` para `OWNER`) |
+| `canBuyAndCancelLines` | Só leitura. `true` quando o Proprietário permitiu que este `ADMIN` compre e cancele [linhas telefônicas](/pt-BR/dashboard/members#deixar-um-administrador-comprar-e-cancelar-linhas) no painel; `false` para todos os outros, inclusive o `OWNER`. Só muda pelo painel e não dá nada a credenciais de API |
 | `inviteExpired` | `true` quando um convite pendente passou de `inviteExpiresAt` |
 | `inviteEmailStatus` | Para um convite pendente: `SENT`, `QUEUED` (menos de 5 minutos) ou `NOT_SENT`. `null` para quem não está pendente |
 
@@ -190,7 +192,7 @@ curl -X POST https://pilotstatus.com.br/v1/workspace/members \
 |---|---|
 | `email` | Sem espaços nas pontas e normalizado para minúsculas. Um convite por endereço por workspace |
 | `role` | Opcional, default `AGENT`. O `OWNER` pode atribuir `ADMIN`, `AGENT` ou `ANALYST`; o `ADMIN`, só `AGENT` ou `ANALYST`. **`OWNER` nunca é atribuível** |
-| `allowedNumberIds` | Opcional. Restringe Atendente ou Analista a números específicos; ignorado para Administrador |
+| `allowedNumberIds` | Opcional. Restringe o membro a números específicos. Um Administrador restrito aqui administra só esses números |
 | `sendEmail` | Default `true`. Com `false` (o booleano JSON), nenhum e-mail sai e a resposta traz `inviteUrl` |
 
 Um papel que quem chama não pode atribuir — `OWNER` inclusive, ou `ADMIN` quando quem chama é Administrador — é **`403 ROLE_NOT_ASSIGNABLE`**, com os papéis permitidos em `assignableRoles`.
@@ -238,9 +240,9 @@ curl -X PATCH https://pilotstatus.com.br/v1/workspace/members/mb_... \
   -d '{"role":"ANALYST"}'
 ```
 
-Mudar o papel é **só do Proprietário** e sempre exige `role` (`ADMIN`, `AGENT` ou `ANALYST`); papel ausente, ou `OWNER`, é `400 ROLE_NOT_ASSIGNABLE` com `assignableRoles`. O `allowedNumberIds` opcional define o escopo por número na mesma chamada; **se omitido, o escopo atual é mantido**. Promover a `ADMIN` limpa o escopo por número, porque Administrador vê o workspace inteiro. Os refresh tokens OAuth do membro são revogados. A resposta é `{ "member": { ... } }`. O papel do próprio proprietário não muda aqui (`409 OWNER_IMMUTABLE`) — use [Transferir a posse](#transferir-a-posse).
+Mudar o papel é **só do Proprietário** e sempre exige `role` (`ADMIN`, `AGENT` ou `ANALYST`); papel ausente, ou `OWNER`, é `400 ROLE_NOT_ASSIGNABLE` com `assignableRoles`. O `allowedNumberIds` opcional define o escopo por número na mesma chamada; **se omitido, o escopo atual é mantido**. Isso inclui a promoção a `ADMIN`: um membro restrito vira um Administrador restrito, a menos que você envie `"allowedNumberIds": []`. Se a mudança deixa um Administrador restrito a alguns números e essa pessoa criou chaves de API do workspace, a chamada para com `409 MEMBER_HAS_API_KEYS` ([veja abaixo](#restringir-um-administrador-que-criou-chaves-do-workspace)). Os refresh tokens OAuth do membro são revogados. A resposta é `{ "member": { ... } }`. O papel do próprio proprietário não muda aqui (`409 OWNER_IMMUTABLE`) — use [Transferir a posse](#transferir-a-posse).
 
-Para mudar **só os números** que um Atendente ou Analista vê, sem mexer no papel, use o `PATCH /v1/workspace/members/{id}/numbers` abaixo — o Administrador também pode chamá-lo.
+Para mudar **só os números** que um membro vê, sem mexer no papel, use o `PATCH /v1/workspace/members/{id}/numbers` abaixo. O Administrador também pode chamá-lo, para Atendentes e Analistas.
 
 ## Mudar quais números o membro vê
 
@@ -251,19 +253,21 @@ curl -X PATCH https://pilotstatus.com.br/v1/workspace/members/mb_.../numbers \
   -d '{"allowedNumberIds":["wa_...","wa_..."]}'
 ```
 
-Define quais números de WhatsApp do workspace um `AGENT` ou `ANALYST` vê e opera. O papel não muda. Funciona também em convites pendentes.
+Define quais números de WhatsApp do workspace um `ADMIN`, `AGENT` ou `ANALYST` vê e opera. O papel não muda. Funciona também em convites pendentes.
 
 | Campo | Significado |
 |---|---|
 | `allowedNumberIds` | **Obrigatório.** Lista de ids de números. **Substitui a lista inteira** — envie todos os ids que o membro deve manter |
+| `apiKeyAction` | Opcional, `revoke` ou `keep`. Só quando restringir um Administrador responde `409 MEMBER_HAS_API_KEYS`: o que fazer com as chaves de API do workspace que ele criou ([detalhes](#restringir-um-administrador-que-criou-chaves-do-workspace)) |
 
 <Warning>
 **`[]` significa TODOS os números, não nenhum** — inclusive os números conectados depois. Um membro restrito a números específicos **não** ganha números novos sozinho: ao conectar um número, adicione-o aqui para cada membro restrito que precisar dele.
 </Warning>
 
-- **Quem pode chamar:** um token OAuth/MCP ou uma chave de conta cujo usuário é `ADMIN` ou `OWNER` do workspace. Uma chave `ps_` de workspace ou de número recebe `403 MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS`; `AGENT` ou `ANALYST` recebe `403 PERMISSION_DENIED`.
+- **Quem pode chamar:** um token OAuth/MCP ou uma chave de conta cujo usuário é `ADMIN` ou `OWNER` do workspace. **Só o `OWNER` muda os números de um `ADMIN`**: um `ADMIN` que tentar recebe `403 OWNER_REQUIRED`. Quem está restrito a alguns números não usa este endpoint (`403 NUMBER_SCOPE_NOT_ALLOWED`); no painel, essa pessoa gerencia quem está dentro dos números dela. Uma chave `ps_` de workspace ou de número recebe `403 MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS`; `AGENT` ou `ANALYST` recebe `403 PERMISSION_DENIED`.
 - **O corte é imediato:** os refresh tokens OAuth do membro são revogados, então um escopo menor vale na próxima chamada dele, em vez de sobreviver num token consentido com o alcance maior. Os conectores MCP dele podem precisar entrar de novo.
-- **Proprietário e Administrador sempre veem todos os números**, por isso a chamada os recusa com `409 SCOPE_NOT_APPLICABLE`.
+- **O Proprietário sempre vê todos os números**, por isso a chamada recusa esse alvo com `409 SCOPE_NOT_APPLICABLE`.
+- **Um Administrador restrito mantém o papel, só nesses números.** O que é do workspace inteiro fica fora do alcance dele: veja [o que um Administrador restrito pode fazer](/pt-BR/dashboard/members#o-que-um-administrador-restrito-pode-fazer).
 
 A resposta é o membro atualizado, no mesmo formato da listagem:
 
@@ -288,7 +292,10 @@ A resposta é o membro atualizado, no mesmo formato da listagem:
 | `401` | `OAUTH_MEMBERSHIP_REVOKED` | Token OAuth de um usuário que não é mais membro ativo do workspace — entre de novo |
 | `403` | `WORKSPACE_MEMBERSHIP_REQUIRED` | Chave de conta de um usuário que não é mais membro ativo do workspace |
 | `404` | `NOT_FOUND` | Esse id de membership não está neste workspace |
-| `409` | `SCOPE_NOT_APPLICABLE` | O alvo é `OWNER` ou `ADMIN` |
+| `403` | `OWNER_REQUIRED` | O alvo é um `ADMIN` e quem chamou não é o `OWNER` |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | Quem chamou está restrito a alguns números |
+| `409` | `SCOPE_NOT_APPLICABLE` | O alvo é o `OWNER` |
+| `409` | `MEMBER_HAS_API_KEYS` | Você está restringindo um `ADMIN` que criou chaves de API do workspace. Nada mudou: repita com `apiKeyAction` |
 
 ## Remover membro ou revogar convite
 
@@ -318,7 +325,7 @@ Os refresh tokens OAuth do usuário removido são revogados (`oauthTokensRevoked
 | `409` | `ALREADY_MEMBER` | O endereço já é membro ativo (ou, no reenvio, o convite já foi aceito) |
 | `409` | `ALREADY_INVITED` | A conta por trás desse endereço já tem um convite pendente com outro e-mail (reenvie esse) |
 | `409` | `OWNER_IMMUTABLE` | O alvo é o proprietário — mudança ou remoção recusada |
-| `409` | `MEMBER_HAS_API_KEYS` | Veja abaixo |
+| `409` | `MEMBER_HAS_API_KEYS` | Remoção de um membro que criou chaves de API, ou restrição de um Administrador que criou chaves do workspace. Veja abaixo |
 | `409` | `WOULD_ORPHAN_WORKSPACE` | A mudança deixaria o workspace sem proprietário |
 | `429` | `RATE_LIMITED` | Convite ou reenvio acima do limite. `retryAfterSeconds` e `Retry-After` dizem quando tentar de novo |
 
@@ -350,6 +357,22 @@ curl -X DELETE "https://pilotstatus.com.br/v1/workspace/members/mb_...?apiKeyAct
 Não há default. Um integrador não pode derrubar integração de produção por omissão.
 
 Revogar nunca é apagar: o registro sobrevive para que o histórico de mensagens e chamadas continue apontando para algo real.
+
+### Restringir um Administrador que criou chaves do workspace
+
+Uma chave de API do workspace alcança todos os números, então ela passaria por cima do limite que você está definindo. Quando uma mudança de papel ou de números deixa um `ADMIN` restrito a alguns números, e essa pessoa criou chaves do workspace que ainda funcionam, o `PATCH` para com o mesmo `409 MEMBER_HAS_API_KEYS` e a mesma lista. Aqui só contam as chaves do workspace, não as de número. Nada é gravado até você repetir a chamada com `apiKeyAction` **no corpo**:
+
+```bash
+curl -X PATCH https://pilotstatus.com.br/v1/workspace/members/mb_.../numbers \
+  -H "Authorization: Bearer <oauth-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"allowedNumberIds":["wa_..."],"apiKeyAction":"revoke"}'
+```
+
+- `revoke`: as chaves param de autenticar na hora.
+- `keep`: as chaves continuam funcionando e ainda alcançam todos os números. Elas ficam em nome do Administrador que as criou; não passam para você.
+
+Um Administrador que já está restrito não gera essa pergunta de novo.
 
 ## Transferir a posse
 

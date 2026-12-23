@@ -34908,6 +34908,11 @@
                               "type": "string"
                             }
                           },
+                          "canBuyAndCancelLines": {
+                            "type": "boolean",
+                            "description": "Só leitura. `true` quando o OWNER permitiu que este ADMIN compre e cancele linhas telefônicas no painel. Não dá nada a credenciais de API.",
+                            "example": false
+                          },
                           "invitedAt": {
                             "type": "string",
                             "format": "date-time"
@@ -35018,7 +35023,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": "Restringe AGENT/ANALYST a números específicos. Ignorado para ADMIN, que é workspace-wide."
+                    "description": "Restringe o membro a números específicos. Um ADMIN restrito aqui administra só esses números. Vazio ou ausente = todos os números."
                   },
                   "sendEmail": {
                     "type": "boolean",
@@ -35083,6 +35088,11 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "canBuyAndCancelLines": {
+                          "type": "boolean",
+                          "description": "Só leitura. `true` quando o OWNER permitiu que este ADMIN compre e cancele linhas telefônicas no painel. Não dá nada a credenciais de API.",
+                          "example": false
                         },
                         "invitedAt": {
                           "type": "string",
@@ -35197,7 +35207,7 @@
     "/v1/workspace/members/{id}": {
       "patch": {
         "summary": "Mudar papel do membro",
-        "description": "Muda papel e, opcionalmente, o escopo por número. **Só o OWNER** (`members:role:update`). `allowedNumberIds` omitido mantém o escopo atual; `[]` o define como todos os números. Os refresh tokens OAuth do membro são revogados. O papel do próprio proprietário não muda aqui (`409 OWNER_IMMUTABLE`). Promover a ADMIN limpa o escopo: ADMIN é workspace-wide, e guardar restrição que o gate ignora faria a resposta mentir.\n\n**Exige um usuário identificado.** Só um token OAuth/MCP ou uma chave de conta (`ps_account_`) chega aqui. Uma chave `ps_` de workspace ou de número é recusada com `403 MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS`: numa requisição com essa chave não há usuário por trás, e permitir escrita na lista de membros faria de qualquer chave do workspace um caminho de takeover da conta.",
+        "description": "Muda papel e, opcionalmente, o escopo por número. **Só o OWNER** (`members:role:update`). `allowedNumberIds` omitido mantém o escopo atual; `[]` o define como todos os números. Os refresh tokens OAuth do membro são revogados. O papel do próprio proprietário não muda aqui (`409 OWNER_IMMUTABLE`). Promover a ADMIN também mantém o escopo: envie `[]` para dar todos os números ao novo Administrador.\n\nQuando a mudança deixa um ADMIN restrito a alguns números e essa pessoa criou chaves de API do workspace que ainda funcionam, ela PARA com `409 MEMBER_HAS_API_KEYS` e a lista. Repita com `apiKeyAction`.\n\n**Exige um usuário identificado.** Só um token OAuth/MCP ou uma chave de conta (`ps_account_`) chega aqui. Uma chave `ps_` de workspace ou de número é recusada com `403 MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS`: numa requisição com essa chave não há usuário por trás, e permitir escrita na lista de membros faria de qualquer chave do workspace um caminho de takeover da conta.",
         "tags": [
           "Workspace"
         ],
@@ -35234,6 +35244,14 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "apiKeyAction": {
+                    "type": "string",
+                    "enum": [
+                      "revoke",
+                      "keep"
+                    ],
+                    "description": "Só depois de `409 MEMBER_HAS_API_KEYS`: o que fazer com as chaves de API do workspace criadas pelo ADMIN que você está restringindo. `revoke` as derruba na hora; `keep` as deixa funcionando, em nome desse ADMIN."
                   }
                 },
                 "required": [
@@ -35284,7 +35302,7 @@
             "description": "`NOT_FOUND`: o id de membership não está neste workspace."
           },
           "409": {
-            "description": "`OWNER_IMMUTABLE` (o alvo é o proprietário) ou `WOULD_ORPHAN_WORKSPACE`."
+            "description": "`OWNER_IMMUTABLE` (o alvo é o proprietário), `MEMBER_HAS_API_KEYS` (restrição de um ADMIN que criou chaves do workspace; a lista vem em `apiKeys`) ou `WOULD_ORPHAN_WORKSPACE`."
           },
           "500": {
             "description": "Falha inesperada: `{ \"error\": \"Internal server error\" }`, sem `code`."
@@ -35464,7 +35482,7 @@
     "/v1/workspace/members/{id}/numbers": {
       "patch": {
         "summary": "Definir quais números o membro vê",
-        "description": "Define quais números de WhatsApp do workspace um AGENT ou ANALYST vê e opera, sem mudar o papel. Funciona também em convites pendentes.\n\n`allowedNumberIds` é **obrigatório** e **substitui a lista inteira**. `[]` significa **todos os números**, inclusive os conectados depois — não nenhum. Um membro restrito a números específicos não ganha números novos sozinho.\n\nOs refresh tokens OAuth do membro são revogados, então um escopo menor vale já na próxima chamada dele.\n\n**Exige um usuário identificado, ADMIN ou OWNER.** Só um token OAuth/MCP ou uma chave de conta (`ps_account_`) chega aqui. Uma chave `ps_` de workspace ou de número é recusada com `MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS`: numa requisição assim não há usuário por trás, e permitir escrita na lista de membros faria de qualquer chave do workspace um caminho de takeover da conta. Para mudar o papel, use `PATCH /v1/workspace/members/{id}` (só o OWNER).",
+        "description": "Define quais números de WhatsApp do workspace um ADMIN, AGENT ou ANALYST vê e opera, sem mudar o papel. Funciona também em convites pendentes.\n\n`allowedNumberIds` é **obrigatório** e **substitui a lista inteira**. `[]` significa **todos os números**, inclusive os conectados depois — não nenhum. Um membro restrito a números específicos não ganha números novos sozinho.\n\nOs refresh tokens OAuth do membro são revogados, então um escopo menor vale já na próxima chamada dele.\n\n**Só o OWNER muda os números de um ADMIN** (`403 OWNER_REQUIRED`). Se esse ADMIN criou chaves de API do workspace que ainda funcionam, restringi-lo PARA com `409 MEMBER_HAS_API_KEYS` e a lista, porque uma chave do workspace alcança todos os números. Repita com `apiKeyAction`.\n\n**Exige um usuário identificado, ADMIN ou OWNER.** Só um token OAuth/MCP ou uma chave de conta (`ps_account_`) chega aqui. Uma chave `ps_` de workspace ou de número é recusada com `MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS`: numa requisição assim não há usuário por trás, e permitir escrita na lista de membros faria de qualquer chave do workspace um caminho de takeover da conta. Para mudar o papel, use `PATCH /v1/workspace/members/{id}` (só o OWNER).",
         "tags": [
           "Workspace"
         ],
@@ -35492,10 +35510,18 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": "Ids dos números que este AGENT/ANALYST pode ver. Substitui a lista inteira. `[]` = todos os números do workspace, inclusive os conectados depois.",
+                    "description": "Ids dos números que este membro pode ver. Substitui a lista inteira. `[]` = todos os números do workspace, inclusive os conectados depois.",
                     "example": [
                       "wa_abc"
                     ]
+                  },
+                  "apiKeyAction": {
+                    "type": "string",
+                    "enum": [
+                      "revoke",
+                      "keep"
+                    ],
+                    "description": "Só depois de `409 MEMBER_HAS_API_KEYS`: o que fazer com as chaves de API do workspace criadas pelo ADMIN que você está restringindo. `revoke` as derruba na hora; `keep` as deixa funcionando, em nome desse ADMIN."
                   }
                 },
                 "required": [
@@ -35541,13 +35567,13 @@
             "description": "Credencial ausente ou inválida (`x-api-key` ou `Authorization: Bearer`). O corpo traz só `error`, sem `code`."
           },
           "403": {
-            "description": "`MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS` (chave clássica), `PERMISSION_DENIED` (quem chamou é AGENT ou ANALYST) ou `WORKSPACE_MEMBERSHIP_REQUIRED`."
+            "description": "`MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS` (chave clássica), `PERMISSION_DENIED` (quem chamou é AGENT ou ANALYST), `OWNER_REQUIRED` (o alvo é um ADMIN e quem chamou não é o OWNER), `NUMBER_SCOPE_NOT_ALLOWED` (quem chamou está restrito a alguns números) ou `WORKSPACE_MEMBERSHIP_REQUIRED`."
           },
           "404": {
             "description": "`NOT_FOUND`: o id da membership não está neste workspace."
           },
           "409": {
-            "description": "`SCOPE_NOT_APPLICABLE`: o alvo é OWNER ou ADMIN, que sempre veem todos os números."
+            "description": "`SCOPE_NOT_APPLICABLE`: o alvo é o OWNER, que sempre vê todos os números. `MEMBER_HAS_API_KEYS`: você está restringindo um ADMIN que criou chaves de API do workspace (listadas em `apiKeys`); nada mudou, repita com `apiKeyAction`."
           },
           "500": {
             "description": "Falha inesperada: `{ \"error\": \"Internal server error\" }`, sem `code`."
@@ -40738,7 +40764,7 @@
     "/v1/phone-lines/verification": {
       "get": {
         "summary": "Ler a verificação do titular",
-        "description": "Lê a verificação do titular da conta atual do workspace — se este workspace pode comprar linhas telefônicas (`canPurchase`). Só leitura. Antes de qualquer envio, responde `{ \"status\": \"NONE\", \"canPurchase\": false, \"verification\": null }`. `canPurchase` é `true` para `APPROVED` e `IN_REVIEW`; comprar em `IN_REVIEW` depende da análise: se ela for recusada, as linhas compradas durante a análise são devolvidas à operadora 3 dias depois da decisão, com as cobranças estornadas para a carteira. Exige uma chave **com escopo de tenant**, como todo endpoint `/v1/phone-lines` (uma chave com escopo de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED`). Permissão `phone_lines:purchase`, a mesma da compra: com um token OAuth/MCP, só o **OWNER** do workspace pode chamar (`403 PERMISSION_DENIED` caso contrário). É a mesma verificação do painel (**Linhas** → **Comprar linhas**): o que você fizer por um caminho aparece no outro. A resposta é o objeto de estado da verificação, enviado com `Cache-Control: no-store`; o número do documento e os contatos voltam mascarados.",
+        "description": "Lê a verificação do titular da conta atual do workspace — se este workspace pode comprar linhas telefônicas (`canPurchase`). Só leitura. Antes de qualquer envio, responde `{ \"status\": \"NONE\", \"canPurchase\": false, \"verification\": null }`. `canPurchase` é `true` para `APPROVED` e `IN_REVIEW`; comprar em `IN_REVIEW` depende da análise: se ela for recusada, as linhas compradas durante a análise são devolvidas à operadora 3 dias depois da decisão, com as cobranças estornadas para a carteira. Exige uma chave **com escopo de tenant**, como todo endpoint `/v1/phone-lines` (uma chave com escopo de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED`). Permissão `phone_lines:verify_holder`: com um token OAuth/MCP, só o **OWNER** do workspace pode chamar (`403 PERMISSION_DENIED` caso contrário). É a mesma verificação do painel (**Linhas** → **Comprar linhas**): o que você fizer por um caminho aparece no outro. A resposta é o objeto de estado da verificação, enviado com `Cache-Control: no-store`; o número do documento e os contatos voltam mascarados.",
         "tags": [
           "Phone Lines"
         ],
@@ -41055,7 +41081,7 @@
                   "permission": {
                     "summary": "Usuário OAuth/MCP não é o OWNER",
                     "value": {
-                      "error": "Your workspace role does not allow this action (phone_lines:purchase).",
+                      "error": "Your workspace role does not allow this action (phone_lines:verify_holder).",
                       "code": "PERMISSION_DENIED"
                     }
                   },
@@ -41110,7 +41136,7 @@
       },
       "post": {
         "summary": "Enviar a verificação do titular",
-        "description": "⚠️ **Esta chamada é real**: ela envia a verificação de identidade do workspace e **envia códigos de verificação reais** para `contactEmail` (sempre) e para `contactWhatsapp` (sempre que a Pilot Status está enviando códigos pelo WhatsApp — `contact.requiredChannels` diz quais). Use apenas dados reais do titular da conta.\n\nInicia a verificação e entrega o documento, numa só chamada. Conferimos o número (dígitos verificadores; um CNPJ também precisa ser encontrado e estar **ativo** na Receita), congelamos os canais de contato exigidos, enviamos os códigos, guardamos o arquivo de forma privada e lemos o número impresso nele. Responde **201** com o estado em `PENDING_CONTACT`; depois, confirme cada código com `POST /v1/phone-lines/verification/contact/{channel}/confirm`. A requisição volta depois que o documento foi lido — em geral em segundos, no máximo cerca de um minuto.\n\nO corpo é **JSON** (`Content-Type: application/json`), não multipart: o arquivo vai em `document` como data URI em base64. Qualquer outro campo é recusado com 400 `UNKNOWN_FIELDS`. O arquivo é conferido **antes de qualquer coisa começar**: tipo ou tamanho errado não envia código nem cria nada.\n\n**Enviar de novo.** Enquanto a verificação ainda está em `PENDING_CONTACT`, um novo envio a **substitui** (para corrigir um erro de digitação): os códigos já enviados deixam de valer e novos são enviados. Depois que ela avançou, um envio responde 409 `VERIFICATION_WRONG_STATE` (`IN_REVIEW` ou `APPROVED` — você já pode comprar — ou `NEEDS_DOCUMENT` — envie o documento em `POST /v1/phone-lines/verification/document`) ou 403 `VERIFICATION_REJECTED`.\n\n**Idempotência** (`Idempotency-Key` é OBRIGATÓRIO), durante 24 horas: mesma chave + mesma requisição, a primeira já terminou → **200** (não 201) com o estado atual do workspace e `Idempotent-Replayed: true`, nada é enviado de novo; mesma chave enquanto a primeira ainda está rodando → 409 `IDEMPOTENCY_KEY_IN_USE`; mesma chave, requisição diferente (qualquer campo, inclusive o arquivo) → 409 `IDEMPOTENCY_KEY_REUSED`; uma requisição recusada como um todo libera a chave. **Limite:** 10 envios por hora por workspace, somando este endpoint e `…/verification/document` → 429 `RATE_LIMITED`. Exige uma chave **com escopo de tenant**, como todo endpoint `/v1/phone-lines` (uma chave com escopo de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED`). Permissão `phone_lines:purchase`, a mesma da compra: com um token OAuth/MCP, só o **OWNER** do workspace pode chamar (`403 PERMISSION_DENIED` caso contrário). É a mesma verificação do painel (**Linhas** → **Comprar linhas**): o que você fizer por um caminho aparece no outro. A resposta é o objeto de estado da verificação, enviado com `Cache-Control: no-store`; o número do documento e os contatos voltam mascarados.",
+        "description": "⚠️ **Esta chamada é real**: ela envia a verificação de identidade do workspace e **envia códigos de verificação reais** para `contactEmail` (sempre) e para `contactWhatsapp` (sempre que a Pilot Status está enviando códigos pelo WhatsApp — `contact.requiredChannels` diz quais). Use apenas dados reais do titular da conta.\n\nInicia a verificação e entrega o documento, numa só chamada. Conferimos o número (dígitos verificadores; um CNPJ também precisa ser encontrado e estar **ativo** na Receita), congelamos os canais de contato exigidos, enviamos os códigos, guardamos o arquivo de forma privada e lemos o número impresso nele. Responde **201** com o estado em `PENDING_CONTACT`; depois, confirme cada código com `POST /v1/phone-lines/verification/contact/{channel}/confirm`. A requisição volta depois que o documento foi lido — em geral em segundos, no máximo cerca de um minuto.\n\nO corpo é **JSON** (`Content-Type: application/json`), não multipart: o arquivo vai em `document` como data URI em base64. Qualquer outro campo é recusado com 400 `UNKNOWN_FIELDS`. O arquivo é conferido **antes de qualquer coisa começar**: tipo ou tamanho errado não envia código nem cria nada.\n\n**Enviar de novo.** Enquanto a verificação ainda está em `PENDING_CONTACT`, um novo envio a **substitui** (para corrigir um erro de digitação): os códigos já enviados deixam de valer e novos são enviados. Depois que ela avançou, um envio responde 409 `VERIFICATION_WRONG_STATE` (`IN_REVIEW` ou `APPROVED` — você já pode comprar — ou `NEEDS_DOCUMENT` — envie o documento em `POST /v1/phone-lines/verification/document`) ou 403 `VERIFICATION_REJECTED`.\n\n**Idempotência** (`Idempotency-Key` é OBRIGATÓRIO), durante 24 horas: mesma chave + mesma requisição, a primeira já terminou → **200** (não 201) com o estado atual do workspace e `Idempotent-Replayed: true`, nada é enviado de novo; mesma chave enquanto a primeira ainda está rodando → 409 `IDEMPOTENCY_KEY_IN_USE`; mesma chave, requisição diferente (qualquer campo, inclusive o arquivo) → 409 `IDEMPOTENCY_KEY_REUSED`; uma requisição recusada como um todo libera a chave. **Limite:** 10 envios por hora por workspace, somando este endpoint e `…/verification/document` → 429 `RATE_LIMITED`. Exige uma chave **com escopo de tenant**, como todo endpoint `/v1/phone-lines` (uma chave com escopo de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED`). Permissão `phone_lines:verify_holder`: com um token OAuth/MCP, só o **OWNER** do workspace pode chamar (`403 PERMISSION_DENIED` caso contrário). É a mesma verificação do painel (**Linhas** → **Comprar linhas**): o que você fizer por um caminho aparece no outro. A resposta é o objeto de estado da verificação, enviado com `Cache-Control: no-store`; o número do documento e os contatos voltam mascarados.",
         "tags": [
           "Phone Lines"
         ],
@@ -41731,7 +41757,7 @@
                   "permission": {
                     "summary": "Usuário OAuth/MCP não é o OWNER",
                     "value": {
-                      "error": "Your workspace role does not allow this action (phone_lines:purchase).",
+                      "error": "Your workspace role does not allow this action (phone_lines:verify_holder).",
                       "code": "PERMISSION_DENIED"
                     }
                   },
@@ -41928,7 +41954,7 @@
     "/v1/phone-lines/verification/contact/{channel}/send": {
       "post": {
         "summary": "Enviar um novo código de contato",
-        "description": "⚠️ **Esta chamada é real**: ela **envia um código de verificação real** para o contato do titular nesse canal (uma mensagem de WhatsApp ou um e-mail).\n\nEnvia um novo código em um canal exigido da verificação atual e responde **200** com o estado. O novo código substitui o anterior. Sem corpo. Os primeiros códigos são enviados pelo próprio `POST /v1/phone-lines/verification`: chame este endpoint para um código que expirou (10 minutos), foi bloqueado (5 tentativas erradas) ou não chegou.\n\nNo máximo **um código por canal a cada 60 segundos**, contando o que o envio dos dados mandou (429 `CONTACT_CODE_COOLDOWN`). Só enquanto a verificação está em `PENDING_CONTACT` (409 `VERIFICATION_WRONG_STATE` depois disso), e só em um canal de `requiredChannels` (400 `CONTACT_CODE_NOT_REQUIRED`). 503 `SUPPLIER_UNAVAILABLE`: não foi possível colocar o código na fila de envio; nada conta para o intervalo de 60 segundos — tente de novo. Sem `Idempotency-Key`: um novo código é limitado pelo intervalo de 60 segundos. Exige uma chave **com escopo de tenant**, como todo endpoint `/v1/phone-lines` (uma chave com escopo de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED`). Permissão `phone_lines:purchase`, a mesma da compra: com um token OAuth/MCP, só o **OWNER** do workspace pode chamar (`403 PERMISSION_DENIED` caso contrário). É a mesma verificação do painel (**Linhas** → **Comprar linhas**): o que você fizer por um caminho aparece no outro. A resposta é o objeto de estado da verificação, enviado com `Cache-Control: no-store`; o número do documento e os contatos voltam mascarados.",
+        "description": "⚠️ **Esta chamada é real**: ela **envia um código de verificação real** para o contato do titular nesse canal (uma mensagem de WhatsApp ou um e-mail).\n\nEnvia um novo código em um canal exigido da verificação atual e responde **200** com o estado. O novo código substitui o anterior. Sem corpo. Os primeiros códigos são enviados pelo próprio `POST /v1/phone-lines/verification`: chame este endpoint para um código que expirou (10 minutos), foi bloqueado (5 tentativas erradas) ou não chegou.\n\nNo máximo **um código por canal a cada 60 segundos**, contando o que o envio dos dados mandou (429 `CONTACT_CODE_COOLDOWN`). Só enquanto a verificação está em `PENDING_CONTACT` (409 `VERIFICATION_WRONG_STATE` depois disso), e só em um canal de `requiredChannels` (400 `CONTACT_CODE_NOT_REQUIRED`). 503 `SUPPLIER_UNAVAILABLE`: não foi possível colocar o código na fila de envio; nada conta para o intervalo de 60 segundos — tente de novo. Sem `Idempotency-Key`: um novo código é limitado pelo intervalo de 60 segundos. Exige uma chave **com escopo de tenant**, como todo endpoint `/v1/phone-lines` (uma chave com escopo de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED`). Permissão `phone_lines:verify_holder`: com um token OAuth/MCP, só o **OWNER** do workspace pode chamar (`403 PERMISSION_DENIED` caso contrário). É a mesma verificação do painel (**Linhas** → **Comprar linhas**): o que você fizer por um caminho aparece no outro. A resposta é o objeto de estado da verificação, enviado com `Cache-Control: no-store`; o número do documento e os contatos voltam mascarados.",
         "tags": [
           "Phone Lines"
         ],
@@ -42216,7 +42242,7 @@
                   "permission": {
                     "summary": "Usuário OAuth/MCP não é o OWNER",
                     "value": {
-                      "error": "Your workspace role does not allow this action (phone_lines:purchase).",
+                      "error": "Your workspace role does not allow this action (phone_lines:verify_holder).",
                       "code": "PERMISSION_DENIED"
                     }
                   },
@@ -42361,7 +42387,7 @@
     "/v1/phone-lines/verification/contact/{channel}/confirm": {
       "post": {
         "summary": "Confirmar um código de contato",
-        "description": "⚠️ **Esta chamada é real**: ela confirma um código da verificação de identidade do workspace, e o último **decide** a verificação.\n\nConfirma o código de 6 dígitos recebido nesse canal e responde **200** com o estado. Quando era o último código exigido e o documento já foi enviado, a verificação é decidida nesta mesma resposta — `APPROVED`, ou `IN_REVIEW` quando uma pessoa precisa conferir (**os dois permitem comprar**, `canPurchase: true`) — e o evento de webhook `phone_line.verification_updated` é enviado.\n\nUm código **expira 10 minutos** depois de enviado (400 `CONTACT_CODE_EXPIRED`). Um código errado é 400 `CONTACT_CODE_INVALID` e conta como tentativa; depois de **5 tentativas erradas** o código é bloqueado (429 `CONTACT_CODE_TOO_MANY_ATTEMPTS`) — peça um novo com `…/contact/{channel}/send`. Um código só vale uma vez: repetir uma confirmação que já deu certo responde `CONTACT_CODE_INVALID` — nesse caso, leia o estado com `GET /v1/phone-lines/verification`. O único campo do corpo é `code`; o canal vai no caminho. Exige uma chave **com escopo de tenant**, como todo endpoint `/v1/phone-lines` (uma chave com escopo de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED`). Permissão `phone_lines:purchase`, a mesma da compra: com um token OAuth/MCP, só o **OWNER** do workspace pode chamar (`403 PERMISSION_DENIED` caso contrário). É a mesma verificação do painel (**Linhas** → **Comprar linhas**): o que você fizer por um caminho aparece no outro. A resposta é o objeto de estado da verificação, enviado com `Cache-Control: no-store`; o número do documento e os contatos voltam mascarados.",
+        "description": "⚠️ **Esta chamada é real**: ela confirma um código da verificação de identidade do workspace, e o último **decide** a verificação.\n\nConfirma o código de 6 dígitos recebido nesse canal e responde **200** com o estado. Quando era o último código exigido e o documento já foi enviado, a verificação é decidida nesta mesma resposta — `APPROVED`, ou `IN_REVIEW` quando uma pessoa precisa conferir (**os dois permitem comprar**, `canPurchase: true`) — e o evento de webhook `phone_line.verification_updated` é enviado.\n\nUm código **expira 10 minutos** depois de enviado (400 `CONTACT_CODE_EXPIRED`). Um código errado é 400 `CONTACT_CODE_INVALID` e conta como tentativa; depois de **5 tentativas erradas** o código é bloqueado (429 `CONTACT_CODE_TOO_MANY_ATTEMPTS`) — peça um novo com `…/contact/{channel}/send`. Um código só vale uma vez: repetir uma confirmação que já deu certo responde `CONTACT_CODE_INVALID` — nesse caso, leia o estado com `GET /v1/phone-lines/verification`. O único campo do corpo é `code`; o canal vai no caminho. Exige uma chave **com escopo de tenant**, como todo endpoint `/v1/phone-lines` (uma chave com escopo de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED`). Permissão `phone_lines:verify_holder`: com um token OAuth/MCP, só o **OWNER** do workspace pode chamar (`403 PERMISSION_DENIED` caso contrário). É a mesma verificação do painel (**Linhas** → **Comprar linhas**): o que você fizer por um caminho aparece no outro. A resposta é o objeto de estado da verificação, enviado com `Cache-Control: no-store`; o número do documento e os contatos voltam mascarados.",
         "tags": [
           "Phone Lines"
         ],
@@ -42777,7 +42803,7 @@
                   "permission": {
                     "summary": "Usuário OAuth/MCP não é o OWNER",
                     "value": {
-                      "error": "Your workspace role does not allow this action (phone_lines:purchase).",
+                      "error": "Your workspace role does not allow this action (phone_lines:verify_holder).",
                       "code": "PERMISSION_DENIED"
                     }
                   },
@@ -42878,7 +42904,7 @@
     "/v1/phone-lines/verification/document": {
       "post": {
         "summary": "Enviar um novo documento",
-        "description": "⚠️ **Esta chamada é real**: ela envia um novo documento de identidade para a verificação do workspace, substituindo o anterior, e pode **decidir** a verificação.\n\nSubstitui o documento da verificação atual e responde **200** com o estado. O corpo é **JSON** (`Content-Type: application/json`), não multipart: `{ \"document\": \"data:…;base64,…\" }`, com as mesmas regras de arquivo de `POST /v1/phone-lines/verification`, e conta no mesmo limite de envios (10 por hora por workspace → 429 `RATE_LIMITED`). É aceito em dois estados:\n\n- **`PENDING_CONTACT`** — para substituir o documento que você enviou. Faça isso quando `document.status` for `UNREADABLE` ou `UNCLEAR`: não conseguimos ler do arquivo um número confiável, então envie uma foto mais nítida ou o PDF. Se você confirmar o último código sem substituí-lo, a verificação vai para análise manual (`IN_REVIEW`, `reviewReason: \"DOCUMENT_CHECK\"`).\n- **`NEEDS_DOCUMENT`** — o revisor pediu outro documento (`reviewNote` pode dizer qual). Os códigos de contato já foram confirmados, então o novo documento leva a verificação direto a uma nova decisão, nesta mesma resposta.\n\nEm qualquer outro estado, responde 409 `VERIFICATION_WRONG_STATE`; sem nenhuma verificação, 404 `VERIFICATION_NOT_FOUND`. Sem `Idempotency-Key`: um documento substitui o anterior. Exige uma chave **com escopo de tenant**, como todo endpoint `/v1/phone-lines` (uma chave com escopo de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED`). Permissão `phone_lines:purchase`, a mesma da compra: com um token OAuth/MCP, só o **OWNER** do workspace pode chamar (`403 PERMISSION_DENIED` caso contrário). É a mesma verificação do painel (**Linhas** → **Comprar linhas**): o que você fizer por um caminho aparece no outro. A resposta é o objeto de estado da verificação, enviado com `Cache-Control: no-store`; o número do documento e os contatos voltam mascarados.",
+        "description": "⚠️ **Esta chamada é real**: ela envia um novo documento de identidade para a verificação do workspace, substituindo o anterior, e pode **decidir** a verificação.\n\nSubstitui o documento da verificação atual e responde **200** com o estado. O corpo é **JSON** (`Content-Type: application/json`), não multipart: `{ \"document\": \"data:…;base64,…\" }`, com as mesmas regras de arquivo de `POST /v1/phone-lines/verification`, e conta no mesmo limite de envios (10 por hora por workspace → 429 `RATE_LIMITED`). É aceito em dois estados:\n\n- **`PENDING_CONTACT`** — para substituir o documento que você enviou. Faça isso quando `document.status` for `UNREADABLE` ou `UNCLEAR`: não conseguimos ler do arquivo um número confiável, então envie uma foto mais nítida ou o PDF. Se você confirmar o último código sem substituí-lo, a verificação vai para análise manual (`IN_REVIEW`, `reviewReason: \"DOCUMENT_CHECK\"`).\n- **`NEEDS_DOCUMENT`** — o revisor pediu outro documento (`reviewNote` pode dizer qual). Os códigos de contato já foram confirmados, então o novo documento leva a verificação direto a uma nova decisão, nesta mesma resposta.\n\nEm qualquer outro estado, responde 409 `VERIFICATION_WRONG_STATE`; sem nenhuma verificação, 404 `VERIFICATION_NOT_FOUND`. Sem `Idempotency-Key`: um documento substitui o anterior. Exige uma chave **com escopo de tenant**, como todo endpoint `/v1/phone-lines` (uma chave com escopo de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED`). Permissão `phone_lines:verify_holder`: com um token OAuth/MCP, só o **OWNER** do workspace pode chamar (`403 PERMISSION_DENIED` caso contrário). É a mesma verificação do painel (**Linhas** → **Comprar linhas**): o que você fizer por um caminho aparece no outro. A resposta é o objeto de estado da verificação, enviado com `Cache-Control: no-store`; o número do documento e os contatos voltam mascarados.",
         "tags": [
           "Phone Lines"
         ],
@@ -43231,7 +43257,7 @@
                   "permission": {
                     "summary": "Usuário OAuth/MCP não é o OWNER",
                     "value": {
-                      "error": "Your workspace role does not allow this action (phone_lines:purchase).",
+                      "error": "Your workspace role does not allow this action (phone_lines:verify_holder).",
                       "code": "PERMISSION_DENIED"
                     }
                   },
@@ -47391,7 +47417,7 @@
     "/v1/workspace/webhooks": {
       "get": {
         "summary": "Listar webhooks do workspace",
-        "description": "**Webhooks do workspace** — um cadastro próprio (segredo `plwh_`, assinatura, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\nRetorna `{ \"webhooks\": [ … ], \"events\": [ … ] }`: todos os webhooks das linhas do seu workspace, **do mais antigo para o mais novo**, e o catálogo de eventos que você pode assinar. **O segredo de assinatura nunca é devolvido aqui** — só uma vez, por `POST /v1/workspace/webhooks`.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
+        "description": "**Webhooks do workspace** — um cadastro próprio (segredo de assinatura, token Bearer opcional, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\nRetorna `{ \"webhooks\": [ … ], \"events\": [ … ] }`: todos os webhooks das linhas do seu workspace, **do mais antigo para o mais novo**, e o catálogo de eventos que você pode assinar. **O segredo de assinatura e o token Bearer nunca são devolvidos aqui**: `hasSecret` e `hasBearerToken` dizem se existem.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
         "tags": [
           "Workspace"
         ],
@@ -47461,6 +47487,16 @@
                             "format": "date-time",
                             "description": "ISO 8601 — quando o webhook foi criado.",
                             "example": "2026-10-27T13:58:02.000Z"
+                          },
+                          "hasSecret": {
+                            "type": "boolean",
+                            "description": "`true` quando as entregas são assinadas (`x-pilot-status-signature` e `X-Hub-Signature-256`; um segredo `whsec_` também envia os cabeçalhos Standard Webhooks). O segredo em si nunca é devolvido por uma leitura.",
+                            "example": true
+                          },
+                          "hasBearerToken": {
+                            "type": "boolean",
+                            "description": "`true` quando as entregas carregam `Authorization: Bearer <token>`. O token em si nunca é devolvido por uma leitura.",
+                            "example": false
                           }
                         }
                       }
@@ -47498,7 +47534,9 @@
                       "active": true,
                       "lastDeliveryAt": "2026-10-27T14:11:51.000Z",
                       "lastStatusCode": 200,
-                      "createdAt": "2026-10-27T13:58:02.000Z"
+                      "createdAt": "2026-10-27T13:58:02.000Z",
+                      "hasSecret": true,
+                      "hasBearerToken": false
                     }
                   ],
                   "events": [
@@ -47643,7 +47681,7 @@
       },
       "post": {
         "summary": "Criar um webhook do workspace",
-        "description": "**Webhooks do workspace** — um cadastro próprio (segredo `plwh_`, assinatura, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\n⚠️ **Efeito colateral real — isto NÃO é uma simulação, inclusive pelo playground.** Cria um webhook de linha e responde **`201`** com `{ \"webhook\": { … } }`, incluindo o **`secret`** — o segredo de assinatura `plwh_…`. **É a única vez que ele é devolvido**: guarde-o na hora (a resposta é enviada com `Cache-Control: no-store`). Não há rotação: para trocá-lo, crie um novo webhook, passe o seu receptor a usar o segredo dele e exclua o antigo.\n\nVia OAuth/MCP a criação é registrada antes na auditoria; se esse registro não puder ser gravado, o webhook é criado mesmo assim, mas `secret` volta `null` com `secretWithheld: true`, `secretWithheldReason` e `secretWithheldCode: \"OAUTH_SECRET_AUDIT_UNAVAILABLE\"`.\n\nNão é idempotente: duas chamadas criam dois webhooks, cada um com o seu segredo. Um workspace pode ter mais de um webhook de linha; cada um recebe os eventos que assinou. Eventos nunca são reenviados a um webhook criado depois deles.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
+        "description": "**Webhooks do workspace** — um cadastro próprio (segredo de assinatura, token Bearer opcional, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\n⚠️ **Efeito colateral real — isto NÃO é uma simulação, inclusive pelo playground.** Cria um webhook de linha e responde **`201`** com `{ \"webhook\": { … } }`, incluindo o **`secret`** — o segredo de assinatura `whsec_…` (formato Standard Webhooks), e, com `bearerAuth: true`, o **`bearerToken`** (`pswh_…`). **É a única vez que eles são devolvidos**: guarde-os na hora (a resposta é enviada com `Cache-Control: no-store`). Para trocá-los, use `rotate-secret` e `rotate-bearer`.\n\nVia OAuth/MCP a criação é registrada antes na auditoria; se esse registro não puder ser gravado, o webhook é criado mesmo assim, mas `secret` volta `null` com `secretWithheld: true`, `secretWithheldReason` e `secretWithheldCode: \"OAUTH_SECRET_AUDIT_UNAVAILABLE\"`; um token Bearer é retido do mesmo jeito, com `bearerTokenWithheld*`.\n\nNão é idempotente: duas chamadas criam dois webhooks, cada um com o seu segredo. Um workspace pode ter mais de um webhook de linha; cada um recebe os eventos que assinou. Eventos nunca são reenviados a um webhook criado depois deles.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
         "tags": [
           "Workspace"
         ],
@@ -47695,6 +47733,11 @@
                     "example": [
                       "*"
                     ]
+                  },
+                  "bearerAuth": {
+                    "type": "boolean",
+                    "description": "Quando true, cunha um token `Authorization: Bearer` gerado pelo servidor (`pswh_…`) devolvido uma vez em `bearerToken`; toda entrega então envia `Authorization: Bearer <token>`. Exige uma URL `https://` (`400 WEBHOOK_HTTPS_REQUIRED` para `http://`). Padrão `false`: sem token.",
+                    "example": false
                   }
                 }
               },
@@ -47748,13 +47791,23 @@
                           "description": "`false` = pausado: não recebe entregas.",
                           "example": true
                         },
+                        "hasSecret": {
+                          "type": "boolean",
+                          "description": "`true` quando as entregas são assinadas (`x-pilot-status-signature` e `X-Hub-Signature-256`; um segredo `whsec_` também envia os cabeçalhos Standard Webhooks). O segredo em si nunca é devolvido por uma leitura.",
+                          "example": true
+                        },
+                        "hasBearerToken": {
+                          "type": "boolean",
+                          "description": "`true` quando as entregas carregam `Authorization: Bearer <token>`. O token em si nunca é devolvido por uma leitura.",
+                          "example": false
+                        },
                         "secret": {
                           "type": [
                             "string",
                             "null"
                           ],
-                          "description": "O segredo de assinatura (`plwh_…`). **Devolvido só aqui, uma única vez** — nenhum endpoint o mostra de novo e não há rotação. É a chave do HMAC-SHA256 de `x-pilot-status-signature`. `null` quando retido (veja `secretWithheld`).",
-                          "example": "plwh_3f9c1a7e5b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d"
+                          "description": "O segredo de assinatura, no formato Standard Webhooks (`whsec_` seguido do base64 de 32 bytes aleatórios). **Devolvido só aqui e pelo `rotate-secret`.** A string inteira é a chave do HMAC-SHA256 de `x-pilot-status-signature` e `X-Hub-Signature-256`; os 32 bytes decodificados são a chave de `webhook-signature`. `null` quando retido (veja `secretWithheld`).",
+                          "example": "whsec_RVhBTVBMRS1PTkxZLU5PVC1BLVJFQUwtU0VDUkVUISE="
                         },
                         "createdAt": {
                           "type": "string",
@@ -47764,7 +47817,7 @@
                         },
                         "secretWithheld": {
                           "type": "boolean",
-                          "description": "Presente (`true`) só quando, via OAuth/MCP, a criação não pôde ser gravada na auditoria: o webhook FOI criado, mas o segredo não é devolvido. Aqui não há rotação — exclua-o e crie outro."
+                          "description": "Presente (`true`) só quando, via OAuth/MCP, a criação não pôde ser gravada na auditoria: o webhook FOI criado, mas o segredo não é devolvido. Chame `rotate-secret` para obter um novo."
                         },
                         "secretWithheldReason": {
                           "type": "string",
@@ -47773,6 +47826,25 @@
                         "secretWithheldCode": {
                           "type": "string",
                           "description": "`OAUTH_SECRET_AUDIT_UNAVAILABLE`, presente junto com `secretWithheld`."
+                        },
+                        "bearerToken": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "O novo token `Authorization: Bearer` (`pswh_…`), em claro. Presente só quando esta requisição o gerou com `bearerAuth: true`; `null` quando retido (veja `bearerTokenWithheld`)."
+                        },
+                        "bearerTokenWithheld": {
+                          "type": "boolean",
+                          "description": "Presente (`true`) só quando, via OAuth/MCP, a emissão do token Bearer não pôde ser gravada na auditoria: o webhook tem o token, mas ele não é devolvido. Chame `rotate-bearer` para obter um novo."
+                        },
+                        "bearerTokenWithheldReason": {
+                          "type": "string",
+                          "description": "Explicação, presente com `bearerTokenWithheld`."
+                        },
+                        "bearerTokenWithheldCode": {
+                          "type": "string",
+                          "description": "`OAUTH_SECRET_AUDIT_UNAVAILABLE`, presente com `bearerTokenWithheld`."
                         }
                       }
                     }
@@ -47787,7 +47859,9 @@
                       "*"
                     ],
                     "active": true,
-                    "secret": "plwh_3f9c1a7e5b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d",
+                    "hasSecret": true,
+                    "hasBearerToken": false,
+                    "secret": "whsec_RVhBTVBMRS1PTkxZLU5PVC1BLVJFQUwtU0VDUkVUISE=",
                     "createdAt": "2026-10-27T13:58:02.000Z"
                   }
                 }
@@ -47803,7 +47877,7 @@
             }
           },
           "400": {
-            "description": "Requisição inválida: corpo que não é um objeto JSON (`INVALID_BODY`), campos além de `name`, `url` e `events` (`UNKNOWN_FIELDS`, `details.unknownFields`), um campo com o tipo JSON errado (`INVALID_FIELD_TYPE`, `details.field` / `details.expected`), URL que não é `https` ou lista de eventos vazia / com evento desconhecido (`INVALID_WEBHOOK`), `name` com mais de 100 caracteres (`INVALID_WEBHOOK_NAME`), ou URL que aponta para um endereço interno ou de rede privada (`WEBHOOK_URL_REFUSED`)",
+            "description": "Requisição inválida: corpo que não é um objeto JSON (`INVALID_BODY`), campos além de `name`, `url`, `events` e `bearerAuth` (`UNKNOWN_FIELDS`, `details.unknownFields`), um campo com o tipo JSON errado (`INVALID_FIELD_TYPE`, `details.field` / `details.expected`), URL que não é `https` ou lista de eventos vazia / com evento desconhecido (`INVALID_WEBHOOK`), `name` com mais de 100 caracteres (`INVALID_WEBHOOK_NAME`), ou URL que aponta para um endereço interno ou de rede privada (`WEBHOOK_URL_REFUSED`), ou um token Bearer com uma URL que não é `https` (`WEBHOOK_HTTPS_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -47831,7 +47905,7 @@
                   "unknownFields": {
                     "summary": "Campo desconhecido",
                     "value": {
-                      "error": "Unknown field(s): secret. Accepted: name, url, events. | Campo(s) desconhecido(s): secret. Aceitos: name, url, events.",
+                      "error": "Unknown field(s): secret. Accepted: name, url, events, bearerAuth. | Campo(s) desconhecido(s): secret. Aceitos: name, url, events, bearerAuth.",
                       "code": "UNKNOWN_FIELDS",
                       "details": {
                         "unknownFields": [
@@ -47870,6 +47944,13 @@
                     "value": {
                       "error": "Webhook URL refused: it points to an internal or private network address, which we never call. Use a public address. | URL do webhook recusada: ela aponta para um endereço interno ou de rede privada, que nunca chamamos. Use um endereço público.",
                       "code": "WEBHOOK_URL_REFUSED"
+                    }
+                  },
+                  "webhookHttpsRequired": {
+                    "summary": "Token Bearer numa URL que não é https",
+                    "value": {
+                      "error": "A bearer token requires an https webhook URL. | Um token Bearer exige uma URL https para o webhook. | Un token Bearer requiere una URL https para el webhook.",
+                      "code": "WEBHOOK_HTTPS_REQUIRED"
                     }
                   }
                 }
@@ -48003,7 +48084,7 @@
     "/v1/workspace/webhooks/{id}": {
       "get": {
         "summary": "Obter um webhook do workspace",
-        "description": "**Webhooks do workspace** — um cadastro próprio (segredo `plwh_`, assinatura, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\nRetorna `{ \"webhook\": { … } }` — o mesmo objeto da lista, **nunca o segredo**. Um webhook de outro workspace responde **404 `WEBHOOK_NOT_FOUND`**, exatamente como um que não existe.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
+        "description": "**Webhooks do workspace** — um cadastro próprio (segredo de assinatura, token Bearer opcional, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\nRetorna `{ \"webhook\": { … } }` — o mesmo objeto da lista, **nunca o segredo nem o token Bearer**. Um webhook de outro workspace responde **404 `WEBHOOK_NOT_FOUND`**, exatamente como um que não existe.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
         "tags": [
           "Workspace"
         ],
@@ -48093,6 +48174,16 @@
                           "format": "date-time",
                           "description": "ISO 8601 — quando o webhook foi criado.",
                           "example": "2026-10-27T13:58:02.000Z"
+                        },
+                        "hasSecret": {
+                          "type": "boolean",
+                          "description": "`true` quando as entregas são assinadas (`x-pilot-status-signature` e `X-Hub-Signature-256`; um segredo `whsec_` também envia os cabeçalhos Standard Webhooks). O segredo em si nunca é devolvido por uma leitura.",
+                          "example": true
+                        },
+                        "hasBearerToken": {
+                          "type": "boolean",
+                          "description": "`true` quando as entregas carregam `Authorization: Bearer <token>`. O token em si nunca é devolvido por uma leitura.",
+                          "example": false
                         }
                       }
                     }
@@ -48109,7 +48200,9 @@
                     "active": true,
                     "lastDeliveryAt": "2026-10-27T14:11:51.000Z",
                     "lastStatusCode": 200,
-                    "createdAt": "2026-10-27T13:58:02.000Z"
+                    "createdAt": "2026-10-27T13:58:02.000Z",
+                    "hasSecret": true,
+                    "hasBearerToken": false
                   }
                 }
               }
@@ -48250,7 +48343,7 @@
       },
       "patch": {
         "summary": "Editar ou pausar um webhook do workspace",
-        "description": "**Webhooks do workspace** — um cadastro próprio (segredo `plwh_`, assinatura, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\n⚠️ **Efeito colateral real.** Muda os campos que você enviar e responde `{ \"webhook\": { … } }`; um campo ausente fica como está. `active: false` **pausa** o webhook (ele não recebe entregas — uma entrega que já está nas retentativas é marcada como falha na próxima tentativa) e `active: true` o retoma; eventos ocorridos enquanto ele estava pausado nunca são enviados.\n\nO webhook resultante é validado como na criação. **Só uma URL que muda é conferida de novo** contra destinos internos, então um webhook sempre pode ser pausado ou ter os eventos editados. Um `name` enviado em branco vira o host da URL (nova ou a guardada). **Editar nunca muda o segredo de assinatura**, e o segredo não é devolvido.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
+        "description": "**Webhooks do workspace** — um cadastro próprio (segredo de assinatura, token Bearer opcional, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\n⚠️ **Efeito colateral real.** Muda os campos que você enviar e responde `{ \"webhook\": { … } }`; um campo ausente fica como está. `active: false` **pausa** o webhook (ele não recebe entregas — uma entrega que já está nas retentativas é marcada como falha na próxima tentativa) e `active: true` o retoma; eventos ocorridos enquanto ele estava pausado nunca são enviados.\n\nO webhook resultante é validado como na criação. **Só uma URL que muda é conferida de novo** contra destinos internos, então um webhook sempre pode ser pausado ou ter os eventos editados. Um `name` enviado em branco vira o host da URL (nova ou a guardada). **Editar nunca muda o segredo de assinatura**, e o segredo não é devolvido.\n\n`bearerAuth: true` gera um token `Authorization: Bearer` e o devolve **uma única vez** como `bearerToken`; `false` remove o token.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
         "tags": [
           "Workspace"
         ],
@@ -48325,6 +48418,11 @@
                     "type": "boolean",
                     "description": "`false` pausa, `true` retoma.",
                     "example": false
+                  },
+                  "bearerAuth": {
+                    "type": "boolean",
+                    "description": "`true` cunha um token `Authorization: Bearer` (`pswh_…`) quando o webhook não tem um e o devolve uma vez como `bearerToken`; `409 WEBHOOK_BEARER_ALREADY_SET` quando já existe um (use `rotate-bearer`). `false` limpa o token; omiti-lo o deixa intacto. Exige uma URL `https://` (`400 WEBHOOK_HTTPS_REQUIRED`).",
+                    "example": false
                   }
                 }
               },
@@ -48397,6 +48495,35 @@
                           "format": "date-time",
                           "description": "ISO 8601 — quando o webhook foi criado.",
                           "example": "2026-10-27T13:58:02.000Z"
+                        },
+                        "hasSecret": {
+                          "type": "boolean",
+                          "description": "`true` quando as entregas são assinadas (`x-pilot-status-signature` e `X-Hub-Signature-256`; um segredo `whsec_` também envia os cabeçalhos Standard Webhooks). O segredo em si nunca é devolvido por uma leitura.",
+                          "example": true
+                        },
+                        "hasBearerToken": {
+                          "type": "boolean",
+                          "description": "`true` quando as entregas carregam `Authorization: Bearer <token>`. O token em si nunca é devolvido por uma leitura.",
+                          "example": false
+                        },
+                        "bearerToken": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "O novo token `Authorization: Bearer` (`pswh_…`), em claro. Presente só quando esta requisição o gerou com `bearerAuth: true`; `null` quando retido (veja `bearerTokenWithheld`)."
+                        },
+                        "bearerTokenWithheld": {
+                          "type": "boolean",
+                          "description": "Presente (`true`) só quando, via OAuth/MCP, a emissão do token Bearer não pôde ser gravada na auditoria: o webhook tem o token, mas ele não é devolvido. Chame `rotate-bearer` para obter um novo."
+                        },
+                        "bearerTokenWithheldReason": {
+                          "type": "string",
+                          "description": "Explicação, presente com `bearerTokenWithheld`."
+                        },
+                        "bearerTokenWithheldCode": {
+                          "type": "string",
+                          "description": "`OAUTH_SECRET_AUDIT_UNAVAILABLE`, presente com `bearerTokenWithheld`."
                         }
                       }
                     }
@@ -48413,14 +48540,16 @@
                     "active": false,
                     "lastDeliveryAt": "2026-10-27T14:11:51.000Z",
                     "lastStatusCode": 200,
-                    "createdAt": "2026-10-27T13:58:02.000Z"
+                    "createdAt": "2026-10-27T13:58:02.000Z",
+                    "hasSecret": true,
+                    "hasBearerToken": false
                   }
                 }
               }
             }
           },
           "400": {
-            "description": "Requisição inválida: corpo que não é um objeto JSON (`INVALID_BODY`), campos além de `name`, `url`, `events` e `active` (`UNKNOWN_FIELDS`, `details.unknownFields`), um campo com o tipo JSON errado (`INVALID_FIELD_TYPE`, `details.field` / `details.expected`), URL que não é `https` ou lista de eventos vazia / com evento desconhecido (`INVALID_WEBHOOK`), `name` com mais de 100 caracteres (`INVALID_WEBHOOK_NAME`), ou URL que aponta para um endereço interno ou de rede privada (`WEBHOOK_URL_REFUSED`)",
+            "description": "Requisição inválida: corpo que não é um objeto JSON (`INVALID_BODY`), campos além de `name`, `url`, `events`, `active` e `bearerAuth` (`UNKNOWN_FIELDS`, `details.unknownFields`), um campo com o tipo JSON errado (`INVALID_FIELD_TYPE`, `details.field` / `details.expected`), URL que não é `https` ou lista de eventos vazia / com evento desconhecido (`INVALID_WEBHOOK`), `name` com mais de 100 caracteres (`INVALID_WEBHOOK_NAME`), ou URL que aponta para um endereço interno ou de rede privada (`WEBHOOK_URL_REFUSED`), ou um token Bearer com uma URL que não é `https` (`WEBHOOK_HTTPS_REQUIRED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -48448,7 +48577,7 @@
                   "unknownFields": {
                     "summary": "Campo desconhecido",
                     "value": {
-                      "error": "Unknown field(s): secret. Accepted: name, url, events, active. | Campo(s) desconhecido(s): secret. Aceitos: name, url, events, active.",
+                      "error": "Unknown field(s): secret. Accepted: name, url, events, active, bearerAuth. | Campo(s) desconhecido(s): secret. Aceitos: name, url, events, active, bearerAuth.",
                       "code": "UNKNOWN_FIELDS",
                       "details": {
                         "unknownFields": [
@@ -48487,6 +48616,13 @@
                     "value": {
                       "error": "Webhook URL refused: it points to an internal or private network address, which we never call. Use a public address. | URL do webhook recusada: ela aponta para um endereço interno ou de rede privada, que nunca chamamos. Use um endereço público.",
                       "code": "WEBHOOK_URL_REFUSED"
+                    }
+                  },
+                  "webhookHttpsRequired": {
+                    "summary": "Token Bearer numa URL que não é https",
+                    "value": {
+                      "error": "A bearer token requires an https webhook URL. | Um token Bearer exige uma URL https para o webhook. | Un token Bearer requiere una URL https para el webhook.",
+                      "code": "WEBHOOK_HTTPS_REQUIRED"
                     }
                   }
                 }
@@ -48602,6 +48738,28 @@
               }
             }
           },
+          "409": {
+            "description": "O webhook já tem um token Bearer (`WEBHOOK_BEARER_ALREADY_SET`): use `rotate-bearer`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This webhook already has a bearer token; rotate it instead. | Este webhook já tem um token Bearer; rotacione-o em vez disso. | Este webhook ya tiene un token Bearer; rótalo en su lugar.",
+                  "code": "WEBHOOK_BEARER_ALREADY_SET"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Falha inesperada (`INTERNAL_ERROR`).",
             "content": {
@@ -48628,7 +48786,7 @@
       },
       "delete": {
         "summary": "Excluir um webhook do workspace",
-        "description": "**Webhooks do workspace** — um cadastro próprio (segredo `plwh_`, assinatura, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\n⚠️ **Efeito colateral real — isto NÃO é uma simulação, inclusive pelo playground.** Exclui o webhook e o log de entregas dele, e responde `{ \"ok\": true }`. As entregas pendentes dele são descartadas — nada mais é enviado para aquela URL. O segredo morre com ele. Uma segunda chamada responde `404 WEBHOOK_NOT_FOUND`.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
+        "description": "**Webhooks do workspace** — um cadastro próprio (segredo de assinatura, token Bearer opcional, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\n⚠️ **Efeito colateral real — isto NÃO é uma simulação, inclusive pelo playground.** Exclui o webhook e o log de entregas dele, e responde `{ \"id\": \"…\" }`. As entregas pendentes dele são descartadas — nada mais é enviado para aquela URL. O segredo morre com ele. Uma segunda chamada responde `404 WEBHOOK_NOT_FOUND`.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
         "tags": [
           "Workspace"
         ],
@@ -48815,7 +48973,7 @@
     "/v1/workspace/webhooks/{id}/rotate-secret": {
       "post": {
         "summary": "Rotacionar o segredo de assinatura de um webhook do workspace",
-        "description": "⚠️ **Efeito real.** Gera um NOVO segredo de assinatura `plwh_` para o webhook do workspace e o devolve em claro, **uma única vez**: `{ \"id\", \"hasSecret\": true, \"secret\" }`, com `Cache-Control: no-store`. O segredo anterior deixa de valer **na hora** — não há janela de sobreposição, então atualize o seu receptor logo após a chamada; entregas já em andamento assinam com o valor que o disparo delas carregou. É a única forma de recuperar um segredo perdido ou vazado sem apagar o webhook e o histórico de entregas. Sem corpo na requisição.\n\nCredencial: uma chave de workspace (`ps_`), uma concessão OAuth/MCP do workspace inteiro, ou uma chave de conta (`ps_account_`) com `x-workspace-id`. Com chave de conta ou token OAuth/MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — senão, `403 PERMISSION_DENIED`. Uma chave com escopo de número (ou concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED`. Um webhook de outro workspace responde **404 `WEBHOOK_NOT_FOUND`**, igual a um que não existe.\n\nVia OAuth/MCP a rotação é registrada na trilha de auditoria ANTES de acontecer; se esse registro não puder ser gravado, a rotação é recusada com `500 OAUTH_SECRET_AUDIT_UNAVAILABLE` e o segredo antigo continua valendo.\n\n**Requer uma chave com escopo de workspace.**",
+        "description": "⚠️ **Efeito real.** Gera um NOVO segredo de assinatura `whsec_` (formato Standard Webhooks) para o webhook do workspace e o devolve em claro, **uma única vez**: `{ \"id\", \"hasSecret\": true, \"secret\" }`, com `Cache-Control: no-store`. O segredo anterior deixa de valer **na hora** — não há janela de sobreposição, então atualize o seu receptor logo após a chamada; entregas já em andamento assinam com o valor que o disparo delas carregou. É a única forma de recuperar um segredo perdido ou vazado sem apagar o webhook e o histórico de entregas. Segredos `plwh_` existentes continuam funcionando; rotacionar um também liga os cabeçalhos Standard Webhooks. Sem corpo na requisição.\n\nCredencial: uma chave de workspace (`ps_`), uma concessão OAuth/MCP do workspace inteiro, ou uma chave de conta (`ps_account_`) com `x-workspace-id`. Com chave de conta ou token OAuth/MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — senão, `403 PERMISSION_DENIED`. Uma chave com escopo de número (ou concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED`. Um webhook de outro workspace responde **404 `WEBHOOK_NOT_FOUND`**, igual a um que não existe.\n\nVia OAuth/MCP a rotação é registrada na trilha de auditoria ANTES de acontecer; se esse registro não puder ser gravado, a rotação é recusada com `500 OAUTH_SECRET_AUDIT_UNAVAILABLE` e o segredo antigo continua valendo.\n\n**Requer uma chave com escopo de workspace.**",
         "tags": [
           "Workspace"
         ],
@@ -48862,15 +49020,15 @@
                     },
                     "secret": {
                       "type": "string",
-                      "description": "O novo segredo de assinatura `plwh_`, em claro. **Devolvido só aqui e na criação** — guarde-o agora.",
-                      "example": "plwh_9f2c4e6a8b0d1f3a5c7e9b1d3f5a7c9e2b4d6f8a0c1e3b5d"
+                      "description": "O novo segredo de assinatura `whsec_`, em claro. **Devolvido só aqui e na criação** — guarde-o agora.",
+                      "example": "whsec_RVhBTVBMRS1ST1RBVEVELU5PVC1SRUFMLVNFQ1JFVCE="
                     }
                   }
                 },
                 "example": {
                   "id": "cmh1w8b2k0001wh8example3d",
                   "hasSecret": true,
-                  "secret": "plwh_9f2c4e6a8b0d1f3a5c7e9b1d3f5a7c9e2b4d6f8a0c1e3b5d"
+                  "secret": "whsec_RVhBTVBMRS1ST1RBVEVELU5PVC1SRUFMLVNFQ1JFVCE="
                 }
               }
             }
@@ -49047,10 +49205,252 @@
         }
       }
     },
+    "/v1/workspace/webhooks/{id}/rotate-bearer": {
+      "post": {
+        "summary": "Rotacionar o token Bearer de um webhook do workspace",
+        "description": "⚠️ **Efeito real.** Gera (ou substitui) o token `Authorization: Bearer` opcional do webhook do workspace e o devolve em claro, **uma única vez**: `{ \"id\", \"hasBearerToken\": true, \"bearerToken\" }`, com `Cache-Control: no-store`. Toda entrega passa a levar `Authorization: Bearer <token>`. Nenhuma leitura devolve o token (só `hasBearerToken`). O token anterior deixa de valer **na hora**: não há janela de sobreposição, então atualize o seu receptor logo após a chamada. A URL do webhook precisa ser `https` (`400 WEBHOOK_HTTPS_REQUIRED`). Para remover um token, envie `bearerAuth: false` no `PATCH`. Sem corpo na requisição.\n\nCredencial: uma chave de workspace (`ps_`), uma concessão OAuth/MCP do workspace inteiro, ou uma chave de conta (`ps_account_`) com `x-workspace-id`. Com chave de conta ou token OAuth/MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — senão, `403 PERMISSION_DENIED`. Uma chave com escopo de número (ou concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED`. Um webhook de outro workspace responde **404 `WEBHOOK_NOT_FOUND`**, igual a um que não existe.\n\nVia OAuth/MCP a rotação é registrada na trilha de auditoria ANTES de acontecer; se esse registro não puder ser gravado, a rotação é recusada com `500 OAUTH_SECRET_AUDIT_UNAVAILABLE` e o token antigo continua valendo.\n\n**Requer uma chave com escopo de workspace.**",
+        "tags": [
+          "Workspace"
+        ],
+        "operationId": "post_workspace_webhooks_id_rotate_bearer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "cmh1w8b2k0001wh8example3d",
+            "description": "O `id` do webhook (de `GET /v1/workspace/webhooks` ou da resposta da criação)."
+          },
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Só com chave de conta (`ps_account_`): o workspace em que agir, obtido em `GET /v1/workspaces`. Sem ele, uma chave de conta recebe `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Novo token Bearer, em claro, uma única vez",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "O id do webhook.",
+                      "example": "cmh1w8b2k0001wh8example3d"
+                    },
+                    "hasBearerToken": {
+                      "type": "boolean",
+                      "description": "Sempre `true` após uma rotação bem-sucedida.",
+                      "example": true
+                    },
+                    "bearerToken": {
+                      "type": "string",
+                      "description": "O novo token `Authorization: Bearer` (`pswh_…`), em claro. **Devolvido só aqui e quando `bearerAuth: true` gera um**: guarde-o agora.",
+                      "example": "pswh_RVhBTVBMRS1ST1RBVEVELU5PVC1SRUFMLVRPS0VOISE"
+                    }
+                  }
+                },
+                "example": {
+                  "id": "cmh1w8b2k0001wh8example3d",
+                  "hasBearerToken": true,
+                  "bearerToken": "pswh_RVhBTVBMRS1ST1RBVEVELU5PVC1SRUFMLVRPS0VOISE"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Chave de conta sem `x-workspace-id` (`WORKSPACE_ID_REQUIRED`), ou webhook cuja URL não é `https` (`WEBHOOK_HTTPS_REQUIRED`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "workspaceIdRequired": {
+                    "summary": "Chave de conta sem `x-workspace-id`",
+                    "value": {
+                      "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
+                      "code": "WORKSPACE_ID_REQUIRED"
+                    }
+                  },
+                  "webhookHttpsRequired": {
+                    "summary": "Token Bearer numa URL que não é https",
+                    "value": {
+                      "error": "A bearer token requires an https webhook URL. | Um token Bearer exige uma URL https para o webhook. | Un token Bearer requiere una URL https para el webhook.",
+                      "code": "WEBHOOK_HTTPS_REQUIRED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente ou inválida (`x-api-key` ou `Authorization: Bearer`). O corpo traz só `error`, sem `code`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "missing": {
+                    "summary": "Sem credencial",
+                    "value": {
+                      "error": "Missing x-api-key or Authorization Bearer token"
+                    }
+                  },
+                  "invalid": {
+                    "summary": "API key inválida",
+                    "value": {
+                      "error": "Invalid API key"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Chave com escopo de número (`NUMBER_SCOPE_NOT_ALLOWED`), token OAuth/MCP de um usuário que não é Proprietário nem Administrador (`PERMISSION_DENIED`) ou que não é mais membro ativo (`WORKSPACE_MEMBERSHIP_REQUIRED`), ou workspace arquivado (`WORKSPACE_ARCHIVED`). `TENANT_REQUIRED`: credencial sem workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "numberScope": {
+                    "summary": "Chave com escopo de número",
+                    "value": {
+                      "error": "This endpoint requires a tenant-scoped API key",
+                      "code": "NUMBER_SCOPE_NOT_ALLOWED"
+                    }
+                  },
+                  "permissionDenied": {
+                    "summary": "Usuário OAuth/MCP que não é Proprietário nem Administrador",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (phone_lines:webhooks).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  },
+                  "notMember": {
+                    "summary": "Usuário OAuth/MCP que não é mais membro",
+                    "value": {
+                      "error": "The user behind this token is not an active member of this workspace.",
+                      "code": "WORKSPACE_MEMBERSHIP_REQUIRED"
+                    }
+                  },
+                  "archived": {
+                    "summary": "Workspace arquivado",
+                    "value": {
+                      "error": "This workspace has been archived and its API is closed. | Este workspace foi arquivado e sua API está encerrada.",
+                      "code": "WORKSPACE_ARCHIVED"
+                    }
+                  },
+                  "tenantRequired": {
+                    "summary": "Credencial sem workspace",
+                    "value": {
+                      "error": "This credential is not bound to a workspace.",
+                      "code": "TENANT_REQUIRED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nenhum webhook com esse id no seu workspace (`WEBHOOK_NOT_FOUND`) — um webhook de outro workspace responde o mesmo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Webhook not found. | Webhook não encontrado.",
+                  "code": "WEBHOOK_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Falha inesperada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "auditUnavailable": {
+                    "summary": "OAuth/MCP: o registro de auditoria não pôde ser gravado, nada foi rotacionado",
+                    "value": {
+                      "error": "Could not record this access in the audit trail, so it was not performed. Try again | Não foi possível registrar este acesso na auditoria, então ele não foi realizado. Tente novamente",
+                      "code": "OAUTH_SECRET_AUDIT_UNAVAILABLE"
+                    }
+                  },
+                  "internal": {
+                    "summary": "Erro inesperado",
+                    "value": {
+                      "error": "Internal server error"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspace/webhooks/{id}/deliveries": {
       "get": {
         "summary": "Listar as entregas de um webhook",
-        "description": "**Webhooks do workspace** — um cadastro próprio (segredo `plwh_`, assinatura, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\nRetorna `{ \"deliveries\": [ … ] }`: as entregas mais recentes do webhook, **da mais nova para a mais antiga**, com a situação e o resultado — **nunca o payload** (um `phone_line.code_received` traz o código de ativação; leia uma entrega completa com `GET …/deliveries/{deliveryId}`). Um webhook de outro workspace responde **404 `WEBHOOK_NOT_FOUND`**, nunca uma lista vazia.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
+        "description": "**Webhooks do workspace** — um cadastro próprio (segredo de assinatura, token Bearer opcional, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\nRetorna `{ \"deliveries\": [ … ] }`: as entregas mais recentes do webhook, **da mais nova para a mais antiga**, com a situação e o resultado — **nunca o payload** (um `phone_line.code_received` traz o código de ativação; leia uma entrega completa com `GET …/deliveries/{deliveryId}`). Um webhook de outro workspace responde **404 `WEBHOOK_NOT_FOUND`**, nunca uma lista vazia.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
         "tags": [
           "Workspace"
         ],
@@ -49335,7 +49735,7 @@
     "/v1/workspace/webhooks/{id}/deliveries/{deliveryId}": {
       "get": {
         "summary": "Obter uma entrega do webhook",
-        "description": "**Webhooks do workspace** — um cadastro próprio (segredo `plwh_`, assinatura, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\nRetorna `{ \"delivery\": { … } }`: os campos da lista mais o `durationMs` e o `responseBody` da última tentativa, e o **`payload` — o corpo exato que foi enviado e assinado, como uma string JSON**, para você conferir o seu código de assinatura contra ele. ⚠️ O payload de um `phone_line.code_received` traz o **código de ativação**, que é uma credencial: a resposta é enviada com `Cache-Control: private, no-store` — não a registre em log. Uma entrega de outro webhook ou workspace, ou um id desconhecido, responde **404 `WEBHOOK_DELIVERY_NOT_FOUND`**.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
+        "description": "**Webhooks do workspace** — um cadastro próprio (segredo de assinatura, token Bearer opcional, retentativas e entregas), separado dos webhooks de número: todos os `phone_line.*` **e mais `wallet.topup_paid`** (uma recarga da carteira foi creditada). `\"*\"` significa todos os eventos do workspace: todos os eventos de linha mais o `wallet.topup_paid`, inclusive os adicionados depois; uma lista explícita recebe só os eventos que nomeia. Esta superfície lista todos os webhooks do workspace. Chave com escopo de tenant (ou chave de conta com `x-workspace-id`); Proprietário ou Admin (`phone_lines:webhooks`) com credencial de usuário.\n\nRetorna `{ \"delivery\": { … } }`: os campos da lista mais o `durationMs` e o `responseBody` da última tentativa, e o **`payload` — o corpo exato que foi enviado e assinado, como uma string JSON**, para você conferir o seu código de assinatura contra ele. ⚠️ O payload de um `phone_line.code_received` traz o **código de ativação**, que é uma credencial: a resposta é enviada com `Cache-Control: private, no-store` — não a registre em log. Uma entrega de outro webhook ou workspace, ou um id desconhecido, responde **404 `WEBHOOK_DELIVERY_NOT_FOUND`**.\n\nPermissões: com uma chave de conta (`ps_account_`) ou um token OAuth / MCP, o usuário precisa ser **Proprietário ou Administrador** (`phone_lines:webhooks`) — caso contrário, `403 PERMISSION_DENIED`.\n\nTodo endpoint `/v1/workspace/webhooks` aceita só uma chave **com escopo de tenant**: os webhooks do workspace pertencem ao workspace, não a um número de WhatsApp, então uma chave com escopo de número (ou uma concessão OAuth por número) recebe `403 NUMBER_SCOPE_NOT_ALLOWED` antes de qualquer verificação de papel. Um `403 PERMISSION_DENIED` / `WORKSPACE_MEMBERSHIP_REQUIRED` é enviado com `Cache-Control: no-store`.\n\nEstes são os **webhooks do workspace** — um cadastro separado de `/v1/webhooks`: recebem os eventos `phone_line.*` e `wallet.topup_paid`, e um webhook de número nunca recebe nenhum deles.\n\n**Requer uma chave com escopo de tenant.**",
         "tags": [
           "Workspace"
         ],
@@ -55296,7 +55696,7 @@
     "/v1/phone-lines/{id}/undo-cancel": {
       "post": {
         "summary": "Desfazer um cancelamento agendado",
-        "description": "Mantém uma linha `ACTIVE` cujo cancelamento estava agendado para o fim do período (`cancelAtPeriodEnd: true`): ela volta a renovar normalmente. Sem corpo; responde `{ \"line\": { … } }` com `cancelAtPeriodEnd: false`. Não cobra nada, então não há etapa de confirmação. Só o **Proprietário** do workspace (`phone_lines:cancel`).\n\n**Exige uma chave com escopo de tenant.** Uma chave de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED`.",
+        "description": "Mantém uma linha `ACTIVE` cujo cancelamento estava agendado para o fim do período (`cancelAtPeriodEnd: true`): ela volta a renovar normalmente. Sem corpo; responde `{ \"line\": { … } }` com `cancelAtPeriodEnd: false`. Não cobra nada, então não há etapa de confirmação. Só o **Proprietário** do workspace (`phone_lines:undo_cancel`).\n\n**Exige uma chave com escopo de tenant.** Uma chave de número recebe `403 NUMBER_SCOPE_NOT_ALLOWED`.",
         "tags": [
           "Phone Lines"
         ],

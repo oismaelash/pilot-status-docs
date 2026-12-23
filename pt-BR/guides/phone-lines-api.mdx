@@ -209,7 +209,9 @@ Só o seu backend toca na API da Pilot Status. As rotas `/api/...` acima são as
         "url": "https://seu-app.com/webhooks/phone-lines",
         "events": ["*"],
         "active": true,
-        "secret": "plwh_3f9a1c7e5b2d8f4a6c0e9b1d7f3a5c8e2b4d6f8a0c1e3b5d",
+        "hasSecret": true,
+        "hasBearerToken": false,
+        "secret": "whsec_RVhBTVBMRS1PTkxZLU5PVC1BLVJFQUwtU0VDUkVUISE=",
         "createdAt": "2026-10-27T14:03:11.000Z"
       }
     }
@@ -218,15 +220,15 @@ Só o seu backend toca na API da Pilot Status. As rotas `/api/...` acima são as
     `"*"` significa **todos os eventos do workspace**: todos os eventos de linha mais o `wallet.topup_paid` — ignore os eventos que você não trata e responda `2xx`. A URL precisa ser `https` e pública: `localhost`, um IP privado ou um nome que resolva para um deles é recusado com **400 `WEBHOOK_URL_REFUSED`** — em desenvolvimento, use um túnel com URL pública em `PUBLIC_BASE_URL`.
 
     <Warning>
-      **O segredo `plwh_` aparece uma única vez, nesta resposta.** Guarde-o no seu servidor na hora: nenhuma leitura o devolve depois. Perdeu ou vazou? Rotacione-o com `POST /v1/workspace/webhooks/{id}/rotate-secret`. A criação **não** é idempotente: dois `POST` criam dois webhooks, com dois segredos — liste os existentes com `GET /v1/workspace/webhooks` antes de criar outro.
+      **O segredo `whsec_` aparece uma única vez, nesta resposta.** Guarde-o no seu servidor na hora: nenhuma leitura o devolve depois. Perdeu ou vazou? Rotacione-o com `POST /v1/workspace/webhooks/{id}/rotate-secret`. A criação **não** é idempotente: dois `POST` criam dois webhooks, com dois segredos — liste os existentes com `GET /v1/workspace/webhooks` antes de criar outro.
     </Warning>
 
-    **Verifique a assinatura e deduplique.** Toda entrega traz `x-pilot-status-signature`: o HMAC-SHA256 do **corpo bruto**, em hexadecimal, com o segredo inteiro (incluindo `plwh_`) como chave. Toda entrega também traz `X-Hub-Signature-256: sha256=<hex>` com o mesmo digest (estilo Meta) — valide qualquer um dos dois. Os webhooks do workspace usam só esses dois cabeçalhos: sem cabeçalhos Standard Webhooks e sem token Bearer. Calcule sobre os bytes exatamente como chegaram, antes do parse do JSON, e compare em tempo constante:
+    **Verifique a assinatura e deduplique.** Toda entrega traz `x-pilot-status-signature`: o HMAC-SHA256 do **corpo bruto**, em hexadecimal, com o segredo inteiro (com o prefixo) como chave. Toda entrega também traz `X-Hub-Signature-256: sha256=<hex>` com o mesmo digest (estilo Meta) — valide qualquer um dos dois. Com um segredo `whsec_`, as entregas também levam os [cabeçalhos Standard Webhooks](/pt-BR/api/workspace-webhooks#formatos-de-segredo-e-cabeçalhos-de-assinatura), e você pode ligar um [token Bearer](/pt-BR/api/workspace-webhooks#autenticação-por-token-bearer-opcional) opcional. Um webhook criado antes, com segredo `plwh_`, continua funcionando com o código abaixo. Calcule sobre os bytes exatamente como chegaram, antes do parse do JSON, e compare em tempo constante:
 
     ```javascript Backend — receptor do webhook (Express)
     import crypto from "node:crypto";
 
-    const WEBHOOK_SECRET = process.env.PILOT_PHONE_LINES_WEBHOOK_SECRET; // o plwh_ guardado na criação
+    const WEBHOOK_SECRET = process.env.PILOT_PHONE_LINES_WEBHOOK_SECRET; // o segredo guardado na criação
     const seen = new Set(); // em produção: uma tabela com índice único no id
 
     // express.raw: a assinatura é sobre os bytes recebidos, não sobre o JSON re-serializado.
@@ -350,7 +352,7 @@ app.listen(process.env.PORT || 8789);
 Para os números que voltaram com `PAYMENT_FAILED` ou `SUPPLIER_UNAVAILABLE`, o seu cliente corrige a causa e faz uma **nova** compra — um `purchaseId` novo, portanto uma chave nova.
 
 <Warning>
-  A chave `ps_` é um segredo de servidor. **Nunca** a coloque numa variável exposta ao browser (`VITE_...`, `NEXT_PUBLIC_...`) nem a devolva num JSON que o frontend possa ler. O mesmo vale para o segredo `plwh_` do webhook.
+  A chave `ps_` é um segredo de servidor. **Nunca** a coloque numa variável exposta ao browser (`VITE_...`, `NEXT_PUBLIC_...`) nem a devolva num JSON que o frontend possa ler. O mesmo vale para o segredo `whsec_` do webhook.
 </Warning>
 
 ## Cancelar uma linha

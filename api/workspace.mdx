@@ -152,6 +152,7 @@ Returns active members and invitations in one list, distinguished by `status`. A
       "role": "AGENT",
       "status": "ACTIVE",
       "allowedNumberIds": [],
+      "canBuyAndCancelLines": false,
       "invitedAt": "2026-08-01T12:00:00.000Z",
       "joinedAt": "2026-08-01T12:30:00.000Z",
       "inviteExpiresAt": null,
@@ -169,7 +170,8 @@ Returns active members and invitations in one list, distinguished by `status`. A
 |---|---|
 | `id` | Membership id — the `{id}` the other member endpoints take. **Not** the user id |
 | `status` | `ACTIVE`, `PENDING` (invited, not accepted yet) or `DECLINED` |
-| `allowedNumberIds` | Numbers an `AGENT`/`ANALYST` is limited to. `[]` = all numbers (always `[]` for `OWNER` and `ADMIN`) |
+| `allowedNumberIds` | Numbers the member is limited to (`ADMIN`, `AGENT` or `ANALYST`). `[]` = all numbers (always `[]` for `OWNER`) |
+| `canBuyAndCancelLines` | Read-only. `true` when the Owner let this `ADMIN` buy and cancel [phone lines](/dashboard/members#letting-an-admin-buy-and-cancel-lines) in the dashboard; `false` for everyone else, the `OWNER` included. It is changed only in the dashboard and gives API credentials nothing |
 | `inviteExpired` | `true` when a pending invitation is past `inviteExpiresAt` |
 | `inviteEmailStatus` | For a pending invitation: `SENT`, `QUEUED` (less than 5 minutes old) or `NOT_SENT`. `null` for anyone who is not pending |
 
@@ -190,7 +192,7 @@ curl -X POST https://pilotstatus.com.br/v1/workspace/members \
 |---|---|
 | `email` | Trimmed and normalized to lowercase. One invitation per address per workspace |
 | `role` | Optional, default `AGENT`. An `OWNER` can assign `ADMIN`, `AGENT` or `ANALYST`; an `ADMIN` only `AGENT` or `ANALYST`. **`OWNER` is never assignable** |
-| `allowedNumberIds` | Optional. Limits an Agent or Analyst to specific numbers; ignored for Admins |
+| `allowedNumberIds` | Optional. Limits the member to specific numbers. An Admin limited here administers only those numbers |
 | `sendEmail` | Default `true`. With `false` (the JSON boolean), no e-mail is sent and the response carries `inviteUrl` |
 
 A role the caller cannot assign — `OWNER` included, or `ADMIN` when the caller is an Admin — is **`403 ROLE_NOT_ASSIGNABLE`**, with the roles you may assign in `assignableRoles`.
@@ -238,9 +240,9 @@ curl -X PATCH https://pilotstatus.com.br/v1/workspace/members/mb_... \
   -d '{"role":"ANALYST"}'
 ```
 
-Changing the role is **OWNER only** and always needs `role` (`ADMIN`, `AGENT` or `ANALYST`); a missing role, or `OWNER`, is `400 ROLE_NOT_ASSIGNABLE` with `assignableRoles`. The optional `allowedNumberIds` sets the number scope in the same call; **omitted, the current scope is kept**. Promoting to `ADMIN` clears the number scope, because Admins are workspace-wide. The member's OAuth refresh tokens are revoked. The response is `{ "member": { ... } }`. The owner's own role cannot change here (`409 OWNER_IMMUTABLE`) — use [Transfer ownership](#transfer-ownership).
+Changing the role is **OWNER only** and always needs `role` (`ADMIN`, `AGENT` or `ANALYST`); a missing role, or `OWNER`, is `400 ROLE_NOT_ASSIGNABLE` with `assignableRoles`. The optional `allowedNumberIds` sets the number scope in the same call; **omitted, the current scope is kept**. That includes a promotion to `ADMIN`: a limited member becomes a limited Admin unless you send `"allowedNumberIds": []`. If the change leaves an Admin limited to some numbers and that person created workspace API keys, the call stops with `409 MEMBER_HAS_API_KEYS` ([see below](#limiting-an-admin-who-created-workspace-keys)). The member's OAuth refresh tokens are revoked. The response is `{ "member": { ... } }`. The owner's own role cannot change here (`409 OWNER_IMMUTABLE`) — use [Transfer ownership](#transfer-ownership).
 
-To change **only the numbers** an Agent or Analyst sees, without touching the role, use `PATCH /v1/workspace/members/{id}/numbers` below — Admins can call that one too.
+To change **only the numbers** a member sees, without touching the role, use `PATCH /v1/workspace/members/{id}/numbers` below. Admins can call that one too, for Agents and Analysts.
 
 ## Change which numbers a member sees
 
@@ -251,19 +253,21 @@ curl -X PATCH https://pilotstatus.com.br/v1/workspace/members/mb_.../numbers \
   -d '{"allowedNumberIds":["wa_...","wa_..."]}'
 ```
 
-Sets which WhatsApp numbers of the workspace an `AGENT` or `ANALYST` sees and acts on. The role does not change. Works on pending invitations too.
+Sets which WhatsApp numbers of the workspace an `ADMIN`, `AGENT` or `ANALYST` sees and acts on. The role does not change. Works on pending invitations too.
 
 | Field | Meaning |
 |---|---|
 | `allowedNumberIds` | **Required.** Array of number ids. **Replaces the whole list** — send every id the member should keep |
+| `apiKeyAction` | Optional, `revoke` or `keep`. Only when limiting an Admin answers `409 MEMBER_HAS_API_KEYS`: what to do with the workspace API keys they created ([details](#limiting-an-admin-who-created-workspace-keys)) |
 
 <Warning>
 **`[]` means ALL numbers, not none** — including numbers connected later. A member restricted to specific numbers does **not** gain new numbers automatically: when you connect a number, add it here for each restricted member who needs it.
 </Warning>
 
-- **Who can call it:** an OAuth/MCP token or an account key whose user is `ADMIN` or `OWNER` of the workspace. A workspace or number `ps_` key gets `403 MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS`; an `AGENT` or `ANALYST` gets `403 PERMISSION_DENIED`.
+- **Who can call it:** an OAuth/MCP token or an account key whose user is `ADMIN` or `OWNER` of the workspace. **Only the `OWNER` can change the numbers of an `ADMIN`**: an `ADMIN` who tries gets `403 OWNER_REQUIRED`. A caller who is limited to some numbers cannot use this endpoint (`403 NUMBER_SCOPE_NOT_ALLOWED`); in the dashboard they can manage people inside their own numbers. A workspace or number `ps_` key gets `403 MACHINE_CREDENTIAL_CANNOT_MANAGE_MEMBERS`; an `AGENT` or `ANALYST` gets `403 PERMISSION_DENIED`.
 - **It cuts immediately:** the member's OAuth refresh tokens are revoked, so a narrower scope applies on their next call instead of surviving in a token consented to with the wider reach. Their MCP connectors may need to sign in again.
-- **Owners and Admins always see every number**, so the call refuses them with `409 SCOPE_NOT_APPLICABLE`.
+- **The Owner always sees every number**, so the call refuses that target with `409 SCOPE_NOT_APPLICABLE`.
+- **A limited Admin keeps the role, on those numbers only.** What belongs to the whole workspace is out of their reach: see [what a limited Admin can do](/dashboard/members#what-a-limited-admin-can-do).
 
 The response is the updated member, in the same shape the list returns:
 
@@ -288,7 +292,10 @@ The response is the updated member, in the same shape the list returns:
 | `401` | `OAUTH_MEMBERSHIP_REVOKED` | OAuth token whose user is no longer an active member of the workspace — sign in again |
 | `403` | `WORKSPACE_MEMBERSHIP_REQUIRED` | Account key whose user is no longer an active member of the workspace |
 | `404` | `NOT_FOUND` | That membership id is not in this workspace |
-| `409` | `SCOPE_NOT_APPLICABLE` | The target is `OWNER` or `ADMIN` |
+| `403` | `OWNER_REQUIRED` | The target is an `ADMIN` and the caller is not the `OWNER` |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | The caller is limited to some numbers |
+| `409` | `SCOPE_NOT_APPLICABLE` | The target is the `OWNER` |
+| `409` | `MEMBER_HAS_API_KEYS` | You are limiting an `ADMIN` who created workspace API keys. Nothing changed: repeat with `apiKeyAction` |
 
 ## Remove a member or revoke an invitation
 
@@ -318,7 +325,7 @@ The removed user's OAuth refresh tokens are revoked (`oauthTokensRevoked`).
 | `409` | `ALREADY_MEMBER` | That address is already an active member (or, on resend, the invitation was already accepted) |
 | `409` | `ALREADY_INVITED` | The account behind that address already has a pending invitation under another e-mail (resend that one) |
 | `409` | `OWNER_IMMUTABLE` | The target is the owner — change or removal refused |
-| `409` | `MEMBER_HAS_API_KEYS` | See below |
+| `409` | `MEMBER_HAS_API_KEYS` | Removing a member who created API keys, or limiting an Admin who created workspace keys. See below |
 | `409` | `WOULD_ORPHAN_WORKSPACE` | The change would leave the workspace without an owner |
 | `429` | `RATE_LIMITED` | Invite or resend over a limit. `retryAfterSeconds` and `Retry-After` say when to retry |
 
@@ -350,6 +357,22 @@ curl -X DELETE "https://pilotstatus.com.br/v1/workspace/members/mb_...?apiKeyAct
 There is no default. An integrator must not take down production integrations by omission.
 
 Revoking is never a delete: the record survives so message and call history keeps pointing somewhere real.
+
+### Limiting an Admin who created workspace keys
+
+A workspace API key reaches every number, so it would outlive the limit you are setting. When a role change or a number change makes an `ADMIN` limited to some numbers, and that person created workspace keys that still work, the `PATCH` stops with the same `409 MEMBER_HAS_API_KEYS` and the same list. Only workspace keys count here, not number keys. Nothing is written until you repeat the call with `apiKeyAction` **in the body**:
+
+```bash
+curl -X PATCH https://pilotstatus.com.br/v1/workspace/members/mb_.../numbers \
+  -H "Authorization: Bearer <oauth-token>" \
+  -H "Content-Type: application/json" \
+  -d '{"allowedNumberIds":["wa_..."],"apiKeyAction":"revoke"}'
+```
+
+- `revoke`: the keys stop authenticating at once.
+- `keep`: the keys keep working and still reach every number. They stay in the name of the Admin who created them; they are not reassigned to you.
+
+An Admin who is already limited is not asked about again.
 
 ## Transfer ownership
 
