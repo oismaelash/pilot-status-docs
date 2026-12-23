@@ -302,7 +302,7 @@ Cada entrega de un webhook con secreto lleva los encabezados de abajo, incluidos
 | --- | --- | --- |
 | `x-pilot-status-signature` | Cualquier secreto | HMAC-SHA256 del cuerpo crudo de la solicitud codificado en hex, con la cadena completa del secreto como clave en bytes UTF-8. Sin cambios respecto al esquema original. |
 | `X-Hub-Signature-256` | Cualquier secreto | `sha256=<hex>`: el mismo digest HMAC-SHA256 de `x-pilot-status-signature`, al estilo de Meta. Aditivo: valida cualquiera de los dos. |
-| `webhook-id` | El secreto empieza con `whsec_` | Id estable del evento entre reintentos. Es el valor de `Idempotency-Key` cuando ese encabezado existe; los eventos sin id de mensaje (sobres nativos de Meta, `number.*`, `lead.received`) reciben un valor `msg_…` estable. |
+| `webhook-id` | El secreto empieza con `whsec_` | Id estable del evento entre reintentos. Es el valor de `Idempotency-Key` cuando ese encabezado existe; los eventos sin ese encabezado (como `number.*`, `lead.received`) reciben un valor `msg_…` estable. |
 | `webhook-timestamp` | El secreto empieza con `whsec_` | Hora Unix en segundos, recalculada en cada intento. |
 | `webhook-signature` | El secreto empieza con `whsec_` | `v1,<base64>`: HMAC-SHA256 en base64 de `${webhook-id}.${webhook-timestamp}.${rawBody}`, con los bytes decodificados de base64 después de `whsec_` como clave (los 32 bytes aleatorios). |
 
@@ -473,19 +473,26 @@ Valida el encabezado en tiempo constante contra `Bearer <token>` y rechaza discr
 
 ## Eliminar reintentos duplicados: `Idempotency-Key`
 
-Cuando está presente, `Idempotency-Key` es **estable por evento**: un reintento, una repetición por backoff y una repetición por failover del mismo evento llevan el mismo valor, así que es la clave correcta para eliminar duplicados. El mismo valor también se agrega al cuerpo JSON entregado como un campo `idempotencyKey` de nivel superior, así que puedes leerlo de cualquiera de los dos lugares.
+Cuando está presente, `Idempotency-Key` es **estable por evento**: un reintento, una repetición por backoff y una repetición por failover del mismo evento llevan el mismo valor, así que es la clave correcta para eliminar duplicados. El mismo valor también se agrega al cuerpo JSON entregado como un campo `idempotencyKey` de nivel superior, así que puedes leerlo de cualquiera de los dos lugares. La excepción es el **sobre nativo de la Meta Cloud API**: el cuerpo se reenvía literalmente, así que la clave viene **solo en el encabezado**.
 
 <Warning>
-  **El encabezado no está en todas las entregas.** Se deriva de un id de mensaje encontrado en el payload (`messageId` / `internalMessageId`, en el nivel superior o dentro de `data`). Un payload sin ese id **no recibe ni encabezado ni campo en el cuerpo**; eso incluye:
+  **El encabezado no está en todas las entregas.** En los eventos canónicos se deriva de un id de mensaje encontrado en el payload (`messageId` / `internalMessageId`, en el nivel superior o dentro de `data`). Un payload canónico sin ese id **no recibe ni encabezado ni campo en el cuerpo**; eso incluye:
 
-  - todo **sobre nativo de la Meta Cloud API** (`messages`, `smb_message_echoes`, `message_echoes`, los campos de plantillas y de cuenta …), cuyo nivel superior es `{ object, entry }`,
   - los eventos de ciclo de vida `number.*` y de salud del número: elimina duplicados por su [`id`](/es/api/webhooks/events#payload-number) de nivel superior, el mismo en cada reintento y repetición,
   - `lead.received`: elimina duplicados por `data.leadgenId`.
-
-  Así que el tráfico de conversación de un número de Meta **no** está cubierto por este encabezado hoy. Elimina esos duplicados por los propios ids de Meta, y lee la advertencia sobre el wamid en la [referencia de eventos](/es/api/webhooks/events#eventos-de-meta-cloud-api-sobre-nativo) antes de usar solo el wamid como clave.
 </Warning>
 
-Con un secreto `whsec_`, el encabezado Standard Webhooks `webhook-id` también es estable entre reintentos del mismo evento: es el valor de `Idempotency-Key` cuando ese encabezado está presente, y un id `msg_…` en caso contrario — incluidos los sobres nativos de Meta, `number.*` y `lead.received`. Úsalo cuando no exista `Idempotency-Key`.
+En un número oficial, todo **sobre nativo de Meta** lleva el encabezado. La clave se arma con el contenido del cambio:
+
+| Sobre nativo | `Idempotency-Key` |
+| --- | --- |
+| Mensajes y ecos (`messages`, `smb_message_echoes`, `message_echoes`) | `<campo>:<wamid>:<type>`, por ejemplo `messages:wamid.HBg…:text` |
+| Estados (`statuses[]` en el campo `messages`) | `<campo>:<wamid>:<status>:<timestamp>` |
+| Cualquier otro campo (plantillas, cuenta …) | `<campo>:<digest del cambio>` |
+
+El `type` forma parte de la clave porque Meta puede entregar el mismo wamid dos veces con contenido distinto: lee la advertencia sobre el wamid en la [referencia de eventos](/es/api/webhooks/events#eventos-de-meta-cloud-api-sobre-nativo) antes de usar solo el wamid como clave. Cuando un cambio trae más de un mensaje o estado, la clave lleva el primero: procesa todos los elementos de la lista.
+
+Con un secreto `whsec_`, el encabezado Standard Webhooks `webhook-id` también es estable entre reintentos del mismo evento: es el valor de `Idempotency-Key` cuando ese encabezado está presente, y un id `msg_…` en caso contrario (como en `number.*` y `lead.received`). En los sobres nativos de Meta es el `Idempotency-Key`. Úsalo cuando no exista `Idempotency-Key`.
 
 ## Pausa automática y `reactivate`
 
