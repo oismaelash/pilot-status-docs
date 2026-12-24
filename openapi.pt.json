@@ -1940,7 +1940,7 @@
       },
       "patch": {
         "summary": "Atualizar número (privacidade + settings)",
-        "description": "Atualização PARCIAL do número: só o que vier no corpo muda. **Não existe** `POST /v1/numbers/{id}/settings` — configuração de número é este PATCH, e o `syncFullHistory` da Evolution API não tem equivalente aqui (use `settings.historyImportEnabled`).\n\n`piiMode` controla a retenção das conversas e é obrigatório acompanhar `piiRetentionDays` (1–3650) quando for `STORE_X_DAYS`.\n\nO bloco `settings` tem dois grupos. `historyImportEnabled`, `webhookHistoricalMessages`, `ignoreNewsletters` e `markReadOnSend` são configurações da plataforma — `ignoreNewsletters` descarta publicação de Canal (`@newsletter`) na entrada, antes da conversa, da mensagem guardada e do webhook; `markReadOnSend` (padrão `true`) é o padrão do `markRead` do `POST /v1/messages/send`; é aceito em qualquer provider, mas só tem efeito em número oficial (Meta), e a resposta avisa isso em `settings.appliesTo.sending` (`\"meta\"` ou `\"none\"`). Os outros seis são os `advancedSettings` da API não oficial e só se aplicam a número não-oficial (conectado por QR) — em número Meta eles são aceitos e guardados, mas nunca aplicados, e a resposta avisa isso em `settings.appliesTo.advanced: \"none\"`. Mandar `null` num campo da API não oficial **volta ao default do provider**; não é `false`.\n\nOs campos da API não oficial também são empurrados para as instâncias conectadas do número; o resultado vem em `settingsSync`. O push é best-effort: instância fora do ar não faz o PATCH falhar, e o valor persistido é reaplicado no próximo provisionamento.\n\nCorpo sem nenhum campo reconhecido é `400 EMPTY_PATCH` — não é no-op silencioso.",
+        "description": "Atualização PARCIAL do número: só o que vier no corpo muda. **Não existe** `POST /v1/numbers/{id}/settings` — configuração de número é este PATCH, e um campo `syncFullHistory` não tem equivalente aqui (use `settings.historyImportEnabled`).\n\n`piiMode` controla a retenção das conversas e é obrigatório acompanhar `piiRetentionDays` (1–3650) quando for `STORE_X_DAYS`.\n\nO bloco `settings` tem dois grupos. `historyImportEnabled`, `webhookHistoricalMessages`, `ignoreNewsletters` e `markReadOnSend` são configurações da plataforma — `ignoreNewsletters` descarta publicação de Canal (`@newsletter`) na entrada, antes da conversa, da mensagem guardada e do webhook; `markReadOnSend` (padrão `true`) é o padrão do `markRead` do `POST /v1/messages/send`; é aceito em qualquer provider, mas só tem efeito em número oficial (Meta), e a resposta avisa isso em `settings.appliesTo.sending` (`\"meta\"` ou `\"none\"`). Os outros seis são os `advancedSettings` da API não oficial e só se aplicam a número não-oficial (conectado por QR) — em número Meta eles são aceitos e guardados, mas nunca aplicados, e a resposta avisa isso em `settings.appliesTo.advanced: \"none\"`. Mandar `null` num campo da API não oficial **volta ao default do provider**; não é `false`.\n\nOs campos da API não oficial também são empurrados para as instâncias conectadas do número; o resultado vem em `settingsSync`. O push é best-effort: instância fora do ar não faz o PATCH falhar, e o valor persistido é reaplicado no próximo provisionamento.\n\nCorpo sem nenhum campo reconhecido é `400 EMPTY_PATCH` — não é no-op silencioso.",
         "tags": [
           "Numbers"
         ],
@@ -8524,7 +8524,7 @@
                   },
                   "labels": {
                     "type": "array",
-                    "description": "Removido e ignorado. Aceito por compatibilidade; não cria nem vincula labels. A resposta pode trazer Deprecation: true e X-Pilot-Deprecated-Field: labels. Etiquetas nativas do WhatsApp para números não oficiais existem só pela camada Evolution.",
+                    "description": "Removido e ignorado. Aceito por compatibilidade; não cria nem vincula labels. A resposta pode trazer Deprecation: true e X-Pilot-Deprecated-Field: labels. Para trabalhar com etiquetas do WhatsApp num número QR, use as rotas em `/v1/numbers/{id}/labels`.",
                     "deprecated": true,
                     "items": {
                       "type": "string",
@@ -8572,14 +8572,14 @@
                         "type": "number",
                         "minimum": -90,
                         "maximum": 90,
-                        "description": "Latitude, de -90 a 90. O Evolution GO (números QR) recusa exatamente 0.",
+                        "description": "Latitude, de -90 a 90. Números QR recusam exatamente 0.",
                         "example": -23.5614
                       },
                       "longitude": {
                         "type": "number",
                         "minimum": -180,
                         "maximum": 180,
-                        "description": "Longitude, de -180 a 180. O Evolution GO (números QR) recusa exatamente 0.",
+                        "description": "Longitude, de -180 a 180. Números QR recusam exatamente 0.",
                         "example": -46.6559
                       },
                       "name": {
@@ -14181,7 +14181,7 @@
     "/v1/groups/{groupId}/participants": {
       "post": {
         "summary": "Adicionar participantes",
-        "description": "Adiciona participantes ao grupo. Corpo: `{ participants: string[] }` (pelo menos um). Retorna `{ affected }` — os participantes que o provedor confirmou (`{ wa_id, user_id?, role? }`; em números Evolution, os participantes enviados). Falhas do provedor aparecem como `WHATSAPP_UPSTREAM_ERROR` (ou, em números Meta, o código Meta mapeado) com o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `groups:manage` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
+        "description": "Adiciona participantes ao grupo. Corpo: `{ participants: string[] }` (pelo menos um). Retorna `{ affected }` — os participantes que o provedor confirmou (`{ wa_id, user_id?, role? }`; em números QR Code, os participantes enviados). Falhas do provedor aparecem como `WHATSAPP_UPSTREAM_ERROR` (ou, em números Meta, o código Meta mapeado) com o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `groups:manage` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
         "tags": [
           "Groups"
         ],
@@ -14221,7 +14221,7 @@
                       "type": "string",
                       "minLength": 1
                     },
-                    "description": "Participantes como números de telefone em dígitos E.164 (números Evolution também aceitam o JID do participante). Pelo menos um.",
+                    "description": "Participantes como números de telefone em dígitos E.164 (números QR Code também aceitam o JID do participante). Pelo menos um.",
                     "example": [
                       "5511999999999"
                     ]
@@ -14517,7 +14517,7 @@
       },
       "delete": {
         "summary": "Remover participantes",
-        "description": "Remove participantes do grupo (a lista vai no corpo JSON do DELETE). Corpo: `{ participants: string[] }` (pelo menos um). Retorna `{ affected }` — os participantes que o provedor confirmou (`{ wa_id, user_id?, role? }`; em números Evolution, os participantes enviados). Falhas do provedor aparecem como `WHATSAPP_UPSTREAM_ERROR` (ou, em números Meta, o código Meta mapeado) com o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `groups:manage` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
+        "description": "Remove participantes do grupo (a lista vai no corpo JSON do DELETE). Corpo: `{ participants: string[] }` (pelo menos um). Retorna `{ affected }` — os participantes que o provedor confirmou (`{ wa_id, user_id?, role? }`; em números QR Code, os participantes enviados). Falhas do provedor aparecem como `WHATSAPP_UPSTREAM_ERROR` (ou, em números Meta, o código Meta mapeado) com o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `groups:manage` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
         "tags": [
           "Groups"
         ],
@@ -14557,7 +14557,7 @@
                       "type": "string",
                       "minLength": 1
                     },
-                    "description": "Participantes como números de telefone em dígitos E.164 (números Evolution também aceitam o JID do participante). Pelo menos um.",
+                    "description": "Participantes como números de telefone em dígitos E.164 (números QR Code também aceitam o JID do participante). Pelo menos um.",
                     "example": [
                       "5511999999999"
                     ]
@@ -14852,7 +14852,7 @@
     "/v1/groups/{groupId}/participants/promote": {
       "post": {
         "summary": "Promover participantes",
-        "description": "Promove participantes a administrador do grupo. Corpo: `{ participants: string[] }` (pelo menos um). Retorna `{ affected }` — os participantes que o provedor confirmou (`{ wa_id, user_id?, role? }`; em números Evolution, os participantes enviados). Falhas do provedor aparecem como `WHATSAPP_UPSTREAM_ERROR` (ou, em números Meta, o código Meta mapeado) com o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `groups:manage` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
+        "description": "Promove participantes a administrador do grupo. Corpo: `{ participants: string[] }` (pelo menos um). Retorna `{ affected }` — os participantes que o provedor confirmou (`{ wa_id, user_id?, role? }`; em números QR Code, os participantes enviados). Falhas do provedor aparecem como `WHATSAPP_UPSTREAM_ERROR` (ou, em números Meta, o código Meta mapeado) com o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `groups:manage` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
         "tags": [
           "Groups"
         ],
@@ -14892,7 +14892,7 @@
                       "type": "string",
                       "minLength": 1
                     },
-                    "description": "Participantes como números de telefone em dígitos E.164 (números Evolution também aceitam o JID do participante). Pelo menos um.",
+                    "description": "Participantes como números de telefone em dígitos E.164 (números QR Code também aceitam o JID do participante). Pelo menos um.",
                     "example": [
                       "5511999999999"
                     ]
@@ -15183,7 +15183,7 @@
     "/v1/groups/{groupId}/participants/demote": {
       "post": {
         "summary": "Rebaixar administradores",
-        "description": "Rebaixa administradores do grupo a participantes comuns. Corpo: `{ participants: string[] }` (pelo menos um). Retorna `{ affected }` — os participantes que o provedor confirmou (`{ wa_id, user_id?, role? }`; em números Evolution, os participantes enviados). Falhas do provedor aparecem como `WHATSAPP_UPSTREAM_ERROR` (ou, em números Meta, o código Meta mapeado) com o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `groups:manage` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
+        "description": "Rebaixa administradores do grupo a participantes comuns. Corpo: `{ participants: string[] }` (pelo menos um). Retorna `{ affected }` — os participantes que o provedor confirmou (`{ wa_id, user_id?, role? }`; em números QR Code, os participantes enviados). Falhas do provedor aparecem como `WHATSAPP_UPSTREAM_ERROR` (ou, em números Meta, o código Meta mapeado) com o status HTTP do provedor e `details: { status, body }`.\n\n**Autenticação:** chave de número (`ps_number_`), ou chave de workspace (`ps_workspace_`) / chave de conta (`ps_account_`, mais `x-workspace-id`) / token OAuth que indique o número em `x-whatsapp-number-id`. Sem número → `403 TENANT_SCOPE_NOT_ALLOWED`. Com chave de conta ou token OAuth, o papel do usuário no workspace precisa permitir `groups:manage` (AGENT, ADMIN ou OWNER) → caso contrário, `403 PERMISSION_DENIED`.",
         "tags": [
           "Groups"
         ],
@@ -15223,7 +15223,7 @@
                       "type": "string",
                       "minLength": 1
                     },
-                    "description": "Participantes como números de telefone em dígitos E.164 (números Evolution também aceitam o JID do participante). Pelo menos um.",
+                    "description": "Participantes como números de telefone em dígitos E.164 (números QR Code também aceitam o JID do participante). Pelo menos um.",
                     "example": [
                       "5511999999999"
                     ]
@@ -50837,6 +50837,13 @@
                               "null"
                             ],
                             "description": "Nome que o contato definiu no próprio perfil do WhatsApp, ou `null`."
+                          },
+                          "participantId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Id opaco e estável do contato, o mesmo dos webhooks, das conversas e dos participantes de grupo. `null` quando desconhecido."
                           }
                         }
                       }
@@ -50857,12 +50864,14 @@
                     {
                       "phone": "+5511999990000",
                       "name": "Ana Souza",
-                      "whatsappName": "Ana"
+                      "whatsappName": "Ana",
+                      "participantId": "190000000000001"
                     },
                     {
                       "phone": "123456789012345@lid",
                       "name": "Bruno",
-                      "whatsappName": "Bruno"
+                      "whatsappName": "Bruno",
+                      "participantId": "123456789012345"
                     }
                   ],
                   "total": 2,
@@ -51056,7 +51065,7 @@
     "/v1/numbers/{id}/contacts/{phone}": {
       "get": {
         "summary": "Consultar um contato",
-        "description": "Um contato de um número QR (não oficial), lido ao vivo do celular conectado, como `{ contact, inAddressBook }`. Um telefone que não está na agenda mas está no WhatsApp retorna `inAddressBook: false`, com `name` / `businessName` iguais ao nome comercial verificado ou `null`. `404 CONTACT_NOT_FOUND` quando o telefone não está na agenda nem no WhatsApp. Números oficiais (Cloud API) respondem `422 FEATURE_NOT_SUPPORTED`. Exige a permissão `chat:read`.",
+        "description": "Um contato de um número QR (não oficial), lido ao vivo do celular conectado, como `{ contact, inAddressBook }`. Um telefone que não está na agenda mas está no WhatsApp retorna `inAddressBook: false`, com `name` igual ao nome comercial verificado ou `null`. `404 CONTACT_NOT_FOUND` quando o telefone não está na agenda nem no WhatsApp. Números oficiais (Cloud API) respondem `422 FEATURE_NOT_SUPPORTED`. Exige a permissão `chat:read`.",
         "tags": [
           "Numbers"
         ],
@@ -51076,7 +51085,7 @@
             "name": "phone",
             "in": "path",
             "required": true,
-            "description": "Telefone do contato em E.164 (`+` opcional; codifique `+` como `%2B` na URL), ou um JID terminado em `@s.whatsapp.net` ou `@lid`. JIDs de grupo são recusados (`400 INVALID_PHONE`).",
+            "description": "Telefone do contato em E.164 (`+` opcional; codifique `+` como `%2B` na URL), um `participantId`, ou um JID terminado em `@s.whatsapp.net` ou `@lid`. Dígitos sem `+` são lidos como `participantId` quando o seu workspace conhece esse id. JIDs de grupo são recusados (`400 INVALID_PHONE`).",
             "schema": {
               "type": "string"
             },
@@ -51114,6 +51123,13 @@
                             "null"
                           ],
                           "description": "Nome que o contato definiu no próprio perfil do WhatsApp, ou `null`."
+                        },
+                        "participantId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Id opaco e estável do contato, o mesmo dos webhooks, das conversas e dos participantes de grupo. `null` quando desconhecido."
                         }
                       },
                       "description": "O contato, com os mesmos campos de um item da lista."
@@ -51128,7 +51144,8 @@
                   "contact": {
                     "phone": "+5511999990000",
                     "name": "Ana Souza",
-                    "whatsappName": "Ana"
+                    "whatsappName": "Ana",
+                    "participantId": "190000000000001"
                   },
                   "inAddressBook": true
                 }
@@ -51136,7 +51153,7 @@
             }
           },
           "400": {
-            "description": "`{phone}` inválido: não é E.164 nem JID de contato, ou é JID de grupo (`INVALID_PHONE`)",
+            "description": "`{phone}` inválido: não é E.164, `participantId` nem JID de contato, ou é JID de grupo (`INVALID_PHONE`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -51319,7 +51336,7 @@
     "/v1/numbers/{id}/contacts/{phone}/picture": {
       "get": {
         "summary": "Consultar a foto de perfil de um contato",
-        "description": "Foto de perfil de um contato de um número QR (não oficial). A `url` é temporária (o WhatsApp a expira); a API a guarda em cache por alguns minutos e `cachedForSeconds` diz por quanto tempo (`0` = sem cache). `404 PICTURE_NOT_FOUND` com `reason: \"none\"` (sem foto) ou `\"hidden\"` (oculta pelo contato). Números oficiais (Cloud API) respondem `422 FEATURE_NOT_SUPPORTED`. Exige a permissão `chat:read`.",
+        "description": "Foto de perfil de um contato de um número QR (não oficial). A `url` é temporária (o WhatsApp a expira); a API a guarda em cache por alguns minutos. `404 PICTURE_NOT_FOUND` com `reason: \"none\"` (sem foto) ou `\"hidden\"` (oculta pelo contato). Números oficiais (Cloud API) respondem `422 FEATURE_NOT_SUPPORTED`. Exige a permissão `chat:read`.",
         "tags": [
           "Numbers"
         ],
@@ -51339,7 +51356,7 @@
             "name": "phone",
             "in": "path",
             "required": true,
-            "description": "Telefone do contato em E.164 (`+` opcional; codifique `+` como `%2B` na URL), ou um JID terminado em `@s.whatsapp.net` ou `@lid`. JIDs de grupo são recusados (`400 INVALID_PHONE`).",
+            "description": "Telefone do contato em E.164 (`+` opcional; codifique `+` como `%2B` na URL), um `participantId`, ou um JID terminado em `@s.whatsapp.net` ou `@lid`. Dígitos sem `+` são lidos como `participantId` quando o seu workspace conhece esse id. JIDs de grupo são recusados (`400 INVALID_PHONE`).",
             "schema": {
               "type": "string"
             },
@@ -51358,6 +51375,13 @@
                       "type": "string",
                       "description": "O número em E.164 ou, quando o WhatsApp ainda não expôs o número, o identificador `<id>@lid`; trate-o como opaco."
                     },
+                    "participantId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Id opaco e estável do contato, o mesmo dos webhooks, das conversas e dos participantes de grupo. `null` quando desconhecido."
+                    },
                     "url": {
                       "type": "string",
                       "description": "URL temporária da foto (o WhatsApp a expira)."
@@ -51366,13 +51390,14 @@
                 },
                 "example": {
                   "phone": "+5511999990000",
+                  "participantId": "190000000000001",
                   "url": "https://pps.whatsapp.net/v/t61.24694-24/123_n.jpg?oh=abc&oe=6750A1B2"
                 }
               }
             }
           },
           "400": {
-            "description": "`{phone}` inválido: não é E.164 nem JID de contato, ou é JID de grupo (`INVALID_PHONE`)",
+            "description": "`{phone}` inválido: não é E.164, `participantId` nem JID de contato, ou é JID de grupo (`INVALID_PHONE`)",
             "content": {
               "application/json": {
                 "schema": {
