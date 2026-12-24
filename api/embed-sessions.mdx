@@ -1,13 +1,13 @@
 ---
 title: "POST /v1/embed/sessions — Embed Tokens"
 sidebarTitle: "Embed sessions"
-description: "Mint short-lived embed tokens server-to-server to embed the white-label Chat and Connect microfrontends into your own SaaS."
+description: "Mint short-lived embed tokens server-to-server to embed the Chat and Connect microfrontends into your own SaaS."
 mode: "wide"
 ---
 
 # Embedding microfrontends — embed tokens
 
-Pilot Status lets a tenant **embed two microfrontends** into their own SaaS, **white-label**, via a hosted iframe \+ a tiny JS SDK. Your customers stay inside **your** product and see **your** brand.
+Pilot Status lets a tenant **embed two microfrontends** into their own SaaS, via a hosted iframe \+ a tiny JS SDK. Your customers stay inside **your** product. The connection page uses **your** brand; the chat uses the standard look.
 
 <Tip title="Use as a starting point">
   The smallest possible integration is a single static HTML page, with no build step and no framework. Your backend calls `POST /v1/embed/sessions` once per surface (`chat` and `connect`) and hands the page the returned `token`. The page loads `https://pilotstatus.com.br/embed.js` and mounts each surface with its token. The SDK keeps the token in memory, never in a URL. Start from that and move session creation into your own server route.
@@ -52,11 +52,11 @@ curl -X POST "https://pilotstatus.com.br/v1/embed/sessions" \
 </ParamField>
 
 <ParamField body="allowedOrigins" type="string[]" required>
-  1 to 20 exact origins allowed to frame the embed — `scheme://host[:port]`, `http` or `https`, no path, query or fragment — e.g. `["https://app.tenant.com"]`. A trailing `/` is dropped, the value is lowercased and duplicates are removed.
+  1 to 20 exact origins of the pages where you mount the embed — `scheme://host[:port]`, `http` or `https`, no path, query or fragment — e.g. `["https://app.tenant.com"]`. A trailing `/` is dropped, the value is lowercased and duplicates are removed. The format is validated when the session is created, and the list is kept in the session.
 </ParamField>
 
 <ParamField body="brandingOverride" type="object">
-  Optional per-session branding override (see White-label below).
+  Optional. Accepted and kept in the session, but today it does not change how the chat looks (see White-label below).
 </ParamField>
 
 <ParamField body="ttlSeconds" type="integer">
@@ -149,9 +149,11 @@ PilotStatus.chat.mount("#inbox", { token: EMBED_TOKEN });
 
 - **Mint tokens server-side.** Never expose your `ps_` key in the browser — only your backend calls `POST /v1/embed/sessions` (and `POST /v1/numbers/remote-pairing`).
 - **Tokens are short-lived** (chat 15 min / connect 30 min by default) and refresh on a sliding window.
-- **`allowedOrigins`** binds which sites may frame the embed (exact origins, min 1).
+- **`allowedOrigins`** states the sites where you mount the embed (exact origins, min 1). Today the format is validated and the list is kept in the session. Access is given by the token: hand it only to the right user's page.
 - An embed token is **hard-scoped** to its `whatsappNumberIds` — it can only act on those numbers.
 
 ## White-label
 
-The embed reuses the tenant's existing branding configured in the dashboard **Branding/Marca** tab — logo, primary/background colors, company name, and the "hide Pilot Status" toggle (see [Connect page branding](/api/branding)). You can additionally pass an optional `brandingOverride` object on `POST /v1/embed/sessions` to override branding for **just that session**.
+The **connection page** uses the branding configured in the dashboard **Branding** tab (logo, primary/background colors, company name, and the "hide Pilot Status" toggle; see [Connect page branding](/api/branding)) and the optional `branding` field of the connection link ([`POST /v1/numbers/remote-pairing`](/api/numbers/remote-pairing)).
+
+The **chat** uses the standard look, light or dark, and does not apply the branding. `brandingOverride` is accepted and kept in the session, but today it does not change how the chat looks.

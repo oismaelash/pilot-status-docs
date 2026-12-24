@@ -1,17 +1,17 @@
 ---
 title: "Incorpore a Caixa de Entrada do Chat"
 sidebarTitle: "Incorporar Chat"
-description: "Incorpore a caixa de entrada white-label do WhatsApp no seu próprio SaaS via iframe e o SDK @pilot-status/embed, com tokens de sessão escopados e de curta duração."
+description: "Incorpore a caixa de entrada do WhatsApp no seu próprio SaaS via iframe e o SDK @pilot-status/embed, com tokens de sessão escopados e de curta duração."
 mode: "wide"
 ---
 
-Incorpore a **caixa de entrada do WhatsApp (Chat)** do Pilot Status no seu próprio SaaS, white-label, por meio de um iframe hospedado mais o SDK `@pilot-status/embed`.
+Incorpore a **caixa de entrada do WhatsApp (Chat)** do Pilot Status no seu próprio SaaS, por meio de um iframe hospedado mais o SDK `@pilot-status/embed`. O chat usa o visual padrão, claro ou escuro (`theme`); a [página de conexão](/pt-BR/integrations/embed-connect) usa a sua marca.
 
 ## Pré-requisitos compartilhados (Chat \+ Connect)
 
 1. **Chave de API do tenant** (`ps_`, com escopo de tenant) — gerada em **Chaves do workspace** (`/workspace-api-keys`). Ela **nunca** sai do seu backend. (Uma chave com escopo de número só pode incorporar o próprio número.)
 2. **SDK** — `<script src="https://pilotstatus.com.br/embed.js">` ou `npm i @pilot-status/embed`; chame `PilotStatus.init()`.
-3. **`allowedOrigins`** — ao emitir o token do Chat, liste as origens exatas (`scheme://host[:port]`, 1–20) autorizadas a incorporar.
+3. **`allowedOrigins`** — ao emitir o token do Chat, liste as origens exatas (`scheme://host[:port]`, 1–20) das páginas em que você monta o embed.
 4. **Token por superfície** — o Chat usa `POST /v1/embed/sessions` (`surface: "chat"`, um JWT de curta duração mantido em memória). O Connect usa `POST /v1/numbers/remote-pairing` (um token de pareamento na URL — veja [Incorpore a Página de Connect](/pt-BR/integrations/embed-connect)).
 5. **Renovação** — o TTL do token do Chat é de 15 min com uma janela de atualização deslizante; ao expirar por completo, o SDK chama `onSessionExpired`.
 
@@ -44,17 +44,21 @@ Incorpore a **caixa de entrada do WhatsApp (Chat)** do Pilot Status no seu próp
     <div id="inbox"></div>
     <script>
       PilotStatus.init();
-      const { token } = await fetch("/api/my-saas/embed-token").then(r => r.json());
-      const chat = PilotStatus.chat.mount("#inbox", {
-        token, locale: "en", theme: "light",
-        onUnreadCount: (n) => {},
-        onConversationOpened: (id) => {},
-        onSessionExpired: async () => {
-          const { token: t } = await fetch("/api/my-saas/embed-token").then(r => r.json());
-          chat.destroy();
-          PilotStatus.chat.mount("#inbox", { token: t, locale: "en" });
-        },
-      });
+
+      let chat;
+      async function mountChat() {
+        const { token } = await fetch("/api/my-saas/embed-token").then((r) => r.json());
+        chat?.destroy();
+        chat = PilotStatus.chat.mount("#inbox", {
+          token,
+          locale: "pt",
+          theme: "light",
+          onUnreadCount: (n) => {},
+          onConversationOpened: (id) => {},
+          onSessionExpired: mountChat,
+        });
+      }
+      mountChat();
       // chat.setTheme("dark"); chat.setLocale("pt"); chat.destroy();
     </script>
     ```
@@ -72,7 +76,7 @@ A partir do `@pilot-status/embed` **0.3.0** o iframe do chat tem **altura fixa**
 ```html
 <div id="inbox" style="height: 70vh"></div>
 <script>
-  PilotStatus.chat.mount("#inbox", { token, height: "100%" });
+  PilotStatus.chat.mount("#inbox", { token: EMBED_TOKEN, height: "100%" });
 </script>
 ```
 
@@ -105,7 +109,8 @@ Envelope: `{ source: "pilot-status-embed", v: 1, type, payload }`. Mensagens sem
 
 - A `x-api-key` fica **apenas** no seu backend; o navegador só manipula o JWT de curta duração.
 - O JWT tem **escopo rígido** para os seus `whatsappNumberIds` — as rotas do chat reverificam a cada requisição (defesa em profundidade).
-- Token apenas em memória, TTL de ~15 min com atualização deslizante; `allowedOrigins` fixa quem pode incorporar; a origem do postMessage é validada em ambos os lados.
+- Token apenas em memória, TTL de ~15 min com atualização deslizante; a origem do postMessage é validada em ambos os lados.
+- `allowedOrigins` informa em quais sites você monta o embed. Hoje o formato é validado e a lista fica guardada na sessão. O acesso é dado pelo token: entregue-o só à página do usuário certo.
 
 ## Relacionados
 

@@ -1,13 +1,13 @@
 ---
 title: "POST /v1/embed/sessions — Tokens de Embed"
 sidebarTitle: "Sessões de embed"
-description: "Gere tokens de embed de curta duração servidor-a-servidor para incorporar os microfrontends white-label de Chat e Connect no seu próprio SaaS."
+description: "Gere tokens de embed de curta duração servidor-a-servidor para incorporar os microfrontends de Chat e Connect no seu próprio SaaS."
 mode: "wide"
 ---
 
 # Incorporando microfrontends — tokens de embed
 
-O Pilot Status permite que um tenant **incorpore dois microfrontends** no seu próprio SaaS, em **white-label**, por meio de um iframe hospedado \+ um pequeno JS SDK. Seus clientes permanecem dentro do **seu** produto e veem a **sua** marca.
+O Pilot Status permite que um tenant **incorpore dois microfrontends** no seu próprio SaaS, por meio de um iframe hospedado \+ um pequeno JS SDK. Seus clientes permanecem dentro do **seu** produto. A página de conexão usa a **sua** marca; o chat usa o visual padrão.
 
 <Tip title="Use como base">
   A menor integração possível é uma única página HTML estática, sem etapa de build e sem framework. Seu backend chama `POST /v1/embed/sessions` uma vez por superfície (`chat` e `connect`) e entrega à página o `token` devolvido. A página carrega `https://pilotstatus.com.br/embed.js` e monta cada superfície com o seu token. O SDK guarda o token em memória, nunca na URL. Comece por aí e leve a criação da sessão para uma rota do seu servidor.
@@ -52,11 +52,11 @@ curl -X POST "https://pilotstatus.com.br/v1/embed/sessions" \
 </ParamField>
 
 <ParamField body="allowedOrigins" type="string[]" required>
-  De 1 a 20 origens exatas autorizadas a enquadrar o embed — `scheme://host[:port]`, `http` ou `https`, sem caminho, query ou fragmento — ex. `["https://app.tenant.com"]`. Uma `/` final é removida, o valor vai para minúsculas e duplicatas são descartadas.
+  De 1 a 20 origens exatas das páginas em que você monta o embed — `scheme://host[:port]`, `http` ou `https`, sem caminho, query ou fragmento — ex. `["https://app.tenant.com"]`. Uma `/` final é removida, o valor vai para minúsculas e duplicatas são descartadas. O formato é validado na criação da sessão, e a lista fica guardada na sessão.
 </ParamField>
 
 <ParamField body="brandingOverride" type="object">
-  Override opcional de branding por sessão (veja White-label abaixo).
+  Opcional. Aceito e guardado na sessão, mas hoje não muda o visual do chat (veja White-label abaixo).
 </ParamField>
 
 <ParamField body="ttlSeconds" type="integer">
@@ -149,9 +149,11 @@ PilotStatus.chat.mount("#inbox", { token: EMBED_TOKEN });
 
 - **Gere tokens no servidor.** Nunca exponha sua chave `ps_` no navegador — apenas seu backend chama `POST /v1/embed/sessions` (e `POST /v1/numbers/remote-pairing`).
 - **Tokens são de curta duração** (chat 15 min / connect 30 min por padrão) e renovam em uma janela deslizante.
-- **`allowedOrigins`** vincula quais sites podem enquadrar o embed (origens exatas, mín. 1).
+- **`allowedOrigins`** informa em quais sites você monta o embed (origens exatas, mín. 1). Hoje o formato é validado e a lista fica guardada na sessão. O acesso é dado pelo token: entregue-o só à página do usuário certo.
 - Um token de embed tem **escopo rígido** para seus `whatsappNumberIds` — ele só pode atuar sobre esses números.
 
 ## White-label
 
-O embed reutiliza o branding existente do tenant configurado na aba **Branding/Marca** do dashboard — logo, cores primária/de fundo, nome da empresa e o toggle "ocultar Pilot Status" (veja [Branding da página Connect](/pt-BR/api/branding)). Você pode adicionalmente passar um objeto `brandingOverride` opcional em `POST /v1/embed/sessions` para sobrescrever o branding **apenas para aquela sessão**.
+A **página de conexão** usa a marca configurada na aba **Marca** do dashboard (logo, cores primária/de fundo, nome da empresa e o botão "ocultar Pilot Status"; veja [Branding da página Connect](/pt-BR/api/branding)) e o campo `branding` opcional do link de conexão ([`POST /v1/numbers/remote-pairing`](/pt-BR/api/numbers/remote-pairing)).
+
+O **chat** usa o visual padrão, claro ou escuro, e não aplica a marca. O `brandingOverride` é aceito e guardado na sessão, mas hoje não muda o visual do chat.
