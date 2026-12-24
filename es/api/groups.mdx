@@ -64,7 +64,7 @@ Devuelve `{ "groups": [ { "id": "…@g.us", "name": "…" } ] }` para el número
 
 - Los arreglos `participants` necesitan **al menos una** entrada.
 - Un objeto de participante es `{ wa_id, user_id?, role? }`: `wa_id` es el teléfono en dígitos E.164 (en números no oficiales puede ser el JID del participante), `user_id` es el Business-Scoped User ID de Meta cuando está presente, y `role` es `"admin"` o `"member"` cuando el proveedor lo informa.
-- En un **número QR Code**, `GET /v1/groups/{groupId}` devuelve cada participante como `{ participantId, phone, name, isAdmin, isSuperAdmin }`: `participantId` es el id opaco y estable del contacto (el mismo valor que `participantId` en conversaciones, contactos y webhooks), `phone` es el teléfono en dígitos E.164 o `null` cuando se desconoce, `name` es el nombre o `null`, e `isAdmin` / `isSuperAdmin` son booleanos. En un **número oficial**, los participantes mantienen el formato `{ wa_id, user_id, role }`.
+- En un **número QR Code**, `GET /v1/groups/{groupId}` devuelve cada participante como `{ participantId, phone, name, isAdmin, isSuperAdmin }`: `participantId` es el id opaco y estable del contacto (el mismo valor que `participantId` en conversaciones, contactos y webhooks), `phone` es el teléfono en E.164 con el `+` inicial, o `null` cuando se desconoce, `name` es el nombre o `null` (consulta [Nombres y fotos de los participantes](#nombres-y-fotos-de-los-participantes)), e `isAdmin` / `isSuperAdmin` son booleanos. En un **número oficial**, los participantes mantienen el formato `{ wa_id, user_id, role }`.
 - `affected` lista los participantes que el proveedor confirmó. En números no oficiales, repite los participantes que enviaste.
 - En un **número QR Code** cuyo motor lo informa, las llamadas de agregar, eliminar, promover y degradar también devuelven `participants`: el resultado por número, como `{ number, status }` (`number` son los dígitos tal como los enviaste). Se omite en **números oficiales**: el endpoint de participantes de Meta no devuelve un resultado por número.
 
@@ -157,7 +157,7 @@ En un número QR Code:
   "id": "120363123456789012@g.us",
   "subject": "Sales Team",
   "participants": [
-    { "participantId": "190000000000001", "phone": "5511999999999", "name": "Alice", "isAdmin": true, "isSuperAdmin": true },
+    { "participantId": "190000000000001", "phone": "+5511999999999", "name": "Alice", "isAdmin": true, "isSuperAdmin": true },
     { "participantId": "190000000000002", "phone": null, "name": null, "isAdmin": false, "isSuperAdmin": false }
   ]
 }
@@ -185,7 +185,18 @@ Cuando el grupo no se puede consultar en WhatsApp en un número QR Code, el endp
 }
 ```
 
-En números no oficiales, la información del grupo pasa por una caché compartida que retrocede cuando el proveedor tiene problemas. Mientras retrocede, el endpoint responde **503** `GROUP_INFO_TEMPORARILY_UNAVAILABLE` con `retryAfterSeconds` en el cuerpo y un encabezado `Retry-After`.
+### Nombres y fotos de los participantes
+
+En un número QR Code, el `name` de un participante es `null` la mayoría de las veces: WhatsApp no envía nombres en la lista de participantes, así que el campo solo viene completo cuando Pilot Status ya conoce el nombre del contacto. Para consultar un participante, usa las rutas de contacto con su `phone`, o con su `participantId` cuando `phone` es `null`:
+
+- [`GET /v1/numbers/{id}/contacts/{phone}`](/es/api/numbers/contacts#obtener-un-contacto) para el nombre, cuando el número lo tiene;
+- [`GET /v1/numbers/{id}/contacts/{phone}/picture`](/es/api/numbers/contacts#foto-de-perfil) para la foto.
+
+### Límite de lectura
+
+`GET /v1/groups/{groupId}` lee de WhatsApp **como máximo 10 grupos por minuto por número QR**. Un grupo leído en los últimos 10 minutos se responde desde la caché y no cuenta. Otras lecturas de información de grupos en el mismo número, como abrir un grupo en el Chat del panel, comparten este límite.
+
+Por encima del límite, o durante un tiempo después de que falla una lectura, se devuelve una copia de la última hora, cuando existe. Sin copia, el endpoint responde **503** `GROUP_INFO_TEMPORARILY_UNAVAILABLE` con `retryAfterSeconds` en el cuerpo y un encabezado `Retry-After`: espera esa cantidad de segundos antes de volver a intentarlo.
 
 ## Obtener `groupId`
 
@@ -214,7 +225,7 @@ Los errores de validación responden `400` con `{ "error": "Validation failed | 
 | `502` | `GROUP_INFO_UNAVAILABLE` | Solo `GET /v1/groups/{groupId}`, números QR Code, a partir del 14/12/2026 (antes: `200` con la lista `participants` vacía): no se pudo consultar el grupo en WhatsApp; reintenta más tarde. |
 | `502` | `GROUP_JOIN_FAILED` | Solo en `POST /v1/groups/join`: WhatsApp no pudo unirte al grupo o respondió con una respuesta inválida. |
 | `503` | `WHATSAPP_SESSION_KEY_MISSING` | La clave de sesión del número no está configurada. |
-| `503` | `GROUP_INFO_TEMPORARILY_UNAVAILABLE` | Solo `GET /v1/groups/{groupId}`: reintenta después de `Retry-After` segundos. |
+| `503` | `GROUP_INFO_TEMPORARILY_UNAVAILABLE` | Solo `GET /v1/groups/{groupId}`, números QR Code: [límite de lectura](#límite-de-lectura) alcanzado, o falló una lectura reciente. Espera `retryAfterSeconds` antes de volver a intentarlo. |
 | `503` | `WHATSAPP_GROUPS_UPSTREAM_TIMEOUT` | Solo `GET /v1/groups`: timeout del proveedor y sin lista de las últimas 24 horas. |
 | `504` | `GROUP_CREATE_TIMEOUT` | Solo en `POST /v1/groups`: WhatsApp no confirmó el grupo a tiempo (puede tardar hasta ~90 s). El grupo **puede haberse creado**: revisa tu lista de grupos antes de intentarlo de nuevo, o podrías crear un duplicado. Usa un timeout de cliente superior a 90 s en esta llamada. |
 | `504` | `GROUP_JOIN_TIMEOUT` | Solo en `POST /v1/groups/join`: WhatsApp no confirmó la entrada a tiempo (puede tardar hasta ~90 s). Revisa `GET /v1/groups` antes de reintentar. |

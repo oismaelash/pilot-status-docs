@@ -19,22 +19,23 @@ Every path you currently call on your Evolution V2 server appends to this base U
 
 ## Authentication
 
+This layer is for an instance you **migrated** in the dashboard (**Numbers → Connect → Migrate**): your code keeps calling it with the name and token it already had. A number connected directly by QR code, or an official number, uses the [native API](/api/overview) with a `ps_` key.
+
 Keep sending the **instance token** in the `apikey` header, exactly as Evolution V2 expects:
 
 ```text
 apikey: YOUR_INSTANCE_TOKEN
 ```
 
-The layer does **not** take a Pilot Status `ps_` API key. The instance comes from the `{instance}` path segment, and `apikey` has to be one of **that** instance's tokens:
-
-- the token of the Evolution V2 instance you **migrated** in the dashboard (**Numbers → Connect → Migrate**, where you enter the old instance name and token) — so neither the instance name nor the token in your code changes; or
-- the Pilot Status instance's own token.
+The layer does **not** take a Pilot Status `ps_` API key. The instance comes from the `{instance}` path segment, and `apikey` has to be the token of **that** instance: the one you entered as the old instance token when you migrated it.
 
 An unknown instance, or a token that does not belong to it, answers `404` `{ "status": 404, "error": "Not Found", "message": "Instance not found" }`. A request with no `apikey` answers `401`. `Authorization: Bearer` and `x-api-key` are not read.
 
+For groups, the native API also answers for a migrated number: [`GET /v1/groups/{groupId}`](/api/groups) for the participants, [`GET /v1/numbers/{id}/contacts/{phone}`](/api/numbers/contacts#get-one-contact) for a contact's name, and [`GET /v1/numbers/{id}/contacts/{phone}/picture`](/api/numbers/contacts#profile-picture) for the photo.
+
 ## Supported operations
 
-Every operation below is accepted in Evolution V2 format and executed against your Pilot Status number. In each path, `{instance}` is the **last path segment** and is the instance name — the name of the instance you migrated, or the Pilot Status instance name (see [Instance name mapping](#instance-name-mapping)). Send and message operations are load-balanced across the number's connected instances (`sendReaction` is the exception — it is not balanced). Any path that is not in this catalog returns **404**; global (server-wide) paths return **403** — see [Blocked (global)](#blocked-global) below.
+Every operation below is accepted in Evolution V2 format and executed against your Pilot Status number. In each path, `{instance}` is the **last path segment** and is the name of the instance you migrated (see [Instance name mapping](#instance-name-mapping)). Send and message operations are load-balanced across the number's connected instances (`sendReaction` is the exception — it is not balanced). Any path that is not in this catalog returns **404**; global (server-wide) paths return **403** — see [Blocked (global)](#blocked-global) below.
 
 ### Instance
 
@@ -1405,10 +1406,7 @@ Replace `MyInstance` with your instance name — see below.
 
 ## Instance name mapping
 
-In Evolution V2, each instance represents a WhatsApp connection identified by a name. The layer reads that name from the **last path segment** and resolves it, in this order:
-
-1. the **old instance name** you entered when you migrated the instance in the dashboard (**Numbers → Connect → Migrate**) — so the paths your code already calls keep working unchanged;
-2. otherwise, the Pilot Status **instance name** of the connection.
+In Evolution V2, each instance represents a WhatsApp connection identified by a name. The layer reads that name from the **last path segment**: it is the **old instance name** you entered when you migrated the instance in the dashboard (**Numbers → Connect → Migrate**), so the paths your code already calls keep working unchanged. A number that was not migrated uses the [native API](/api/overview).
 
 It is **not** the display name you gave the number. For example, if you migrated an instance called `SupportLine`, your requests keep using:
 
@@ -1416,7 +1414,7 @@ It is **not** the display name you gave the number. For example, if you migrated
 POST /message/sendText/SupportLine
 ```
 
-with that instance's token in `apikey`. If you have multiple numbers, each one is its own instance, with its own name and token — consistent with how Evolution V2 manages multiple instances.
+with that instance's token in `apikey`. If you migrated multiple numbers, each one is its own instance, with its own name and token — consistent with how Evolution V2 manages multiple instances.
 
 <Note>
   For new projects, consider using the native Pilot Status API — it provides full access to all features including official Meta integration and advanced analytics.
