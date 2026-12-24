@@ -25,7 +25,7 @@ Todas las claves usan el prefijo `ps_`. Las claves creadas a partir del 2026-10-
 | **Limitada al tenant** (clave de workspace) | El tenant (sin número): gestión a nivel de cuenta: `/v1/numbers/*`, `/v1/remote-pairing/*`, `/v1/api-keys`, `/v1/branding`, `/v1/webhooks/*`, `/v1/subscription/*`, `/v1/billing/*`. También actúa sobre cualquier número con `x-whatsapp-number-id`. | Panel → **Workspace keys** (`/workspace-api-keys`) |
 | **Clave de cuenta** | Tú, el usuario: cualquier workspace del que seas miembro, elegido con `x-workspace-id`, con tu rol en él | Panel → **Profile** → pestaña **API** |
 
-**No hay subclaves** (ni padre/hijo). Cada número de WhatsApp tiene una clave **predeterminada**, que se **regenera**, nunca se crea de nuevo, y puede tener claves **con nombre** junto a ella (hasta 20 claves activas por número, contando la predeterminada), creadas en la misma página en **Number keys** o [por la API](/es/api/number-api-keys). Un workspace tiene una clave de workspace **principal** y puede agregar claves **con nombre** (consulta [Claves de workspace](/es/concepts/key-types#claves-de-workspace)).
+**No hay subclaves** (ni padre/hijo). Cada número de WhatsApp tiene una clave **predeterminada**, que se **regenera**, nunca se crea de nuevo, y puede tener claves **con nombre** junto a ella (hasta 20 claves activas por número, contando la predeterminada), creadas en la misma página en **Claves del número** o [por la API](/es/api/number-api-keys). Un workspace tiene una clave de workspace **principal** y puede agregar claves **con nombre** (consulta [Claves de workspace](/es/concepts/key-types#claves-de-workspace)).
 
 Una clave limitada al tenant en un endpoint de acción por número recibe **403 `TENANT_SCOPE_NOT_ALLOWED`**; una clave limitada a un número en un endpoint exclusivo del tenant recibe **403 `NUMBER_SCOPE_NOT_ALLOWED`**. Una clave limitada a un número que intenta crear un número (`POST /v1/numbers`, `/v1/numbers/meta`, `/v1/numbers/remote-pairing`) recibe **403 `NUMBER_KEY_CANNOT_CREATE_NUMBER`**: usa una clave de workspace o una clave de cuenta.
 
@@ -35,7 +35,7 @@ Una clave limitada al tenant en un endpoint de acción por número recibe **403 
 Una clave limitada a un número recibe **403 `NUMBER_SCOPE_NOT_ALLOWED`**. Con una clave de cuenta (`x-workspace-id`), requiere el rol **Owner**, ya que devuelve claves en texto plano; regenerar la clave de un número (`POST`) requiere **Owner o Admin**. Con un token OAuth/MCP, ambos requieren el rol **Owner**, verificado en cada llamada, y cada una queda registrada en el log de auditoría ([detalles](/es/integrations/mcp-server#secretos-y-api-keys-por-oauth)); cualquier otro rol recibe **403 `OAUTH_SECRET_REQUIRES_OWNER`**. Si ese registro de auditoría no se puede escribir, no se revela ni se rota nada y la respuesta es **500 `OAUTH_SECRET_AUDIT_UNAVAILABLE`**: vuelve a intentarlo. Un token OAuth autorizado solo para números específicos recibe **403 `NUMBER_SCOPE_NOT_ALLOWED`**. Las claves de workspace no se listan aquí. Devuelve un **arreglo plano y ligero, un elemento por número**, con `numberId`, `number`, `displayName`, `keyId`, `keyLast4`, además del valor real utilizable (`key`, `revealable: true`). Las claves heredadas vuelven con `key: null` y `revealable: false`: regenera ese número para obtener un valor utilizable.
 
 <Note>
-  **Una entrada por número: la clave creada más recientemente.** Un número puede tener más de una clave, y el listado ahora las colapsa en la más nueva en lugar de devolver una fila por clave. Las claves más antiguas **no** se revocan: siguen autenticando, solo dejan de listarse. Las claves sin número asociado se siguen listando individualmente.
+  **Una entrada por número: su clave predeterminada.** Un número también puede tener claves con nombre, que no se listan aquí pero siguen autenticando: lístalas con [`GET /v1/numbers/{numberId}/api-keys`](/es/api/number-api-keys). Las claves sin número asociado se siguen listando individualmente.
 </Note>
 
 ```bash
@@ -52,7 +52,7 @@ curl "https://pilotstatus.com.br/v1/api-keys" \
 
 ## POST /v1/api-keys: regenerar la clave de un número (solo limitadas al tenant)
 
-Envía el número destino en `whatsappNumberId`: su clave predeterminada anterior se **rota/invalida** y la nueva `key` en bruto se devuelve **una sola vez**. No existe "crear otra clave": cada número tiene exactamente una clave predeterminada. Número desconocido → **404 `NUMBER_NOT_FOUND`**. Un `whatsappNumberId` ausente o vacío → **400** `{ "error": "Validation error", "details": … }`. Acepta el id del número o su instance id de `GET /v1/numbers`. La respuesta es `200`. Un cuerpo que no es JSON válido → **400 `INVALID_BODY`**, y no se rota ninguna clave ([Cuerpo JSON mal formado](/es/api/overview#cuerpo-json-mal-formado)).
+Envía el número destino en `whatsappNumberId`: su clave predeterminada anterior se **rota/invalida** y la nueva `key` en bruto se devuelve **una sola vez**. Solo cambia la clave predeterminada: las [claves con nombre](/es/api/number-api-keys) del número siguen funcionando. Número desconocido → **404 `NUMBER_NOT_FOUND`**. Un `whatsappNumberId` ausente o vacío → **400** `{ "error": "Validation error", "details": … }`. Acepta el id del número o su instance id de `GET /v1/numbers`. La respuesta es `200`. Un cuerpo que no es JSON válido → **400 `INVALID_BODY`**, y no se rota ninguna clave ([Cuerpo JSON mal formado](/es/api/overview#cuerpo-json-mal-formado)).
 
 ```bash
 curl -X POST "https://pilotstatus.com.br/v1/api-keys" \
@@ -73,7 +73,7 @@ curl -X POST "https://pilotstatus.com.br/v1/api-keys" \
 ```
 
 <Warning>
-  La regeneración **rota** la única clave predeterminada del número elegido: la clave anterior deja de funcionar de inmediato. Si el número está conectado a una bandeja nativa de Chatwoot y la nueva clave no se puede enviar a ella, las claves anteriores se dejan válidas a propósito para que la bandeja no se rompa: así es como un número termina teniendo más de una clave funcional. La clave completa en bruto se muestra solo una vez en la respuesta: guárdala ahora.
+  La regeneración **rota** la clave predeterminada del número elegido: la clave predeterminada anterior deja de funcionar de inmediato. Si el número está conectado a una bandeja nativa de Chatwoot y la nueva clave no se puede enviar a ella, la clave predeterminada anterior se deja válida a propósito, como clave con nombre, para que la bandeja no se rompa. La clave completa en bruto se muestra solo una vez en la respuesta: guárdala ahora.
 </Warning>
 
 ## POST /v1/api-keys/regenerate: rotar la propia clave de quien llama
