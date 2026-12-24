@@ -39,7 +39,7 @@ If the address is **not** `app.chatwoot.com`, a notice says it looks like a self
 
 Buttons:
 
-- **Test credentials**: a dry run. It checks the values against your Chatwoot **without creating or changing anything**. You get a checklist with two lines, green or red: whether the account accepted the credentials, and whether the token can access the account. The two line labels are shown in Portuguese (*Credenciais aceitas pela conta*, *Permissão de acesso à conta*). When everything passes: **All good — you can connect.** Editing any field clears the result. If you leave the token blank and the number already has a stored token, the test uses the stored one.
+- **Test credentials**: a dry run. It checks the values against your Chatwoot **without creating or changing anything**. You get a checklist with two lines, green or red: *Credentials accepted by the account* and *Access to the account*. When everything passes: **All good — you can connect.** Editing any field clears the result. If you leave the token blank and the number already has a stored token, the test uses the stored one.
 - **Connect Chatwoot**: creates the inbox in your Chatwoot and the webhook back to Pilot Status. You never paste a webhook URL by hand. The button is highlighted after a passing test, but you can click it without testing first.
 - **Advanced options** — *channel mode, native voice (most people don't need to touch this)*: opens the **Channel mode** selector (see below).
 
@@ -62,11 +62,11 @@ Messages you may see:
 
 The **Channel mode** selector (with a **Which one to choose?** guide of scenarios and warnings) has three options:
 
-- **Automatic (recommended)**: we pick the mode by number. Official goes native, non-official goes to the mirror.
+- **Automatic (recommended)**: always the API mirror (Model A), for official and unofficial numbers, on any Chatwoot, with nothing to set up in Meta or Chatwoot. An integration that already runs on a native inbox keeps it on reconnect.
 - **API mirror (Model A)**: Pilot Status mirrors messages and media into Chatwoot. Chat only. Works on a shared Chatwoot.
-- **Native WhatsApp Cloud (Model B)**: Chatwoot talks to Meta directly through the Pilot Status layer. Enables voice and calling. Requires a dedicated Chatwoot. This option is only offered when the number is eligible for a native inbox: official Meta numbers, or unofficial API numbers on the current QR code connection (voice only).
+- **Native WhatsApp Cloud (Model B, advanced)**: Chatwoot talks to Meta directly through the Pilot Status layer. Enables voice and calling. Requires a dedicated Chatwoot. This option is only offered when the number is eligible for a native inbox: official Meta numbers, or unofficial API numbers on the current QR code connection (voice only).
 
-On an unofficial number on the current QR code connection, **Automatic** always uses the API mirror: the native voice inbox is only created when you pick **Native WhatsApp Cloud** yourself. If the native inbox cannot be prepared (for example the number has no `ps_` API key), the connection falls back to an API mirror inbox.
+The native inbox is only created when you pick **Native WhatsApp Cloud** yourself, on official numbers too. If the native inbox cannot be prepared (for example the number has no `ps_` API key), the connection falls back to an API mirror inbox.
 
 The trade-offs are explained in [Channel mode: API mirror vs native Cloud](/integrations/chatwoot#channel-mode-api-mirror-vs-native-cloud).
 
@@ -118,7 +118,7 @@ A read-only block:
 
 ### Change channel mode
 
-**Change channel mode — now: …** shows the saved mode and the same selector. After you pick a different mode, the **Switch mode → …** button applies it. *Applies the new mode and reconnects. If the channel type changes (API mirror ↔ native WhatsApp Cloud), Chatwoot gets a new inbox and the old one stops receiving messages; open conversations don't migrate and history isn't copied on its own. If the channel type stays the same, the current inbox is kept.* For example, **Automatic** → **API mirror** on a non-official number keeps the existing inbox. To bring past messages into a new inbox, use **Sync history to Chatwoot**. Pick the mode before connecting when you can.
+**Change channel mode — now: …** shows the saved mode and the same selector. After you pick a different mode, the **Switch mode → …** button applies it. *Applies the new mode and reconnects. If the channel type changes (API mirror ↔ native WhatsApp Cloud), Chatwoot gets a new inbox and the old one stops receiving messages; open conversations don't migrate and history isn't copied on its own. If the channel type stays the same, the current inbox is kept.* For example, **Automatic** → **API mirror** keeps an existing mirror inbox. To bring past messages into a new inbox, use **Sync history to Chatwoot**. Pick the mode before connecting when you can.
 
 ### Sync history to Chatwoot
 
@@ -126,23 +126,19 @@ This card is shown while mirroring is **Active**, also when the integration is i
 
 The server refuses the sync, and the reason appears inline on the card, when:
 
-- the number is not a Meta number (*Only Meta numbers have importable history.*);
 - the number is not a coexistence number (*This number is not a coexistence number, so there is no stored history to send.*);
 - Chatwoot is not connected and enabled for the number (*Connect Chatwoot for this number before sending history.*);
 - the number does not store message content (*This number does not store content (RELAY_ONLY), so there is no history to send.*).
 
-These refusals come in Portuguese and English, separated by `/`.
+These refusals come in Portuguese and English, separated by `/`. On a QR Code number that cannot send its history, the card shows the reason instead of the button.
 
-Click **Sync** to open the **Sync history to Chatwoot?** dialog. It lists three things to expect:
+Click **Sync** to open the **Sync history to Chatwoot?** dialog. It says what goes: *We will send the conversations stored over the last 6 months*, the number of messages to send, and how many conversations are left out (groups, channels and contacts with no phone number). A number that keeps messages for fewer days ([Store for X days](/trust/data-retention)) sends only what it still has. Then it lists three things to expect:
 
 - Messages are inserted at import time, and the original date and time are prefixed into each message body.
 - Old media may not import (Meta references expire) and shows as "[mídia]".
 - Agents may get a burst of notifications, and conversations may reopen.
 
-Options in the dialog:
-
-- **Window**: **30 days** or **90 days**.
-- **Mark read when done**: on by default.
+One option in the dialog, **Mark read when done**, on by default: at the end, the conversations the sync touched are marked read and resolved. There is no period to choose: the dashboard always sends the last 6 months (180 days). To send only 30 or 90 days, use the [API](/integrations/chatwoot#send-history-to-chatwoot).
 
 Confirm with **Sync**. Only one sync runs per number at a time: if one is already running, the card simply follows it. While it runs, the card shows **Queued…** or **Syncing…**, a `done / total` counter, a progress bar and a **Cancel** button. When it finishes, you see one of these:
 
@@ -150,7 +146,7 @@ Confirm with **Sync**. Only one sync runs per number at a time: if one is alread
 - A summary like `N sent · N failed · N media expired`, plus the error and a **Try again** button.
 - **Canceled**, plus a **Try again** button. A canceled run shows no error line, also when it was canceled before it started.
 
-**Try again** starts a new run right away, without the dialog. It reuses the **window** of the run that ended (a 90-day run is retried as 90 days, even after a page reload). **Mark read when done** follows the dialog's current choice (on, after a reload). Running it again is safe: only messages that never landed are posted again.
+**Try again** starts a new run right away, without the dialog. It sends the last 6 months, like the first run. **Mark read when done** follows the dialog's current choice (on, after a reload). Running it again is safe: only messages that never landed are posted again.
 
 With a **native WhatsApp Cloud** inbox, the sync only replays messages you **received** (not the ones you sent), **Mark read when done** has no effect, and audio and sticker messages arrive without the date prefix.
 
