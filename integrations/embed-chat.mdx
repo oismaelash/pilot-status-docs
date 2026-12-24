@@ -1,17 +1,17 @@
 ---
 title: "Embed the Chat Inbox"
 sidebarTitle: "Embed Chat"
-description: "Embed the white-label WhatsApp inbox in your own SaaS via iframe and the @pilot-status/embed SDK, with short-lived scoped session tokens."
+description: "Embed the WhatsApp inbox in your own SaaS via iframe and the @pilot-status/embed SDK, with short-lived scoped session tokens."
 mode: "wide"
 ---
 
-Embed the Pilot Status **WhatsApp inbox (Chat)** in your own SaaS, white-label, via a hosted iframe plus the `@pilot-status/embed` SDK.
+Embed the Pilot Status **WhatsApp inbox (Chat)** in your own SaaS, via a hosted iframe plus the `@pilot-status/embed` SDK. The chat uses the standard look, light or dark (`theme`); the [connection page](/integrations/embed-connect) uses your brand.
 
 ## Shared prerequisites (Chat \+ Connect)
 
 1. **Tenant API key** (`ps_`, tenant-scoped) — generated in **Workspace keys** (`/workspace-api-keys`). It **never** leaves your backend. (A number-scoped key can only embed its own number.)
 2. **SDK** — `<script src="https://pilotstatus.com.br/embed.js">` or `npm i @pilot-status/embed`; call `PilotStatus.init()`.
-3. **`allowedOrigins`** — when minting the Chat token, list the exact origins (`scheme://host[:port]`, 1–20) allowed to embed.
+3. **`allowedOrigins`** — when minting the Chat token, list the exact origins (`scheme://host[:port]`, 1–20) of the pages where you mount the embed.
 4. **Token per surface** — Chat uses `POST /v1/embed/sessions` (`surface: "chat"`, a short-lived JWT kept in memory). Connect uses `POST /v1/numbers/remote-pairing` (a pairing token in the URL — see [Embed the Connect Page](/integrations/embed-connect)).
 5. **Renewal** — Chat token TTL is 15 min with a sliding refresh window; on full expiry the SDK calls `onSessionExpired`.
 
@@ -44,17 +44,21 @@ Embed the Pilot Status **WhatsApp inbox (Chat)** in your own SaaS, white-label, 
     <div id="inbox"></div>
     <script>
       PilotStatus.init();
-      const { token } = await fetch("/api/my-saas/embed-token").then(r => r.json());
-      const chat = PilotStatus.chat.mount("#inbox", {
-        token, locale: "en", theme: "light",
-        onUnreadCount: (n) => {},
-        onConversationOpened: (id) => {},
-        onSessionExpired: async () => {
-          const { token: t } = await fetch("/api/my-saas/embed-token").then(r => r.json());
-          chat.destroy();
-          PilotStatus.chat.mount("#inbox", { token: t, locale: "en" });
-        },
-      });
+
+      let chat;
+      async function mountChat() {
+        const { token } = await fetch("/api/my-saas/embed-token").then((r) => r.json());
+        chat?.destroy();
+        chat = PilotStatus.chat.mount("#inbox", {
+          token,
+          locale: "en",
+          theme: "light",
+          onUnreadCount: (n) => {},
+          onConversationOpened: (id) => {},
+          onSessionExpired: mountChat,
+        });
+      }
+      mountChat();
       // chat.setTheme("dark"); chat.setLocale("pt"); chat.destroy();
     </script>
     ```
@@ -72,7 +76,7 @@ Since `@pilot-status/embed` **0.3.0** the chat iframe has a **fixed height**: it
 ```html
 <div id="inbox" style="height: 70vh"></div>
 <script>
-  PilotStatus.chat.mount("#inbox", { token, height: "100%" });
+  PilotStatus.chat.mount("#inbox", { token: EMBED_TOKEN, height: "100%" });
 </script>
 ```
 
@@ -105,7 +109,8 @@ Envelope: `{ source: "pilot-status-embed", v: 1, type, payload }`. Messages with
 
 - `x-api-key` lives **only** on your backend; the browser only ever handles the short-lived JWT.
 - The JWT is **hard-scoped** to its `whatsappNumberIds` — the chat routes re-check on every request (defense in depth).
-- Token in memory only, ~15 min TTL with sliding refresh; `allowedOrigins` pins who may embed; postMessage origin is validated on both sides.
+- Token in memory only, ~15 min TTL with sliding refresh; postMessage origin is validated on both sides.
+- `allowedOrigins` states the sites where you mount the embed. Today the format is validated and the list is kept in the session. Access is given by the token: hand it only to the right user's page.
 
 ## Related
 

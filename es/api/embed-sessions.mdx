@@ -1,13 +1,13 @@
 ---
 title: "POST /v1/embed/sessions: tokens de embed"
 sidebarTitle: "Sesiones de embed"
-description: "Genera tokens de embed de corta duración, de servidor a servidor, para integrar los microfrontends white-label de Chat y Connect en tu propio SaaS."
+description: "Genera tokens de embed de corta duración, de servidor a servidor, para integrar los microfrontends de Chat y Connect en tu propio SaaS."
 mode: "wide"
 ---
 
 # Integración de microfrontends: tokens de embed
 
-Pilot Status permite que un tenant **integre dos microfrontends** en su propio SaaS, **white-label**, mediante un iframe alojado \+ un pequeño SDK de JS. Tus clientes se quedan dentro de **tu** producto y ven **tu** marca.
+Pilot Status permite que un tenant **integre dos microfrontends** en su propio SaaS, mediante un iframe alojado \+ un pequeño SDK de JS. Tus clientes se quedan dentro de **tu** producto. La página de conexión usa **tu** marca; el chat usa el aspecto estándar.
 
 <Tip title="Úsalo como base">
   La integración más pequeña posible es una sola página HTML estática, sin paso de build y sin framework. Tu backend llama a `POST /v1/embed/sessions` una vez por superficie (`chat` y `connect`) y le entrega a la página el `token` devuelto. La página carga `https://pilotstatus.com.br/embed.js` y monta cada superficie con su token. El SDK guarda el token en memoria, nunca en la URL. Empieza por ahí y lleva la creación de la sesión a una ruta de tu servidor.
@@ -52,11 +52,11 @@ curl -X POST "https://pilotstatus.com.br/v1/embed/sessions" \
 </ParamField>
 
 <ParamField body="allowedOrigins" type="string[]" required>
-  De 1 a 20 orígenes exactos autorizados a enmarcar el embed (`scheme://host[:port]`, `http` o `https`, sin path, query ni fragmento), por ejemplo `["https://app.tenant.com"]`. Se elimina una `/` final, el valor se pasa a minúsculas y se quitan los duplicados.
+  De 1 a 20 orígenes exactos de las páginas donde montas el embed (`scheme://host[:port]`, `http` o `https`, sin path, query ni fragmento), por ejemplo `["https://app.tenant.com"]`. Se elimina una `/` final, el valor se pasa a minúsculas y se quitan los duplicados. El formato se valida al crear la sesión, y la lista se guarda en la sesión.
 </ParamField>
 
 <ParamField body="brandingOverride" type="object">
-  Sobrescritura opcional de la marca por sesión (consulta White-label más abajo).
+  Opcional. Se acepta y se guarda en la sesión, pero hoy no cambia el aspecto del chat (consulta White-label más abajo).
 </ParamField>
 
 <ParamField body="ttlSeconds" type="integer">
@@ -149,9 +149,11 @@ PilotStatus.chat.mount("#inbox", { token: EMBED_TOKEN });
 
 - **Genera los tokens en el servidor.** Nunca expongas tu key `ps_` en el navegador: solo tu backend llama a `POST /v1/embed/sessions` (y a `POST /v1/numbers/remote-pairing`).
 - **Los tokens son de corta duración** (chat 15 min / connect 30 min por defecto) y se renuevan en una ventana deslizante.
-- **`allowedOrigins`** define qué sitios pueden enmarcar el embed (orígenes exactos, mínimo 1).
+- **`allowedOrigins`** indica en qué sitios montas el embed (orígenes exactos, mínimo 1). Hoy el formato se valida y la lista se guarda en la sesión. El acceso lo da el token: entrégalo solo a la página del usuario correcto.
 - Un token de embed tiene **alcance estricto** a sus `whatsappNumberIds`: solo puede actuar sobre esos números.
 
 ## White-label
 
-El embed reutiliza la marca existente del tenant configurada en la pestaña **Branding/Marca** del dashboard: logo, colores primario/de fondo, nombre de la empresa y el interruptor "ocultar Pilot Status" (consulta [Marca de la página Connect](/es/api/branding)). Además, puedes pasar un objeto opcional `brandingOverride` en `POST /v1/embed/sessions` para sobrescribir la marca **solo en esa sesión**.
+La **página de conexión** usa la marca configurada en la pestaña **Marca** del dashboard (logo, colores primario/de fondo, nombre de la empresa y el botón "ocultar Pilot Status"; consulta [Marca de la página Connect](/es/api/branding)) y el campo `branding` opcional del enlace de conexión ([`POST /v1/numbers/remote-pairing`](/es/api/numbers/remote-pairing)).
+
+El **chat** usa el aspecto estándar, claro u oscuro, y no aplica la marca. `brandingOverride` se acepta y se guarda en la sesión, pero hoy no cambia el aspecto del chat.
