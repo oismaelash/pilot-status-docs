@@ -19,7 +19,7 @@ Read the WhatsApp address book (agenda) of a **QR (unofficial) number**. Pilot S
 | `GET` | `/v1/numbers/{id}/contacts/{phone}` | One contact |
 | `GET` | `/v1/numbers/{id}/contacts/{phone}/picture` | The contact's profile picture |
 
-`{phone}` is E.164 with an optional `+` (URL-encode `+` as `%2B`), or a contact JID ending in `@s.whatsapp.net` or `@lid`. A group JID is refused with `400 INVALID_PHONE`.
+`{phone}` is E.164 with an optional `+` (URL-encode `+` as `%2B`), a `participantId`, or a contact JID ending in `@s.whatsapp.net` or `@lid`. Digits without `+` are read as a `participantId` when your workspace knows that id, and as a phone otherwise: send the `+` to be sure it is read as a phone. A group JID is refused with `400 INVALID_PHONE`.
 
 ## List contacts
 
@@ -48,12 +48,14 @@ curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts?search=ana&page=1&pa
     {
       "phone": "+5511999990000",
       "name": "Ana Souza",
-      "whatsappName": "Ana"
+      "whatsappName": "Ana",
+      "participantId": "190000000000001"
     },
     {
       "phone": "123456789012345@lid",
       "name": "Bruno",
-      "whatsappName": "Bruno"
+      "whatsappName": "Bruno",
+      "participantId": "123456789012345"
     }
   ],
   "total": 2,
@@ -73,6 +75,7 @@ Contacts are sorted by name (named contacts first), then phone. Contacts WhatsAp
 | `phone` | string | The number in E.164 or, when WhatsApp hasn't exposed the number yet, the identifier `<id>@lid`; treat it as opaque, or `null` if neither is known. |
 | `name` | string \| null | Best resolved name: full name, else first name, else business name, else the WhatsApp profile name. |
 | `whatsappName` | string \| null | Name the contact set on their own WhatsApp profile, or `null`. |
+| `participantId` | string \| null | Stable opaque id of the contact, the same as in webhooks, conversations and group participants, or `null` when unknown. The profile picture answer carries it too. |
 
 ## Get one contact
 
@@ -92,7 +95,8 @@ curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts/%2B5511999990000" \
   "contact": {
     "phone": "+5511999990000",
     "name": "Ana Souza",
-    "whatsappName": "Ana"
+    "whatsappName": "Ana",
+    "participantId": "190000000000001"
   },
   "inAddressBook": true
 }
@@ -108,6 +112,7 @@ curl "https://pilotstatus.com.br/v1/numbers/wn_abc/contacts/%2B5511999990000/pic
 ```json
 {
   "phone": "+5511999990000",
+  "participantId": "190000000000001",
   "url": "https://pps.whatsapp.net/v/t61.24694-24/123_n.jpg?oh=abc&oe=6750A1B2"
 }
 ```
@@ -152,7 +157,7 @@ Every error is `{ "error": "<English> | <Português>", "code": "..." }`.
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| 400 | `INVALID_PHONE` | `{phone}` is not E.164 nor a contact JID, or is a group JID. |
+| 400 | `INVALID_PHONE` | `{phone}` is not E.164, a `participantId` nor a contact JID, or is a group JID. |
 | 400 | `INVALID_PAGINATION` | Paging too deep (`page × pageSize` over 10000). |
 | 401 | — | Missing or invalid API key. |
 | 403 | `PERMISSION_DENIED` | Your role lacks `chat:read`. |
