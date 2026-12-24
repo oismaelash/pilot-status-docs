@@ -1,7 +1,7 @@
 ---
 title: "API Keys and Workspace Keys Screens in the Pilot Status Dashboard"
 sidebarTitle: "API keys"
-description: "The two key screens of the dashboard: API Keys (/api-keys), with each number's default key (ps_number_), and Workspace keys (/workspace-api-keys), with the primary workspace key and named keys — plus the workspace webhooks screen (/workspace-webhooks), whose signing secret is shown once. Every raw key is shown only once, when it is created or regenerated — the dashboard never shows it again, so a lost key is recovered by regenerating it. Also covers account keys (Profile → API), the panic revoke buttons and who can do what."
+description: "The two key screens of the dashboard: API Keys (/api-keys), with each number's default key and named keys (ps_number_), and Workspace keys (/workspace-api-keys), with the primary workspace key and named keys — plus the workspace webhooks screen (/workspace-webhooks), whose signing secret is shown once. Every raw key is shown only once, when it is created or regenerated — the dashboard never shows it again, so a lost key is recovered by regenerating it. Also covers account keys (Profile → API), the panic revoke buttons and who can do what."
 mode: "wide"
 ---
 
@@ -16,7 +16,7 @@ Pilot Status has three kinds of API key, and each one lives in a different place
 The sidebar shows two entries both called **API Keys**: the one in the **Selected Number** group is the per-number screen; the one in the **Workspace** group is the workspace keys screen. What each kind of key can do is explained in [Key types](/concepts/key-types).
 
 <Warning>
-  **Every raw key is shown once.** When you generate or regenerate any key — number, primary, named or account — the full value appears in a dialog a single time. After you close it, the dashboard shows only the prefix and the last four characters (`ps_number_••••••••3b5d`). Nobody, Pilot Status support included, can show it to you again. If you lost a key, **regenerate it** (number or primary key) or **revoke it and create another** (named or account key) — and update the integration that used the old one.
+  **Every raw key is shown once.** When you generate or regenerate any key — number, primary, named or account — the full value appears in a dialog a single time. After you close it, the dashboard shows only the prefix and the last four characters (`ps_number_••••••••3b5d`). Nobody, Pilot Status support included, can show it to you again. If you lost a key, **regenerate it** (default number key or primary key) or **revoke it and create another** (named or account key) — and update the integration that used the old one.
 </Warning>
 
 ## Who can use these screens
@@ -27,6 +27,7 @@ The sidebar shows two entries both called **API Keys**: the one in the **Selecte
 | Generate / regenerate a **number's** default key (`apikeys:rotate`) | ✅ | ✅ | — | — |
 | Generate / regenerate the **primary** workspace key (`apikeys:reveal`) | ✅ | — | — | — |
 | Create / revoke **named** workspace keys | ✅ | ✅ | — | — |
+| Create / rename / revoke **named** number keys, and block destructive operations on a key (`apikeys:rotate`) | ✅ | ✅ | — | — |
 | Panic revoke buttons | ✅ | ✅ | — | — |
 | **Webhooks** screen of the workspace (`/workspace-webhooks`, `phone_lines:webhooks`) | ✅ | ✅ | — | — |
 | Create / revoke your own **account keys** (Profile → API) | ✅ | ✅ | ✅ | ✅ |
@@ -35,11 +36,11 @@ Agents and Analysts do not see either **API Keys** entry in the sidebar. An Admi
 
 ---
 
-## API Keys (`/api-keys`) — the number's default key
+## API Keys (`/api-keys`) — the number's keys
 
-Title **API Keys**, subtitle _"Manage your API access keys"_. The screen is about **the number selected in the header**: switch numbers in the header to manage another number's key. With no number selected it says _"Select a number in the header to manage its API key."_
+Title **API Keys**, subtitle _"Manage your API access keys"_. The screen is about **the number selected in the header**: switch numbers in the header to manage another number's keys. With no number selected it says _"Select a number in the header to manage its API key."_
 
-Each number has **one default key**, scoped to that number — there is no "create another key" for a number, only regenerate. The info card **Number default key** says so: _"Each number has a single default API key, scoped to this number. Regenerating replaces the previous key."_
+Each number has **one default key**, which you regenerate, and can have several **[named keys](#number-keys)** next to it, one per integration. All of them are scoped to that number. The info card **Number default key** says: _"Each number has a default API key, scoped to this number. Regenerating replaces only the default key; named keys keep working."_
 
 ### What you see
 
@@ -57,14 +58,25 @@ The Pilot Status test number cannot have a key: _"Test number: select one of you
 ### Generate or regenerate the key
 
 1. Click **Generate API key** (or **Regenerate API key**).
-2. Confirm the browser prompt — _"Are you sure? Regenerating immediately invalidates the current key."_ (for a number with no key yet: _"Do you want to generate an API key for this number?"_).
+2. Confirm. The dialog **Regenerate this number's API key?** warns _"Regenerating immediately invalidates the current key."_ (for a number with no key yet, the browser asks _"Do you want to generate an API key for this number?"_).
 3. The **API Key created** dialog shows the full key with a copy button and the warning _"Warning: for security, the full key is shown only this once. Copy and store it now."_ Copy it, then **Close**.
 
-The toast says _"API Key created! Copy it now, it will not be shown again."_ The old key stops working immediately; any integration using it breaks until you paste the new one. There is no grace period. Generating and regenerating need the Owner or Admin role — the same roles that can open this screen.
+The toast says _"API Key created! Copy it now, it will not be shown again."_ The old default key stops working immediately; any integration using it breaks until you paste the new one. There is no grace period. The named keys keep working: to change keys without stopping an integration, use [a named key](#number-keys). Generating and regenerating need the Owner or Admin role — the same roles that can open this screen.
+
+### Number keys
+
+The **Number keys** card lists every live key of the number: the default one first, with the **Default** badge, then the named ones. _"Create several named keys for this number, each scoped to it. To rotate without downtime: create a new key, switch your integration to it, then revoke the old one."_ Each row shows the name, the masked key, **Created \{date\}** and **Last used \{date\}** / **Never used**.
+
+- **Create a key**: type a **Key name** (e.g. _"CRM integration"_, up to 60 characters) and click **Create key**. The dialog **Key "\{name\}" created** shows the full key once.
+- **Rename**: on any row, the default included. The name only identifies the key in the dashboard; the key itself does not change, so nothing stops.
+- **Revoke**: on a named key. The dialog **Revoke the key "\{name\}"?** warns _"Every integration using this key stops working immediately. This cannot be undone."_; confirm with **Revoke key**. From the next request on, that key gets `401`. The other keys of the number keep working. The default key has no **Revoke** button: replace it with **Regenerate API key**.
+- **Block destructive operations**: a switch on each row, the default included, off until you turn it on. It blocks delete, disconnect, archive and overwrite through that key in every client (MCP, n8n, REST), which then gets `403 DESTRUCTIVE_OPERATIONS_BLOCKED`. Reads and sends keep working.
+
+A number can have up to **20** live keys, the default included (_"Limit of \{limit\} keys reached. Revoke one you no longer use to create another."_). Only Owners and Admins can use these controls. The Pilot Status test number has no **Number keys** card. By API: [Named number keys](/api/number-api-keys).
 
 ### Revoke this number's keys (panic button)
 
-**Revoke this number's keys**, at the top right, opens a dialog of the same name. It counts the keys it will destroy (_"This revokes \{keys\} key(s) of number \{number\}. Other numbers' keys and the workspace key are left untouched."_), lets you tick **Issue a new default key for this number afterwards** (off every time the dialog opens), and asks you to type the workspace name. If you asked for a new key, it is shown once in the same dialog.
+**Revoke this number's keys**, at the top right, opens a dialog of the same name. It revokes every key of the number, default and named, and counts the keys it will destroy (_"This revokes \{keys\} key(s) of number \{number\}. Other numbers' keys and the workspace key are left untouched."_), lets you tick **Issue a new default key for this number afterwards** (off every time the dialog opens), and asks you to type the workspace name. If you asked for a new key, it is shown once in the same dialog.
 
 <Note>
   Revoking a number's keys **does not close the number**: a workspace key can still send through it with the `x-whatsapp-number-id` header. To close that path too, revoke the workspace key on the **Workspace keys** screen (see below). Webhooks and number connections keep working; only integrations that send an API key stop.
@@ -72,7 +84,7 @@ The toast says _"API Key created! Copy it now, it will not be shown again."_ The
 
 ### Privacy & retention and Number settings
 
-Below the key, the same screen holds two panels for the selected number:
+Below the keys, the same screen holds two panels for the selected number:
 
 - **Privacy & retention** — **Mode**: **Store indefinitely**, **Store for X days** (with **Retention days**) or **Don't store (relay only)**; button **Save privacy**. See [Data retention](/trust/data-retention) and [API keys](/api/api-keys).
 - **Number settings** — **Always online**, **Reject calls** (with **Reject message**, _"Empty = no reply"_), **Mark as read**, **Ignore groups**, **Ignore status**, **Ignore channels**, **Import history on connect**, **Send history to webhooks**; each provider-backed toggle offers **Provider default**, **On** or **Off**. Button **Save settings**. The same settings are available on the **Numbers** screen.
@@ -109,9 +121,9 @@ Use these when a key leaked and you do not know which one. To replace a single k
 
 - **Create a key** — type a **Key name** (e.g. _"CRM integration"_, up to 60 characters) and click **Create key**. The dialog **Key "\{name\}" created** shows the full key once, with **Copy key** and **Close**.
 - **Revoke** — on a row (not on the primary). The dialog **Revoke the key "\{name\}"?** warns _"Every integration using this key stops working immediately. This cannot be undone."_; confirm with **Revoke key**.
-- Each row shows the name, masked key, **Created \{date\}** and **Last used \{date\}** / **Never used**.
+- Each row shows the name, masked key, **Created \{date\}** and **Last used \{date\}** / **Never used**, and the **Block destructive operations** switch, which works as on the [number keys](#number-keys).
 
-Only Owners and Admins see the create field and the **Revoke** buttons. Up to **50** live keys per workspace, primary included (_"Limit of \{limit\} keys reached. Revoke one you no longer use to create another."_). Named keys cannot be regenerated: revoke and create another. A named key created by a member is revoked when that member leaves the workspace — see [Members](/dashboard/members).
+Only Owners and Admins see the create field, the **Revoke** buttons and the switch. Up to **50** live keys per workspace, primary included (_"Limit of \{limit\} keys reached. Revoke one you no longer use to create another."_). Named keys cannot be regenerated: revoke and create another. When a member who created keys is removed, the Owner chooses whether to revoke those keys or keep them; see [Members](/dashboard/members#removing-someone-—-and-their-api-keys).
 
 ### Per-number keys
 
@@ -165,6 +177,8 @@ Every member, whatever their role, can create and revoke their own account keys 
 | --- | --- | --- |
 | List per-number keys | [`GET /v1/api-keys`](/api/api-keys) (workspace key) | `api_keys_list` (over OAuth/MCP, workspace Owner only, checked on every call and recorded in the audit log — see [Secrets and API keys over OAuth](/integrations/mcp-server#secrets-and-api-keys-over-oauth)) |
 | Regenerate a number's key | [`POST /v1/api-keys`](/api/api-keys) with `whatsappNumberId` | `api_keys_regenerate_number` |
+| List / create / revoke named number keys | [`/v1/numbers/{numberId}/api-keys`](/api/number-api-keys) (workspace or account key) | `number_api_keys_list`, `number_api_key_create`, `number_api_key_revoke` |
+| Rename a number key, block destructive operations on a key | Dashboard only | — |
 | Regenerate the primary key | [`POST /v1/api-keys/regenerate`](/api/api-keys) | — |
 | List / create / revoke named workspace keys | [`/v1/workspaces/{id}/api-keys`](/api/workspaces#workspace-keys) (account key) | `workspaces_api_keys_list`, `workspaces_api_keys_create`, `workspaces_api_keys_revoke` |
 | Workspace webhooks: list, get, create, edit, delete | [`/v1/workspace/webhooks`](/api/workspace-webhooks) | `workspace_webhooks_list`, `workspace_webhooks_get`, `workspace_webhooks_create`, `workspace_webhooks_update`, `workspace_webhooks_delete` |

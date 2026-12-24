@@ -35,7 +35,7 @@ Uma chave com escopo de tenant em um endpoint de ação por número recebe **403
 Uma chave com escopo de número recebe **403 `NUMBER_SCOPE_NOT_ALLOWED`**. Com uma chave de conta (`x-workspace-id`), exige o papel de **Proprietário**, porque devolve chaves em texto puro; regenerar a chave de um número (`POST`) exige **Proprietário ou Admin**. Com um token OAuth/MCP, os dois exigem o papel de **Proprietário**, conferido a cada chamada, e cada um fica registrado na auditoria ([detalhes](/pt-BR/integrations/mcp-server#segredos-e-chaves-de-api-por-oauth)); qualquer outro papel recebe **403 `OAUTH_SECRET_REQUIRES_OWNER`**. Se esse registro de auditoria não puder ser gravado, nada é revelado nem rotacionado e a resposta é **500 `OAUTH_SECRET_AUDIT_UNAVAILABLE`** — tente de novo. Um token OAuth consentido só para números específicos recebe **403 `NUMBER_SCOPE_NOT_ALLOWED`**. As chaves de workspace não aparecem aqui. Retorna um **array plano e enxuto — um item por número** — com `numberId`, `number`, `displayName`, `keyId`, `keyLast4`, além do valor real utilizável (`key`, `revealable: true`). Chaves legadas retornam com `key: null` e `revealable: false` — regenere aquele número para obter um valor utilizável.
 
 <Note>
-  **Um item por número — a chave criada mais recentemente.** Um número pode ter mais de uma chave, e a listagem agora as reduz à mais nova em vez de devolver uma linha por chave. As chaves mais antigas **não** são revogadas: elas continuam autenticando, apenas deixam de aparecer na lista. Chaves sem número associado continuam sendo listadas individualmente.
+  **Um item por número: a chave padrão dele.** Um número também pode ter chaves com nome, que não aparecem aqui mas continuam autenticando: liste-as com [`GET /v1/numbers/{numberId}/api-keys`](/pt-BR/api/number-api-keys). Chaves sem número associado continuam sendo listadas individualmente.
 </Note>
 
 ```bash
@@ -52,7 +52,7 @@ curl "https://pilotstatus.com.br/v1/api-keys" \
 
 ## POST /v1/api-keys — Regenerar a chave de um número (somente escopo de tenant)
 
-Envie o número alvo em `whatsappNumberId`: sua chave padrão anterior é **rotacionada/invalidada** e a nova `key` bruta é retornada **uma única vez**. Não há "criar outra chave" — cada número tem exatamente uma chave padrão. Número desconhecido → **404 `NUMBER_NOT_FOUND`**. `whatsappNumberId` ausente ou vazio → **400** `{ "error": "Validation error", "details": … }`. Aceita o id do número ou o id da instância vindo de `GET /v1/numbers`. A resposta é `200`. Corpo que não é JSON válido → **400 `INVALID_BODY`**, e nenhuma chave é rotacionada ([Corpo JSON malformado](/pt-BR/api/overview#corpo-json-malformado)).
+Envie o número alvo em `whatsappNumberId`: sua chave padrão anterior é **rotacionada/invalidada** e a nova `key` bruta é retornada **uma única vez**. Só a chave padrão muda: as [chaves com nome](/pt-BR/api/number-api-keys) do número continuam valendo. Número desconhecido → **404 `NUMBER_NOT_FOUND`**. `whatsappNumberId` ausente ou vazio → **400** `{ "error": "Validation error", "details": … }`. Aceita o id do número ou o id da instância vindo de `GET /v1/numbers`. A resposta é `200`. Corpo que não é JSON válido → **400 `INVALID_BODY`**, e nenhuma chave é rotacionada ([Corpo JSON malformado](/pt-BR/api/overview#corpo-json-malformado)).
 
 ```bash
 curl -X POST "https://pilotstatus.com.br/v1/api-keys" \
@@ -73,7 +73,7 @@ curl -X POST "https://pilotstatus.com.br/v1/api-keys" \
 ```
 
 <Warning>
-  A regeneração **rotaciona** a única chave padrão do número escolhido — a chave anterior para de funcionar imediatamente. Se o número tiver uma inbox nativa do Chatwoot e a chave nova não puder ser enviada para ela, as chaves anteriores são mantidas válidas de propósito para a inbox não quebrar — é assim que um número acaba com mais de uma chave funcionando. A chave bruta completa é exibida apenas uma vez na resposta: guarde-a agora.
+  A regeneração **rotaciona** a chave padrão do número escolhido: a chave padrão anterior para de funcionar imediatamente. Se o número tiver uma inbox nativa do Chatwoot e a chave nova não puder ser enviada para ela, a chave padrão anterior é mantida válida de propósito, como chave com nome, para a inbox não quebrar. A chave bruta completa é exibida apenas uma vez na resposta: guarde-a agora.
 </Warning>
 
 ## POST /v1/api-keys/regenerate — Rotacionar a própria chave do chamador
