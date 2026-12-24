@@ -35,7 +35,7 @@ A tenant-scoped key on a per-number action endpoint gets **403 `TENANT_SCOPE_NOT
 A number-scoped key gets **403 `NUMBER_SCOPE_NOT_ALLOWED`**. With an account key (`x-workspace-id`), it requires the **Owner** role, since it returns keys in plaintext; regenerating a number's key (`POST`) requires **Owner or Admin**. With an OAuth/MCP token, both require the **Owner** role, checked on every call, and each one is recorded in the audit log ([details](/integrations/mcp-server#secrets-and-api-keys-over-oauth)); any other role gets **403 `OAUTH_SECRET_REQUIRES_OWNER`**. If that audit record cannot be written, nothing is revealed or rotated and the answer is **500 `OAUTH_SECRET_AUDIT_UNAVAILABLE`** — retry. An OAuth token consented for specific numbers only gets **403 `NUMBER_SCOPE_NOT_ALLOWED`**. Workspace keys are not listed here. Returns a **lean flat array — one item per number** — with `numberId`, `number`, `displayName`, `keyId`, `keyLast4`, plus the real usable value (`key`, `revealable: true`). Legacy keys come back with `key: null` and `revealable: false` — regenerate that number to obtain a usable value.
 
 <Note>
-  **One entry per number — the most recently created key.** A number can hold more than one key, and the listing now collapses them to the newest one instead of returning a row per key. The older keys are **not** revoked: they keep authenticating, they just stop being listed. Keys with no number attached are still listed individually.
+  **One entry per number: its default key.** A number can also have named keys, which are not listed here but keep authenticating: list them with [`GET /v1/numbers/{numberId}/api-keys`](/api/number-api-keys). Keys with no number attached are still listed individually.
 </Note>
 
 ```bash
@@ -52,7 +52,7 @@ curl "https://pilotstatus.com.br/v1/api-keys" \
 
 ## POST /v1/api-keys — Regenerate one number's key (tenant-scoped only)
 
-Send the target number in `whatsappNumberId`: its previous default key is **rotated/invalidated** and the new raw `key` is returned **once**. There is no "create another key" — each number has exactly one default key. Unknown number → **404 `NUMBER_NOT_FOUND`**. A missing or empty `whatsappNumberId` → **400** `{ "error": "Validation error", "details": … }`. It accepts the number's id or its instance id from `GET /v1/numbers`. The response is `200`. A body that is not valid JSON → **400 `INVALID_BODY`**, and no key is rotated ([Malformed JSON body](/api/overview#malformed-json-body)).
+Send the target number in `whatsappNumberId`: its previous default key is **rotated/invalidated** and the new raw `key` is returned **once**. Only the default key changes: the number's [named keys](/api/number-api-keys) keep working. Unknown number → **404 `NUMBER_NOT_FOUND`**. A missing or empty `whatsappNumberId` → **400** `{ "error": "Validation error", "details": … }`. It accepts the number's id or its instance id from `GET /v1/numbers`. The response is `200`. A body that is not valid JSON → **400 `INVALID_BODY`**, and no key is rotated ([Malformed JSON body](/api/overview#malformed-json-body)).
 
 ```bash
 curl -X POST "https://pilotstatus.com.br/v1/api-keys" \
@@ -73,7 +73,7 @@ curl -X POST "https://pilotstatus.com.br/v1/api-keys" \
 ```
 
 <Warning>
-  Regeneration **rotates** the chosen number's single default key — the previous key stops working immediately. If the number is connected to a native Chatwoot inbox and the new key cannot be pushed to it, the previous keys are deliberately left valid so the inbox does not break — that is how a number ends up holding more than one working key. The full raw key is shown only once in the response: store it now.
+  Regeneration **rotates** the chosen number's default key: the previous default key stops working immediately. If the number is connected to a native Chatwoot inbox and the new key cannot be pushed to it, the previous default key is deliberately left valid, as a named key, so the inbox does not break. The full raw key is shown only once in the response: store it now.
 </Warning>
 
 ## POST /v1/api-keys/regenerate — Rotate the caller's own key
