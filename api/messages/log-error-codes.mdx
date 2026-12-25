@@ -30,8 +30,8 @@ Two changes work the other way. They change what is **recorded**, so they apply 
 | Code | Meaning |
 | --- | --- |
 | `PLAN_LIMIT_REACHED` | Plan message limit reached. The message was not sent because the plan quota was used up. On the Free plan the quota is 100 messages for the lifetime of the account (sends plus billable received messages), not per month or per day. |
-| `BILLING_SUSPENDED` | Your account's billing is suspended, so the platform stopped the send before the message left. Regularize your credits or card to resume sending. `POST /v1/messages/send` already refuses new sends in that state with `422 BILLING_SUSPENDED`; this code marks a message that had already passed that check. It is not sent and not retried. |
-| `INVALID_DESTINATION` | Invalid destination number or E.164 normalization failed. Also a message with no destination at all. |
+| `BILLING_SUSPENDED` | Billing of this workspace is suspended for lack of payment. The message was not sent, and no number of the workspace sends until you settle it: add credits or update the card. `POST /v1/messages/send` already refuses new sends in that state with `422 BILLING_SUSPENDED`; this code marks a message that had already passed that check. It is not resent on its own: send it again after you settle the payment. |
+| `INVALID_DESTINATION` | The destination number is invalid, it could not be converted to the international format (E.164), or the message has no destination. |
 | `PILOT_SELF_NUMBER` | Attempt to send to Pilot Status’s own number using the Pilot Status instance (blocked). |
 | `WHATSAPP_NOT_EXIST` | The destination number is not registered on WhatsApp (provider response indicating number not registered). |
 | `LINKED_WHATSAPP_INSTANCE_NOT_FOUND` | The API key was linked to a WhatsApp instance that no longer exists (removed record or invalid id). |
@@ -40,14 +40,14 @@ Two changes work the other way. They change what is **recorded**, so they apply 
 | `PROVIDER_UNREACHABLE` | Pilot Status could not connect to the WhatsApp provider on any attempt (DNS, connection refused, network unreachable). The request never left, so the message was not sent — resending does not duplicate it. |
 | `NUMBER_NOT_FOUND_REMOVED` | The connected instance/number was removed at the provider: the provider answered that the connection does not exist. |
 | `NUMBER_DELETED_BEFORE_SEND` | The number that would send this message was deleted between the moment it was queued and the send, so it has no way out. It is not sent and not retried. |
-| `NUMBER_CONNECTION_LIMIT_REACHED` | A single WhatsApp number has reached its 4-connection cap. Remove an existing connection before adding a new one. It is the refusal (HTTP 409) to add a connection, not a send — do not expect it on a message. |
-| `DELIVERY_TIMEOUT` | Delivery timeout, disconnected/closed instance, or equivalent internal patterns. Also a message still queued past its timeout (7 days by default). |
-| `DELIVERED_NOT_CONFIRMED` | Message was sent successfully, but delivery confirmation did not arrive before the deadline (deliverUntil); the reconciler marked it FAILED. |
+| `NUMBER_CONNECTION_LIMIT_REACHED` | A single WhatsApp number has reached its 4-connection cap. Remove an existing connection before adding a new one. This error (HTTP 409) appears when you add a connection, not when you send a message. |
+| `DELIVERY_TIMEOUT` | The delivery timed out, the connection of the number was disconnected or closed, or there was an equivalent error. Also a message that stayed in the queue (`QUEUED`) past the maximum time (7 days by default). |
+| `DELIVERED_NOT_CONFIRMED` | The message was sent successfully, but the delivery confirmation did not arrive before the deadline (`deliverUntil`), so it shows as `FAILED`. On an official number this does not happen once Meta has accepted the message: it stays `SENT` until Meta confirms delivery or failure (up to 30 days). |
 | `EXPIRED_AFTER_ATTEMPTS` | deliverUntil passed after at least one real send attempt. The delivery window expired while the destination was unreachable. |
-| `EXPIRED_WHILE_NUMBER_BLOCKED` | The delivery deadline (`deliverUntil`) passed with no send attempt while sending from this number was blocked by WhatsApp (blocked or shadowbanned health), so the reconciler failed it instead of extending the deadline. Do not resend into a blocked number — it makes the block worse. |
-| `EXPIRED_WHILE_INSTANCE_NOT_OPEN` | The delivery deadline (`deliverUntil`) passed with no send attempt while the number was disconnected, so the reconciler failed it instead of extending the deadline. Resending after the number reconnects is usually right. |
-| `EXPIRED_DEFERRED_TOO_LONG` | Every run of the message was only deferred (spacing of MARKETING sends, the number's throughput cap, or the warm-up after a reconnection) until 24 hours past its delivery deadline (`deliverUntil`), so it was failed with no send attempt. Not `EXPIRED_AFTER_ATTEMPTS`: nothing was tried. |
-| `NEVER_ATTEMPTED_MAX_AGE_EXCEEDED` | Message remained QUEUED for 7 days with zero send attempts (instance was offline the entire time); reconciler marked it as a definitive failure. |
+| `EXPIRED_WHILE_NUMBER_BLOCKED` | The delivery deadline (`deliverUntil`) ended without any attempt, because the number could not send: it was restricted by Meta or WhatsApp, or disconnected for more than 60 minutes. If it was a restriction, wait for it to end before you resend: insisting makes the block worse. If it was a disconnection, reconnect the number and resend. |
+| `EXPIRED_WHILE_INSTANCE_NOT_OPEN` | The delivery deadline (`deliverUntil`) ended without any attempt, because the number was disconnected. Reconnect the number and resend. |
+| `EXPIRED_DEFERRED_TOO_LONG` | Every run of the message was only deferred (spacing of MARKETING sends, the number's throughput cap, or the warm-up after a reconnection) until 24 hours past its delivery deadline (`deliverUntil`), so it became `FAILED` with no send attempt. Not `EXPIRED_AFTER_ATTEMPTS`: nothing was tried. Resend it if it still makes sense. |
+| `NEVER_ATTEMPTED_MAX_AGE_EXCEEDED` | The message stayed in the queue (`QUEUED`) for 7 days without any send attempt, because the number was disconnected the entire time. It has expired for good. |
 | `MESSAGE_RECOVERY_FAILED` | This message was not sent because of an internal failure on our side while queuing it. Your number has no problem and nothing needs to be reconnected; send the message again. Pilot Status fails the message instead of sending an incomplete copy of it (for example, raw template variables or a message without its template). |
 | `MESSAGE_EXPIRED` | The `deliverUntil` you set passed before the message was sent, so it was not sent. Also covers other expirations that do not match the codes above. |
 
@@ -67,7 +67,7 @@ The template or message could not be built or sent as it is. Most of these are a
 | `TEMPLATE_CAROUSEL_MEDIA_NOT_DISPATCHABLE` | A carousel card's media URL is not an absolute `https://` URL on a public host, or does not end in a supported file extension (no query string, no extension-less CDN object). The response names the card (`cardIndex`). Refused rather than delivering the card without its image. |
 | `TEMPLATE_CAROUSEL_NOT_APPROVED_ON_META` | A carousel template was sent from an official (Meta) number but is not approved on Meta. On the official API a carousel only goes out as an approved template: submit it and wait for approval. |
 | `SERVICE_WINDOW_CLOSED` | A template with a list button was sent to an official (Meta) number while the contact's 24-hour service window was closed. A list is a session message: send an approved template to reopen the conversation. |
-| `FLOW_REQUIRES_META_NUMBER` | The template has a Flow button, which can only be sent from an official (Meta) number. Also recorded when the number stopped being a Meta number between queueing and sending. |
+| `FLOW_REQUIRES_META_NUMBER` | The template has a Flow button, which can only be sent from an official (Meta) number. Also recorded when the number stopped being a Meta number between queueing and sending. Send it from a Meta number; the template does not need to change. |
 | `FLOW_BUTTON_INDEX_INVALID` | A Flow template send did not say which button is the Flow button, so it was refused rather than delivered without it. |
 | `BUTTON_NOT_SENDABLE` | A button cannot be sent by this unofficial provider: its type is not supported, or it has no label or target. Refused rather than delivering the message without the button. |
 | `FEATURE_NOT_SUPPORTED` | The number's WhatsApp provider does not support this message type: a sticker, a Flow, a list or a carousel. |
@@ -86,9 +86,9 @@ On a **native WhatsApp Cloud inbox** none of these codes applies: Chatwoot sends
 | `CHATWOOT_CONVERSATION_NOT_MAPPED` | The agent's reply has no Pilot Status conversation mapped to it, and the event carried no contact phone to create one from. |
 | `CHATWOOT_NO_DESTINATION` | The Chatwoot conversation has no WhatsApp destination that can be resolved: no phone or BSUID (direct chat), no JID (group). |
 | `CHATWOOT_EMPTY_MESSAGE` | The agent's message had neither text nor an attachment (for example, a note with no body). |
-| `CHATWOOT_ATTACHMENT_URL_MISSING` | The Chatwoot attachment has no public http(s) URL — usually `FRONTEND_URL` is misconfigured in Chatwoot. The reply is not sent as text-only instead. |
+| `CHATWOOT_ATTACHMENT_URL_MISSING` | The Chatwoot reply was not delivered because the attachment has no public address. It is almost always the `FRONTEND_URL` variable of Chatwoot with the wrong value: fix the variable and resend. The reply is not sent as text-only instead. |
 | `CHATWOOT_TEMPLATE_NOT_FOUND` | The reply used `/template <name>` and no template with that name exists for this number. Syntax: `/template <name> [var1, var2]`. |
-| `NUMBER_BLOCKED` | WhatsApp is refusing sends from this number right now (for example, the number was banned or the account restricted by Meta), so the agent's reply was not sent. It is not retried: fix the number's status first. `POST /v1/messages/send` refuses new sends in the same state with `409 NUMBER_BLOCKED`. The same code is recorded when the number's extra-number charge is unpaid (`reason: "extra_charge_unpaid"`) — see [Unpaid extra-number charge](#unpaid-extra-number-charge) below. |
+| `NUMBER_BLOCKED` | The send was refused before it started, because the number cannot send right now. It is either a WhatsApp or Meta restriction (ban, restriction, low quality, sends blocked on WhatsApp Web) or the number has been disconnected for more than 60 minutes. It is not resent on its own. In the first case, resend only once the number can send again; in the second, reconnect the number and resend. `POST /v1/messages/send` refuses new sends in the same state with `409 NUMBER_BLOCKED`. The same code is recorded when the number's extra-number charge is unpaid (`reason: "extra_charge_unpaid"`) — see [Unpaid extra-number charge](#unpaid-extra-number-charge) below. |
 | `CHATWOOT_SEND_EXCEPTION` | Unexpected error while sending the agent's reply. The delivery is retried, and each attempt that fails this way records its own `FAILED` message. |
 
 ### Unpaid extra-number charge
@@ -123,7 +123,7 @@ Before a media message goes to Meta, Pilot Status downloads the file and, when n
 
 | Code | Meaning |
 | --- | --- |
-| `WEB_SHADOWBAN` | WhatsApp itself refused the send on an unofficial (web) number with error 463 (shadowban): it is blocking sends through this connection. Send from the WhatsApp app and reduce volume/speed. |
+| `WEB_SHADOWBAN` | WhatsApp itself refused the send on a QR number with error 463: it is blocking sends through this connection. Send from the WhatsApp app and reduce the volume and the speed. |
 | `WEB_PROVIDER_REJECTED` | WhatsApp itself refused the send on an unofficial (web) number: the message left and WhatsApp rejected it with an error number other than 463. It is not a Pilot Status or provider failure. Most of these numbers are undocumented, so no specific meaning is assigned to them. |
 | `RECIPIENT_REFUSED` | WhatsApp refused this message for this recipient (blocked or privacy settings). The message is marked `FAILED` and is not retried: resending would repeat the refusal and counts as a spam signal for your number. Until 2026-12-11 these refusals were reported as `WEB_PROVIDER_REJECTED`. |
 | `MEDIA_REHOST_FAILED` | Media sent as base64 could not be hosted as a URL, and this unofficial connection only accepts media by URL. Send the media by URL. |
@@ -147,7 +147,7 @@ When Meta sends no number, or one this table does not map, the failure is classi
 | `META_GENERIC_ERROR` | `131000` | Meta failed the send with an unknown error (“Something went wrong”). Try again; if it persists, open a Meta Direct Support ticket. |
 | `META_ACCESS_DENIED` | `131005` | Access denied by Meta to this resource (number/WABA). Verify the number is correctly linked to the app. |
 | `META_MISSING_PARAM` | `131008` | Required parameter missing in the Meta Cloud API request. |
-| `META_INVALID_PARAM_VALUE` | `131009` | Invalid parameter value in the Meta Cloud API request. On a template with a Flow button this is usually a stale local copy of the template — sync templates and resend. |
+| `META_INVALID_PARAM_VALUE` | `131009` | Invalid parameter value in the Meta Cloud API request. On a template with a Flow button this is usually a stale local copy of the template. Sync templates and resend. |
 | `META_SERVICE_UNAVAILABLE` | `131016` | Meta service temporarily unavailable. Try again shortly. |
 | `META_RECIPIENT_SELF` | `131021` | The recipient cannot be the sender's own number. |
 | `META_NO_CONVERSATION` | `131026` | Meta accepted the send but could not deliver it to this recipient (“Message undeliverable”) — the number may not have WhatsApp. On messages that failed before the send-time alignment, it can also be a send-time `131048` (a spam rate limit; see below). |
