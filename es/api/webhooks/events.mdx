@@ -246,6 +246,7 @@ Buena práctica: guarda el `id` del `202` junto a tu registro y busca el registr
 | `participantPhone` | condicional | solo `message.group`: teléfono del participante en E.164, solo cuando se conoce |
 | `mimeType` | condicional | tipo MIME del contenido multimedia (por ejemplo `image/jpeg`) — en `message.received`, `message.reply`, `message.group` y `message.newsletter` con multimedia |
 | `forwarded` | condicional | `true` cuando el mensaje fue reenviado (`message.received`, `message.reply`, `message.group`); se omite en los demás casos |
+| `referral` | condicional | Origen Click-to-WhatsApp en eventos entrantes (`message.received`, `message.reply`, `message.group`, `message.newsletter`): el mismo objeto que devuelve [`GET /v1/referrals`](/es/api/referrals#el-objeto-referral) (`sourceId`, `sourceType`, `sourceUrl`, `headline`, `body`, `mediaType`, `imageUrl`, `videoUrl`, `thumbnailUrl`, `ctwaClid`, nombres resueltos, `namesResolvedAt`). Números oficiales: campo `referral` de Meta; números QR: contexto de anuncio de WhatsApp (`externalAdReply`). Se omite cuando el mensaje no tiene origen; en entregas redactadas los campos del payload del anuncio vuelven `null` con `redacted: true` |
 | `mentions` | condicional | solo `message.group`: arreglo de `{ participantId, participantPhone, participantName }`, uno por participante mencionado (cada clave presente cuando se conoce); se omite cuando no hay menciones |
 | `isGif` | condicional | solo `mediaType: "video"`: `true` cuando WhatsApp envió el video como GIF (se repite en bucle, sin sonido), `false` en caso contrario |
 | `groupName` | condicional | nombre del grupo (solo `message.group`) |
@@ -431,6 +432,44 @@ Las tres formas también reciben el `idempotencyKey` de nivel superior descrito 
     "content": "Hi",
     "participantName": "WhatsApp name",
     "createdAt": "2026-02-24T10:30:00.000Z"
+  }
+}
+```
+
+Ejemplo de Click-to-WhatsApp. Cuando la conversación empezó en un anuncio o publicación, el evento entrante trae `referral`, el mismo objeto que devuelve [`GET /v1/referrals`](/es/api/referrals#el-objeto-referral). Aparece solo cuando WhatsApp adjuntó el origen a ese mensaje (normalmente el primero de la conversación); en entregas redactadas (RELAY_ONLY, o más antiguas que la ventana de retención) el texto del anuncio y `ctwaClid` vuelven `null` con `redacted: true`, mientras `sourceId` y `sourceType` se mantienen.
+
+```json
+{
+  "event": "message.received",
+  "data": {
+    "from": "+5511999999999",
+    "to": "+5511888888888",
+    "numberId": "cmm0abc123",
+    "messageId": "msg_in_id",
+    "id": "cmm04obm46zz0qv4ycjp8x6r2",
+    "type": "text",
+    "fromMe": false,
+    "content": "Hi",
+    "participantName": "WhatsApp name",
+    "createdAt": "2026-02-24T10:30:00.000Z",
+    "referral": {
+      "sourceId": "1234567890",
+      "sourceType": "ad",
+      "sourceUrl": "https://fb.me/abc123",
+      "headline": "Ad headline",
+      "body": "Ad text",
+      "mediaType": "image",
+      "imageUrl": "https://...",
+      "videoUrl": null,
+      "thumbnailUrl": "https://...",
+      "ctwaClid": "ARaZ1x...",
+      "adName": null,
+      "adsetId": null,
+      "adsetName": null,
+      "campaignId": null,
+      "campaignName": null,
+      "namesResolvedAt": null
+    }
   }
 }
 ```

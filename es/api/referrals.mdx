@@ -27,8 +27,14 @@ el workspace: los referrals se leen del chat guardado del número, así que el r
 rechaza con `403 PERMISSION_DENIED` (OWNER, ADMIN y AGENT pasan). Las keys de número y de workspace
 no tienen un usuario detrás y no se ven afectadas por los roles.
 
-En la práctica, solo los números de la API oficial (Meta) traen un origen de anuncio: el bloque de referral es un
-campo del webhook de la WhatsApp Cloud API, así que un número conectado por código QR nunca lo tiene.
+**Ambos tipos de número llevan origen de anuncio.** Los números de la API oficial (Meta) lo
+reciben en el campo `referral` de la Cloud API. Los números conectados por código QR lo reciben
+en el contexto de anuncio de WhatsApp (`contextInfo.externalAdReply`), mapeado al mismo objeto:
+`sourceID` → `sourceId`, `sourceURL` → `sourceUrl`, `title` → `headline`, `body`, `sourceType`,
+`ctwaClid` → `ctwaClid`, `mediaURL` → `imageUrl` / `videoUrl` (cuando `mediaType` dice cuál),
+`thumbnailURL` → `thumbnailUrl`. Solo se guarda lo que envía WhatsApp, así que cualquier campo
+puede faltar, incluido `ctwaClid`. El origen también llega en los webhooks entrantes como
+[`data.referral`](/es/api/webhooks/events#message-received) cuando el mensaje lo trae.
 
 ## Nombres de campaña, y cuándo son null
 
@@ -94,7 +100,8 @@ y otras no: los fallos son creativos nuevos, los aciertos son anuncios que ya re
 
 Meta envía el referral en el **primer mensaje de una conversación** y nunca lo repite. Así que una
 fila en `GET /v1/referrals` equivale a *una conversación que empezó desde ese anuncio*, y
-`conversations` en el resumen es el número que tu anuncio realmente produjo.
+`conversations` en el resumen es el número que tu anuncio realmente produjo. Los números con
+código QR siguen la misma regla: WhatsApp adjunta el contexto de anuncio solo al primer mensaje.
 
 ## `GET /v1/referrals`
 
@@ -132,8 +139,8 @@ Cada item de `referrals` es el mensaje entrante con la misma forma que las filas
 
 | Campo | Significado |
 | --- | --- |
-| `sourceId` | Id del anuncio (o publicación) en Meta. Clave de agrupación opaca: consulta la advertencia de arriba. |
-| `sourceType` | `ad` o `post`. |
+| `sourceId` | Id del anuncio (o publicación) (el de Meta en los números oficiales). Clave de agrupación opaca: consulta la advertencia de arriba. |
+| `sourceType` | `ad` o `post` en los números oficiales; en los números QR, el valor que envía WhatsApp. |
 | `sourceUrl` | Permalink del anuncio/publicación en el que se hizo clic. |
 | `headline` | Título del anuncio. |
 | `body` | Texto del cuerpo del anuncio. |
@@ -141,7 +148,7 @@ Cada item de `referrals` es el mensaje entrante con la misma forma que las filas
 | `imageUrl` | Imagen del creativo, cuando el anuncio es de imagen. |
 | `videoUrl` | Video del creativo, cuando el anuncio es de video. |
 | `thumbnailUrl` | Miniatura del creativo. |
-| `ctwaClid` | Id de clic de Meta para este clic específico. Se trata como dato personal: consulta más abajo. |
+| `ctwaClid` | Id de clic para este clic específico (el de Meta en los números oficiales, el del contexto de anuncio de WhatsApp en los números QR). Se trata como dato personal: consulta más abajo. |
 | `adName` | El nombre del anuncio en el Administrador de anuncios. `null` sin partner sharing. |
 | `adsetId` · `adsetName` | El conjunto de anuncios al que pertenece. `null` sin partner sharing. |
 | `campaignId` · `campaignName` | La campaña a la que pertenece. `null` sin partner sharing. |
