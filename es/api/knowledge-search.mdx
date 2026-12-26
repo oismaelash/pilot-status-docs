@@ -1,0 +1,110 @@
+---
+title: "POST /v1/knowledge/search — Buscar en la base de conocimiento pública"
+sidebarTitle: "Búsqueda de conocimiento"
+description: "Busca en la documentación de la API, el blog y las páginas públicas del sitio en pt-BR, en y es."
+mode: "wide"
+---
+
+Busca en el conocimiento público de Pilot Status: la documentación de la API, el blog y las
+páginas públicas del sitio (landing, planes, casos de uso, legal y estado), en portugués
+(pt-BR), inglés (en) y español (es). Es la misma base de conocimiento que usa la IA
+integrada de la app.
+
+El endpoint **no lee datos de tenant**: cualquier credencial válida puede llamarlo
+(`workspace:read`, que tienen todos los roles del workspace). El texto de la consulta nunca
+se registra: solo su longitud, los filtros y el conteo de resultados.
+
+## Endpoint
+
+`POST https://pilotstatus.com.br/v1/knowledge/search`
+
+## Autenticación
+
+Envía cualquier credencial válida en `x-api-key` (o `Authorization: Bearer ps_...`). Los
+tokens OAuth / MCP y las claves de cuenta deben pertenecer a un miembro activo del workspace,
+y una clave de cuenta también envía `x-workspace-id` (`400 WORKSPACE_ID_REQUIRED` sin él).
+Todos los roles, incluido `ANALYST`, tienen `workspace:read`.
+
+## Cuerpo
+
+<ParamField body="query" type="string" required>
+  Texto a buscar, 1–500 caracteres tras recortar.
+</ParamField>
+
+<ParamField body="type" type="string">
+  Solo resultados de este tipo: `doc` (documentación de la API y guías), `blog` (entradas
+  del blog) o `page` (landing, planes, casos de uso, legal y estado). Omítelo para todos
+  los tipos.
+</ParamField>
+
+<ParamField body="language" type="string">
+  Solo resultados en este idioma: `pt-BR`, `en` o `es`. Omítelo para todos los idiomas.
+</ParamField>
+
+<ParamField body="limit" type="integer" default="5">
+  Máximo de resultados, `1`–`20` (por defecto `5`).
+</ParamField>
+
+Los campos desconocidos se rechazan con `400 VALIDATION_ERROR`; el cuerpo es estricto.
+
+## Ejemplo
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/knowledge/search" \
+  -H "x-api-key: ps_your_key_here" \
+  -H "Content-Type: application/json" \
+  -d '{"query":"autenticación con api key","type":"doc","language":"es","limit":2}'
+```
+
+```json Response (200)
+{
+  "results": [
+    {
+      "title": "Autenticación y claves de API",
+      "url": "https://docs.pilotstatus.com.br/es/api/authentication",
+      "type": "doc",
+      "language": "es",
+      "updated": "2026-12-20",
+      "snippet": "Envía tu clave de API en el header x-api-key...",
+      "score": 0.842
+    }
+  ]
+}
+```
+
+## Campos de la respuesta
+
+| Campo | Tipo | Descripción |
+| --- | --- | --- |
+| `title` | string | Título de la página, con el título de la sección cuando el resultado es una sección. |
+| `url` | string | URL pública de la página. |
+| `type` | string | `doc`, `blog` o `page`. |
+| `language` | string | `pt-BR`, `en` o `es`. |
+| `updated` | string o `null` | Fecha de la última actualización de la página, cuando se conoce. |
+| `snippet` | string | Fragmento relevante alrededor de la coincidencia. |
+| `score` | number | Puntuación de relevancia, mayor primero. |
+
+## Errores
+
+| Estado | `code` | Cuándo |
+| --- | --- | --- |
+| `400` | `INVALID_BODY` | El cuerpo no es JSON válido. |
+| `400` | `VALIDATION_ERROR` | Campo desconocido o `query`, `type`, `language` o `limit` inválido. |
+| `400` | `WORKSPACE_ID_REQUIRED` | Una clave de cuenta sin `x-workspace-id`. |
+| `401` | — | Credencial ausente o inválida. |
+| `403` | `PERMISSION_DENIED` | El rol no tiene `workspace:read`. |
+| `403` | `WORKSPACE_MEMBERSHIP_REQUIRED` | El usuario OAuth / MCP no es un miembro activo del workspace. |
+| `403` | `TENANT_REQUIRED` | La credencial no está vinculada a un workspace. |
+| `500` | `INTERNAL_ERROR` | No se pudo cargar la base de conocimiento. |
+
+## En los SDK, CLI y n8n
+
+| Cliente | Llamada |
+| --- | --- |
+| SDK Node | `client.knowledge.search({ query, type?, language?, limit? })` |
+| SDK Python | `client.knowledge.search(query, type=..., language=..., limit=...)` |
+| MCP | `docs_search` |
+| n8n | **Knowledge** → **Search** |
+| CLI | `pilot-status run docs_search` |
+
+MCP: [`docs_search`](/es/integrations/mcp-tools).

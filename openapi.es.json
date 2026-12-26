@@ -4233,6 +4233,183 @@
             }
           }
         }
+      },
+      "get": {
+        "tags": [
+          "Numbers"
+        ],
+        "summary": "Listar las conexiones de un número QR",
+        "description": "Lista las conexiones (dispositivos vinculados) de un número QR, de la más antigua a la más reciente, y el límite por número (`limit`, 4). Cada conexión tiene `id`, `name`, `status` (`connected`, `connecting` o `disconnected`), `primary` y `createdAt`; las conexiones reemplazadas no aparecen. Los números oficiales (Meta) responden 409 `NUMBER_IS_OFFICIAL`: tienen una única conexión gestionada por Meta. Una clave con alcance de número lee solo su propio número (otro id responde 404 `NUMBER_NOT_FOUND`). Necesita `numbers:read` (todos los roles del workspace). La respuesta no trae tipo de proveedor, nombre/id interno de la instancia, token ni estado bruto del proveedor.",
+        "operationId": "get_numbers_id_instances",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "El `id` de GET /v1/numbers, no el nombre ni el teléfono del número.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cm0numberid000000000000000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las conexiones del número y el límite por número (`limit`, 4).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data",
+                    "limit"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/NumberConnection"
+                      }
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "enum": [
+                        4
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "data": [
+                    {
+                      "id": "ins_1",
+                      "name": "Main",
+                      "status": "connected",
+                      "primary": true,
+                      "createdAt": "2026-12-01T09:00:00.000Z"
+                    },
+                    {
+                      "id": "ins_2",
+                      "name": null,
+                      "status": "connecting",
+                      "primary": false,
+                      "createdAt": "2026-12-10T14:00:00.000Z"
+                    }
+                  ],
+                  "limit": 4
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Encabezado `x-api-key` ausente o inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED` — el token OAuth / MCP o la clave de cuenta pertenece a un usuario cuyo rol no tiene `numbers:read`. `NUMBER_NOT_IN_GRANT` — el token no recibió acceso a ese número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (numbers:read).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND`: número inexistente en este workspace, eliminado, u otro número para una clave con alcance de número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found | Número não encontrado",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`NUMBER_IS_OFFICIAL`: el número es oficial (Meta); tiene una única conexión gestionada por Meta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Official numbers have a single connection managed by Meta | Números oficiais têm uma única conexão gerenciada pela Meta",
+                  "code": "NUMBER_IS_OFFICIAL"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno del servidor (`error` en inglés | portugués).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/numbers/{id}/instances/{instanceId}": {
@@ -4481,6 +4658,218 @@
                 "example": {
                   "error": "Could not remove the connection now, try again | Não foi possível remover a conexão agora, tente novamente",
                   "code": "CONNECTION_REMOVE_FAILED"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Numbers"
+        ],
+        "summary": "Renombrar una conexión de un número QR",
+        "description": "Renombra una conexión de un número QR. Solo se puede cambiar `name`: las credenciales las gestiona el servidor. La conexión debe pertenecer al número de la ruta (si no, 404 `CONNECTION_NOT_FOUND`). Los números oficiales responden 409 `NUMBER_IS_OFFICIAL`. Necesita `numbers:update` (Owner o Admin).",
+        "operationId": "patch_numbers_id_instances_instanceid",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "El `id` de GET /v1/numbers, no el nombre ni el teléfono del número.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cm0numberid000000000000000"
+          },
+          {
+            "name": "instanceId",
+            "in": "path",
+            "required": true,
+            "description": "Id de la conexión (instancia), de GET /v1/numbers/{id}/instances.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "ins_2"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "description": "Nuevo nombre visible de la conexión, 1 a 80 caracteres tras recortar.",
+                    "example": "Support 2"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La conexión renombrada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "connection"
+                  ],
+                  "properties": {
+                    "connection": {
+                      "$ref": "#/components/schemas/NumberConnection"
+                    }
+                  }
+                },
+                "example": {
+                  "connection": {
+                    "id": "ins_2",
+                    "name": "Support 2",
+                    "status": "connected",
+                    "primary": false,
+                    "createdAt": "2026-12-10T14:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_BODY`, `UNKNOWN_FIELDS` (cualquier campo distinto de `name`), `NOTHING_TO_UPDATE` (`name` no se envió) o `INVALID_NAME` (`name` no es texto de 1 a 80 caracteres). `error` es una frase bilingüe `English | Português`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Only \"name\" can be changed; not accepted: displayName | Só \"name\" pode ser alterado; não aceito: displayName",
+                  "code": "UNKNOWN_FIELDS"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Encabezado `x-api-key` ausente o inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED` — el rol no tiene `numbers:update` (Owner o Admin); `NUMBER_NOT_IN_GRANT` — el token no recibió acceso a ese número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (numbers:update).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND` — el número no existe en este workspace; `CONNECTION_NOT_FOUND` — la conexión no pertenece a este número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Connection not found for this number | Conexão não encontrada para este número",
+                  "code": "CONNECTION_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`NUMBER_IS_OFFICIAL` — los números oficiales (Meta) tienen una única conexión gestionada por Meta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Official numbers have a single connection managed by Meta | Números oficiais têm uma única conexão gerenciada pela Meta",
+                  "code": "NUMBER_IS_OFFICIAL"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno del servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
                 }
               }
             }
@@ -63665,6 +64054,3327 @@
                 "example": {
                   "error": "WhatsApp did not confirm the label operation in time; it may have been applied | O WhatsApp não confirmou a operação de etiqueta a tempo; ela pode ter sido aplicada | WhatsApp no confirmó la operación de etiqueta a tiempo; puede haberse aplicado",
                   "code": "LABEL_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/inbox": {
+      "get": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Bandeja de entrada desde la última consulta",
+        "description": "Todo lo que pasó en el número de la clave desde la llamada anterior, como eventos duraderos: mensajes recibidos y enviados, estado de entrega, llamadas y cambios de conexión. Guarda el `cursor` devuelto y envíalo en la próxima llamada; nada se pierde ni se repite entre consultas. Úsalo cuando no puedas exponer una URL pública para webhooks.\n\n**Autenticación:** una clave con alcance de número (`ps_*`), o una clave de toda la cuenta con el header `x-whatsapp-number-id` (si no, 403 `TENANT_SCOPE_NOT_ALLOWED`). Los tokens OAuth/MCP y las claves de cuenta también necesitan `chat:read` (AGENT, ADMIN u OWNER; ANALYST recibe 403 `PERMISSION_DENIED`).\n\nSin `cursor` y sin `since` la llamada no devuelve eventos y devuelve un cursor en la posición actual. Los eventos se conservan 7 días, llegan unos 2 segundos después de ocurrir y no incluyen el historial importado cuando un número se conecta. Controlado por la flag `public_api_inbox` (404 `NOT_FOUND` cuando está apagada). La respuesta trae `Cache-Control: no-store`.",
+        "operationId": "get_inbox",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "El `cursor` de la respuesta anterior, sin cambios. No lo combines con `since` (400 `INVALID_PARAMS`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "eyJzIjoxMjM0fQ"
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "description": "Fecha-hora ISO-8601 para empezar en lugar de ahora. Si es anterior a la retención de 7 días, se limita a ella. No la combines con `cursor`.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "example": "2026-12-04T13:00:00Z"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Máximo de eventos por página, 1–100 (por defecto 50).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "example": 50
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "description": "Tipos de evento separados por coma: `message.received`, `message.sent`, `message.status`, `call.updated`, `number.connection`. Omítelo para todos; los tipos desconocidos responden 400 `INVALID_TYPES`.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "message.received,message.status"
+          },
+          {
+            "name": "waitSeconds",
+            "in": "query",
+            "required": false,
+            "description": "Long-poll: cuando no hay nada pendiente, mantiene la llamada abierta hasta este número de segundos, 0–20 (por defecto 0).",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20,
+              "default": 0
+            },
+            "example": 0
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Eventos desde el cursor, el siguiente cursor y si hay más eventos esperando.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "events",
+                    "cursor",
+                    "hasMore"
+                  ],
+                  "properties": {
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "message.received",
+                              "message.sent",
+                              "message.status",
+                              "call.updated",
+                              "number.connection"
+                            ]
+                          },
+                          "occurredAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "message": {
+                            "type": "object"
+                          },
+                          "call": {
+                            "type": "object"
+                          },
+                          "number": {
+                            "type": "object"
+                          }
+                        }
+                      }
+                    },
+                    "cursor": {
+                      "type": "string"
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "events": [
+                    {
+                      "type": "message.received",
+                      "occurredAt": "2026-12-04T13:02:11.000Z",
+                      "message": {
+                        "id": "cm...",
+                        "conversationId": "cv...",
+                        "from": "5511999999999",
+                        "type": "text",
+                        "text": "Hi"
+                      }
+                    },
+                    {
+                      "type": "number.connection",
+                      "occurredAt": "2026-12-04T13:05:00.000Z",
+                      "number": {
+                        "id": "wn...",
+                        "connected": false
+                      }
+                    }
+                  ],
+                  "cursor": "eyJzIjoxMjM0fQ",
+                  "hasMore": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_CURSOR`, `INVALID_PARAMS` (cursor y since juntos), `INVALID_SINCE`, `INVALID_LIMIT`, `INVALID_WAIT_SECONDS`, `INVALID_TYPES`, o `NUMBER_NOT_FOUND` cuando la clave no está vinculada a un número. `error` es una frase bilingüe `English | Português`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid cursor: pass the cursor value of a previous response unchanged. | Cursor inválido: envie o cursor de uma resposta anterior sem alterá-lo.",
+                  "code": "INVALID_CURSOR"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Encabezado `x-api-key` ausente o inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`TENANT_SCOPE_NOT_ALLOWED` — una clave de toda la cuenta sin `x-whatsapp-number-id`; `PERMISSION_DENIED` — el rol de la credencial no tiene `chat:read`; `TENANT_REQUIRED` — una credencial no vinculada a un workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (chat:read).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOT_FOUND` — la función `public_api_inbox` está apagada en la plataforma.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Not found. | Não encontrado.",
+                  "code": "NOT_FOUND"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`CURSOR_EXPIRED` — el cursor es anterior a la retención de 7 días; empieza de nuevo con `since`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Cursor is older than the 7-day retention. Start again with since. | Cursor mais antigo que a retenção de 7 dias. Recomece com since.",
+                  "code": "CURSOR_EXPIRED"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de solicitudes excedido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno del servidor (`error` en inglés | portugués).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages/search": {
+      "get": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Buscar mensajes",
+        "description": "Busca el **texto de los mensajes en todas las conversaciones** (fragmento, sin distinguir mayúsculas), de los más recientes a los más antiguos.\n\n**Alcance:** una clave con alcance de número (o una clave de cuenta con `x-whatsapp-number-id`) busca en su número; una clave limitada a algunos números busca en esos; una clave de toda la cuenta busca en todos los números del workspace, salvo que `numberId` lo restrinja. Los tokens OAuth/MCP y las claves de cuenta también necesitan `chat:read` (AGENT, ADMIN u OWNER; ANALYST recibe 403 `PERMISSION_DENIED`).\n\n`q` tiene 2–200 caracteres. El período por defecto es los últimos 90 días (`to` por defecto ahora, `from` por defecto 90 días antes de `to`) y no puede superar 365 días. La búsqueda se detiene a los 5 segundos y responde 504 `SEARCH_TIMEOUT`: reduce el período o elige un número. Cuando el modo de privacidad de un número no guarda texto de mensajes, sus mensajes no son buscables y la respuesta trae `notice: \"PII_RELAY_ONLY\"`. La respuesta trae `Cache-Control: no-store`.",
+        "operationId": "get_messages_search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "Texto a buscar, 2–200 caracteres (fragmento, sin distinguir mayúsculas; `%` y `_` se escapan).",
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 200
+            },
+            "example": "pix"
+          },
+          {
+            "name": "numberId",
+            "in": "query",
+            "required": false,
+            "description": "Solo este número de WhatsApp. Debe ser uno al que la credencial pueda acceder (403 `NUMBER_NOT_IN_GRANT` fuera de la concesión; 404 `NUMBER_NOT_FOUND` cuando se desconoce).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cm0numberid000000000000000"
+          },
+          {
+            "name": "contact",
+            "in": "query",
+            "required": false,
+            "description": "Solo conversaciones con este teléfono (se comparan los dígitos). Los móviles brasileños coinciden con y sin el 9.º dígito.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "5511999999999"
+          },
+          {
+            "name": "conversationId",
+            "in": "query",
+            "required": false,
+            "description": "Solo esta conversación.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "conv_01HZX..."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Límite inferior ISO-8601. Por defecto: 90 días antes de `to`.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "example": "2026-09-01T00:00:00Z"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Límite superior ISO-8601. Por defecto: ahora. `from` debe ser anterior a `to`, y el período no puede superar 365 días.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "example": "2026-12-01T00:00:00Z"
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "description": "`inbound` (recibido) o `outbound` (enviado).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "inbound",
+                "outbound"
+              ]
+            },
+            "example": "inbound"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Cursor keyset opaco: el `cursor` de la respuesta anterior, sin cambios.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "eyJwcm92aWRlcl90aW1lc3RhbXAiOi..."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Resultados por página, 1–50 (por defecto 20).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mensajes encontrados, de los más recientes a los más antiguos, con el cursor de la siguiente página.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "messages",
+                    "cursor"
+                  ],
+                  "properties": {
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "conversationId": {
+                            "type": "string"
+                          },
+                          "contact": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "direction": {
+                            "type": "string",
+                            "enum": [
+                              "inbound",
+                              "outbound"
+                            ]
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "sentAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    },
+                    "cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "notice": {
+                      "type": "string",
+                      "enum": [
+                        "PII_RELAY_ONLY"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "messages": [
+                    {
+                      "id": "cm...",
+                      "conversationId": "cv...",
+                      "contact": "5511999999999",
+                      "direction": "inbound",
+                      "type": "text",
+                      "text": "Here is the pix",
+                      "sentAt": "2026-12-01T10:00:00.000Z"
+                    }
+                  ],
+                  "cursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_QUERY` (`q` con menos de 2 o más de 200 caracteres), `INVALID_PERIOD` (fechas inválidas, `from` no anterior a `to`, o período mayor de 365 días), `INVALID_DIRECTION`, `INVALID_PAGINATION` (`limit` 1–50), `INVALID_CURSOR`, `INVALID_CONTACT` (sin dígitos en `contact`). `error` es una frase bilingüe `English | Português`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "q must have between 2 and 200 characters | q deve ter entre 2 e 200 caracteres",
+                  "code": "INVALID_QUERY"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente o inválida (`x-api-key` / token Bearer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED` — el rol no tiene `chat:read`, o `numberId` está fuera de los números de la credencial; `TENANT_REQUIRED` — una credencial no vinculada a un workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (chat:read).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND` — `numberId` no es un número de WhatsApp de esta cuenta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "numberId is not a WhatsApp number of this account | numberId não é um número de WhatsApp desta conta",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno del servidor (`error` en inglés | portugués).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`SEARCH_TIMEOUT` — la búsqueda tardó más de 5 segundos; reduce el período o elige un número. `error` es una frase bilingüe `English | Português`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Search took too long, narrow the period or pick a number | A busca demorou demais, reduza o período ou escolha um número",
+                  "code": "SEARCH_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/referral-link": {
+      "get": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Obtener el enlace de recomendación",
+        "description": "Devuelve el enlace de recomendación Indique e ganhe de la persona: su `slug` actual y los tres enlaces canónicos de las páginas (`home`, `agents`, `lines`), en ese orden. El enlace se crea en la primera llamada si la persona aún no tiene uno. Separado de las referencias de anuncios Click-to-WhatsApp (`GET /v1/referrals`).\n\nLa persona que actúa viene de la credencial, nunca de un id en la ruta, query o cuerpo: el usuario de un token OAuth/MCP, el usuario de una clave de cuenta, o el creador de una clave clásica de workspace, revalidado en vivo como miembro actual del workspace (cualquier rol; si no, 403 `REFERRAL_USER_REQUIRED`). Exige una credencial con alcance de tenant (una clave de número recibe 403 `NUMBER_SCOPE_NOT_ALLOWED`), el permiso `referrals:read` (todos los roles del workspace) y el programa de recomendaciones habilitado para el workspace (si no, 403 `REFERRAL_PROGRAM_OFF`). Cuando la función de enlaces cortos está activa para el workspace, cada enlace también trae `shortUrl`.\n\nLa respuesta no tiene ids internos, ids de workspace, `createdAt`, embudo ni ganancias, y trae `Cache-Control: no-store`.",
+        "operationId": "get_referral_link",
+        "parameters": [
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Solo con una clave de cuenta (`ps_account_`): el workspace sobre el que actuar, de `GET /v1/workspaces`. Sin él, una clave de cuenta recibe `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El slug de recomendación de la persona y los tres enlaces de las páginas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "slug",
+                    "links"
+                  ],
+                  "properties": {
+                    "slug": {
+                      "type": "string"
+                    },
+                    "links": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "lp",
+                          "url"
+                        ],
+                        "properties": {
+                          "lp": {
+                            "type": "string",
+                            "enum": [
+                              "home",
+                              "agents",
+                              "lines"
+                            ]
+                          },
+                          "url": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "shortUrl": {
+                            "type": "string",
+                            "format": "uri"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "slug": "ismael-ash",
+                  "links": [
+                    {
+                      "lp": "home",
+                      "url": "https://pilotstatus.com.br/?ref=ismael-ash&utm_source=referral&utm_medium=referral&utm_campaign=referral_link&utm_content=home"
+                    },
+                    {
+                      "lp": "agents",
+                      "url": "https://pilotstatus.com.br/agentes?ref=ismael-ash&utm_source=referral&utm_medium=referral&utm_campaign=referral_link&utm_content=agents"
+                    },
+                    {
+                      "lp": "lines",
+                      "url": "https://pilotstatus.com.br/linhas-telefonicas?ref=ismael-ash&utm_source=referral&utm_medium=referral&utm_campaign=referral_link&utm_content=lines"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`WORKSPACE_ID_REQUIRED` — una clave de cuenta sin `x-workspace-id`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "An account API key must name the workspace to act on: send the x-workspace-id header (a workspace id from GET /v1/workspaces) | Uma API key de conta precisa indicar o workspace: envie o header x-workspace-id (o id de um workspace, obtido em GET /v1/workspaces)",
+                  "code": "WORKSPACE_ID_REQUIRED"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Encabezado `x-api-key` ausente o inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`NUMBER_SCOPE_NOT_ALLOWED` — una credencial con alcance de número; `REFERRAL_USER_REQUIRED` — una clave clásica sin un miembro actual del workspace como creador; `REFERRAL_PROGRAM_OFF` — el programa de recomendaciones está apagado en el workspace; `TENANT_REQUIRED`; `PERMISSION_DENIED`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This referral link belongs to a person. Use an OAuth token, an account API key, or a workspace API key created by a current workspace member. | Este link de indicação pertence a uma pessoa. Use um token OAuth, uma API key de conta ou uma API key de workspace criada por um membro atual do workspace.",
+                  "code": "REFERRAL_USER_REQUIRED"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`NO_LINK` — no hay enlace de recomendación que mostrar (por ejemplo, un correo desechable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "There is no referral link to change. Open the Indique e ganhe page again. | Não há link de indicação para alterar. Abra a página Indique e ganhe de novo.",
+                  "code": "NO_LINK"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno del servidor (`error` en inglés | portugués).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Cambiar el slug del enlace de recomendación",
+        "description": "Cambia el slug del enlace de recomendación de la persona. Solo se acepta `slug`. La llamada es idempotente por valor: enviar el slug actual responde 200 sin gastar la cuota de cambios. Los slugs antiguos siguen resolviendo al mismo enlace para siempre.\n\nLa persona que actúa viene de la credencial, como en `GET /v1/referral-link`. Exige una credencial con alcance de tenant, el permiso `referrals:manage` (todos los roles del workspace), el programa de recomendaciones habilitado y la función `referrals_custom_slug` habilitada (si no, 403 `FEATURE_OFF`). El slug se normaliza (recortado y en minúsculas) y debe tener de 3 a 30 caracteres de letras minúsculas, números y guiones simples, empezando y terminando con letra o número, y no puede ser reservado. Límites: 3 cambios por día y 30 intentos por día por persona, compartidos con el panel; por encima del límite responde 429 `TOO_MANY_CHANGES` con `retryAfterSeconds` y un header `Retry-After`. La respuesta trae `Cache-Control: no-store`.",
+        "operationId": "update_referral_link",
+        "parameters": [
+          {
+            "name": "x-workspace-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Solo con una clave de cuenta (`ps_account_`): el workspace sobre el que actuar, de `GET /v1/workspaces`. Sin él, una clave de cuenta recibe `400 WORKSPACE_ID_REQUIRED`.",
+            "example": "cmh2a9z8y0002ws8example1q"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "slug"
+                ],
+                "properties": {
+                  "slug": {
+                    "type": "string",
+                    "description": "Nuevo slug: 3 a 30 caracteres, letras minúsculas, números y guiones simples, empezando y terminando con letra o número, no reservado.",
+                    "example": "ismael-ash"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El nuevo slug y los tres enlaces de las páginas (mismo formato que GET /v1/referral-link).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "slug",
+                    "links"
+                  ],
+                  "properties": {
+                    "slug": {
+                      "type": "string"
+                    },
+                    "links": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "lp",
+                          "url"
+                        ],
+                        "properties": {
+                          "lp": {
+                            "type": "string",
+                            "enum": [
+                              "home",
+                              "agents",
+                              "lines"
+                            ]
+                          },
+                          "url": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "shortUrl": {
+                            "type": "string",
+                            "format": "uri"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "slug": "ismael-ash",
+                  "links": [
+                    {
+                      "lp": "home",
+                      "url": "https://pilotstatus.com.br/?ref=ismael-ash&utm_source=referral&utm_medium=referral&utm_campaign=referral_link&utm_content=home"
+                    },
+                    {
+                      "lp": "agents",
+                      "url": "https://pilotstatus.com.br/agentes?ref=ismael-ash&utm_source=referral&utm_medium=referral&utm_campaign=referral_link&utm_content=agents"
+                    },
+                    {
+                      "lp": "lines",
+                      "url": "https://pilotstatus.com.br/linhas-telefonicas?ref=ismael-ash&utm_source=referral&utm_medium=referral&utm_campaign=referral_link&utm_content=lines"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_BODY` / `INVALID_FORMAT` — el cuerpo no es un objeto JSON o `slug` no es texto en el formato permitido; `RESERVED` — el slug está reservado; `UNKNOWN_FIELDS` — se enviaron campos distintos de `slug`; `WORKSPACE_ID_REQUIRED`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Use 3 to 30 characters: lowercase letters, numbers and single hyphens, starting and ending with a letter or number. | Use de 3 a 30 caracteres: letras minúsculas, números e hífens simples, começando e terminando com letra ou número.",
+                  "code": "INVALID_FORMAT"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Encabezado `x-api-key` ausente o inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`NUMBER_SCOPE_NOT_ALLOWED` — una credencial con alcance de número; `FEATURE_OFF` — los slugs personalizados están apagados en el workspace; `REFERRAL_USER_REQUIRED`; `REFERRAL_PROGRAM_OFF`; `TENANT_REQUIRED`; `PERMISSION_DENIED`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Custom links are not available for this workspace. | Links personalizados não estão disponíveis para este workspace.",
+                  "code": "FEATURE_OFF"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`TAKEN` — el slug ya está en uso; `SLUG_CHANGED` — el enlace se cambió en otro lugar; `NO_LINK` — no hay enlace de recomendación que cambiar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This link is already in use. Choose another one. | Este link já está em uso. Escolha outro.",
+                  "code": "TAKEN"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`TOO_MANY_CHANGES` — se alcanzaron 3 cambios o 30 intentos por día; `retryAfterSeconds` y `Retry-After` se establecen.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "You can change your link 3 times per day. Try again later. | Você pode alterar seu link 3 vezes por dia. Tente de novo mais tarde.",
+                  "code": "TOO_MANY_CHANGES",
+                  "retryAfterSeconds": 3600
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno del servidor (`error` en inglés | portugués).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/knowledge/search": {
+      "post": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Buscar en la base de conocimiento pública",
+        "description": "Busca en el conocimiento público de Pilot Status: la documentación de la API, el blog y las páginas públicas del sitio (landing, planes, casos de uso, legal y estado), en pt-BR, en y es. La misma base de conocimiento que usa la IA integrada (`getKnowledgeBase`: la línea base versionada más la actualización en runtime). Cualquier clave válida puede leerla (`workspace:read`, que todos los roles tienen); no lee datos de tenant. El texto de la consulta nunca se registra: solo su longitud, los filtros y el conteo de resultados.",
+        "operationId": "post_knowledge_search",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Texto a buscar, 1–500 caracteres (recortado).",
+                    "example": "api key authentication"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "doc",
+                      "blog",
+                      "page"
+                    ],
+                    "description": "Solo resultados de este tipo: `doc` (documentación de la API y guías), `blog` (entradas del blog) o `page` (landing, planes, casos de uso, legal, estado).",
+                    "example": "doc"
+                  },
+                  "language": {
+                    "type": "string",
+                    "enum": [
+                      "pt-BR",
+                      "en",
+                      "es"
+                    ],
+                    "description": "Solo resultados en este idioma: `pt-BR`, `en` o `es`.",
+                    "example": "en"
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20,
+                    "default": 5,
+                    "description": "Máximo de resultados, 1–20 (por defecto 5).",
+                    "example": 5
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resultados ordenados por relevancia, los más relevantes primero.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "results"
+                  ],
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string",
+                            "format": "uri"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "doc",
+                              "blog",
+                              "page"
+                            ]
+                          },
+                          "language": {
+                            "type": "string",
+                            "enum": [
+                              "pt-BR",
+                              "en",
+                              "es"
+                            ]
+                          },
+                          "updated": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "snippet": {
+                            "type": "string"
+                          },
+                          "score": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "results": [
+                    {
+                      "title": "Authentication and API keys",
+                      "url": "https://docs.pilotstatus.com.br/api/authentication",
+                      "type": "doc",
+                      "language": "en",
+                      "updated": "2026-12-20",
+                      "snippet": "Send your API key in the x-api-key header...",
+                      "score": 0.842
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_BODY` — JSON malformado o cuerpo que no es un objeto JSON; `VALIDATION_ERROR` — campo desconocido o `query`/`type`/`language`/`limit` inválido (mensaje bilingüe `English | Português`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Provide `query` (1–500 chars); optional `type` (doc, blog, page), `language` (pt-BR, en, es) and `limit` (1–20). No other field is accepted. | Envie `query` (1–500 caracteres); opcionais `type` (doc, blog, page), `language` (pt-BR, en, es) e `limit` (1–20). Nenhum outro campo é aceito.",
+                  "code": "VALIDATION_ERROR"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente o inválida (`x-api-key` / token Bearer)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED` — el rol no tiene `workspace:read`; `WORKSPACE_MEMBERSHIP_REQUIRED` — un token OAuth/MCP cuyo usuario no es un miembro activo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (workspace:read).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR` — no se pudo cargar la base de conocimiento (`error` en inglés | portugués).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal server error | Erro interno do servidor",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/connect/abandon": {
+      "post": {
+        "tags": [
+          "Numbers"
+        ],
+        "summary": "Abandonar una conexión pendiente de un número QR",
+        "description": "Abandona una conexión que se inició y no se terminó. Nunca toca una conexión conectada (`{ abandoned: false }`). Sin `instanceId`, actúa solo cuando exactamente una conexión no está conectada; con varias, quien llama la nombra (409 `INSTANCE_ID_REQUIRED`). Se ejecuta bajo el lock de conexiones del número, así que no puede competir con un alta o conexión en el número. Necesita `numbers:connect` (Owner o Admin).",
+        "operationId": "post_numbers_id_connect_abandon",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "El `id` de GET /v1/numbers, no el nombre ni el teléfono del número.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cm0numberid000000000000000"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "Opcional. Envía `instanceId` para elegir qué conexión pendiente abandonar.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "instanceId": {
+                    "type": "string",
+                    "description": "Id de la conexión a abandonar. Omítelo cuando exactamente una conexión no está conectada.",
+                    "example": "ins_2"
+                  }
+                }
+              },
+              "example": {
+                "instanceId": "ins_2"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`abandoned: true` cuando se eliminó una conexión pendiente; `abandoned: false` cuando no había nada que abandonar o la conexión está conectada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "abandoned"
+                  ],
+                  "properties": {
+                    "abandoned": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "abandoned": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_BODY`, `UNKNOWN_FIELDS` (cualquier campo distinto de `instanceId`) o `INVALID_INSTANCE_ID` (`instanceId` está vacío o no es texto). `error` es una frase bilingüe `English | Português`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Only \"instanceId\" is accepted; not accepted: name | Só \"instanceId\" é aceito; não aceito: name",
+                  "code": "UNKNOWN_FIELDS"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Encabezado `x-api-key` ausente o inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED` — el rol no tiene `numbers:connect` (Owner o Admin); `NUMBER_NOT_IN_GRANT` — el token no recibió acceso a ese número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (numbers:connect).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND` — número inexistente en este workspace; `CONNECTION_NOT_FOUND` — la conexión no pertenece a este número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found | Número não encontrado",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`NUMBER_IS_OFFICIAL` — los números oficiales (Meta) tienen una única conexión gestionada por Meta; `INSTANCE_ID_REQUIRED` — más de una conexión no está conectada, así que envía `instanceId`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "More than one connection is not connected: send \"instanceId\" | Mais de uma conexão não está conectada: envie \"instanceId\"",
+                  "code": "INSTANCE_ID_REQUIRED"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno del servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`CONNECTION_REMOVE_FAILED` — no se pudo eliminar la conexión ahora; inténtalo de nuevo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Could not remove the connection now, try again | Não foi possível remover a conexão agora, tente novamente",
+                  "code": "CONNECTION_REMOVE_FAILED"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/{id}/resume-sending": {
+      "post": {
+        "tags": [
+          "Numbers"
+        ],
+        "summary": "Reanudar el envío de un número pausado",
+        "description": "Reanuda el envío de un número cuyo envío se pausó (el disyuntor de envío se abrió después de que WhatsApp rechazara mensajes). Gemelo público de la acción del panel: arma el calentamiento a ritmo, reanuda las colas del número, borra el marcador del disyuntor de envío y devuelve el estado de salud a `HEALTHY` cuando estaba bloqueando envíos. Sin cuerpo. Idempotente: reanudar un número que no está pausado responde la misma forma. Necesita `numbers:connect` (Owner o Admin). Una clave con alcance de número actúa solo sobre su propio número.",
+        "operationId": "post_numbers_id_resume_sending",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "El `id` de GET /v1/numbers, no el nombre ni el teléfono del número.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "cm0numberid000000000000000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El estado de salud anterior y cuántas conexiones se reanudaron o se pusieron en el calentamiento a ritmo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "previousStatus",
+                    "resumedConnections",
+                    "warmedConnections"
+                  ],
+                  "properties": {
+                    "previousStatus": {
+                      "type": "string"
+                    },
+                    "resumedConnections": {
+                      "type": "integer"
+                    },
+                    "warmedConnections": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "previousStatus": "PAUSED",
+                  "resumedConnections": 1,
+                  "warmedConnections": 1
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Encabezado `x-api-key` ausente o inválido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`PERMISSION_DENIED` — el rol no tiene `numbers:connect` (Owner o Admin); `NUMBER_NOT_IN_GRANT` — el token no recibió acceso a ese número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Your workspace role does not allow this action (numbers:connect).",
+                  "code": "PERMISSION_DENIED"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NUMBER_NOT_FOUND` — número desconocido, número eliminado o número de otro workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found. Use the `id` from GET /v1/numbers, not the number's name or phone | Número não encontrado. Use o `id` de GET /v1/numbers, não o nome nem o telefone do número",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno del servidor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/meta-embedded/{token}": {
+      "get": {
+        "tags": [
+          "Meta Onboarding"
+        ],
+        "summary": "Leer la sesión de conexión alojada (Meta)",
+        "description": "Consulta con alcance de token usada por la página alojada `/connect/{token}` para decidir qué UI de onboarding de Meta mostrar: Facebook Embedded Signup (`metaFlow: \"embedded\"`) o el formulario manual de credenciales de Cloud API (`metaFlow: \"credentials\"`). El `token` es el JWT de sesión firmado opaco emitido por `POST /v1/numbers/remote-pairing` con `provider: META`. Nunca devuelve el id del workspace ni ninguna credencial. No se necesita clave de API; el token de la sesión es la autorización.\n\nUn enlace inutilizable responde 200 con `{ valid: false, code }`: `INVALID_SESSION` (token falsificado o desconocido), `SESSION_EXPIRED` (enlace expirado) o `NUMBER_DELETED` (el número del enlace se eliminó del panel sin resolverse a otro número). Ante un fallo transitorio del servidor, responde 503 `{ valid: true, transient: true }` con `Retry-After: 5` para que la página siga consultando.",
+        "operationId": "get_meta-embedded_token",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "description": "Token de sesión de onboarding firmado (JWT) de POST /v1/numbers/remote-pairing con provider META.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "eyJ..."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La sesión es válida (`valid: true`) con los detalles del onboarding, o inutilizable (`valid: false`) con `code`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "valid"
+                  ],
+                  "properties": {
+                    "valid": {
+                      "type": "boolean"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INVALID_SESSION",
+                        "SESSION_EXPIRED",
+                        "NUMBER_DELETED"
+                      ],
+                      "description": "Solo cuando `valid` es false: por qué el enlace no se puede usar."
+                    },
+                    "metaFlow": {
+                      "type": "string",
+                      "enum": [
+                        "embedded",
+                        "credentials"
+                      ],
+                      "description": "UI de onboarding que la página alojada debe mostrar."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "Nombre visible del placeholder, cuando está definido."
+                    },
+                    "externalRef": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Referencia externa replicada del enlace de emparejamiento."
+                    },
+                    "expiresAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Cuándo expira la sesión."
+                    },
+                    "connected": {
+                      "type": "boolean",
+                      "description": "Si el número del enlace ya está conectado."
+                    },
+                    "numberId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "El id del número conectado, cuando está conectado."
+                    },
+                    "reconnected": {
+                      "type": "boolean",
+                      "description": "Presente como `true` cuando el placeholder se resolvió a un número existente del mismo workspace."
+                    },
+                    "attemptRef": {
+                      "type": "string",
+                      "description": "Referencia del último intento de recuperación que terminó sin conectar."
+                    }
+                  }
+                },
+                "example": {
+                  "valid": true,
+                  "metaFlow": "embedded",
+                  "name": "Support",
+                  "externalRef": "customer-42",
+                  "expiresAt": "2026-12-20T15:30:00.000Z",
+                  "connected": false,
+                  "numberId": null
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Error transitorio del servidor al leer la sesión (`{ valid: true, transient: true }`); reintenta después de `Retry-After` segundos. Nunca lo trates como un enlace inválido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "valid": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "transient": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "valid": true,
+                  "transient": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/meta-embedded/{token}/complete-credentials": {
+      "post": {
+        "tags": [
+          "Meta Onboarding"
+        ],
+        "summary": "Completar credenciales de Cloud API (Meta)",
+        "description": "Finalización con alcance de token de un onboarding alojado de Cloud API pegando credenciales (`metaFlow: \"credentials\"`). El token de sesión firmado emitido por `POST /v1/numbers/remote-pairing` lleva el workspace y el número placeholder pendiente, así que el flujo en el navegador no necesita clave `ps_`. Replica los campos de credenciales de `POST /v1/numbers/meta`. No se escribe nada antes de que Meta confirme las credenciales; repetir los mismos ids después de que el enlace terminó se responde sin escribir. No se necesita clave de API; el token de la sesión es la autorización.",
+        "operationId": "post_meta-embedded_token_complete-credentials",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "description": "Token de sesión de onboarding firmado (JWT) de POST /v1/numbers/remote-pairing con provider META.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "eyJ..."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "name",
+                  "number",
+                  "metaPhoneId",
+                  "metaWabaId",
+                  "metaAccessToken",
+                  "metaAppSecret",
+                  "metaAppId"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60,
+                    "description": "Nombre visible del número, 1 a 60 caracteres.",
+                    "example": "Support"
+                  },
+                  "number": {
+                    "type": "string",
+                    "minLength": 8,
+                    "pattern": "^\\+?\\d+$",
+                    "description": "Número de teléfono en E.164 (dígitos, `+` inicial opcional).",
+                    "example": "5511999999999"
+                  },
+                  "metaPhoneId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "ID del Phone Number de Meta.",
+                    "example": "123456789012345"
+                  },
+                  "metaWabaId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "ID de la cuenta de WhatsApp Business.",
+                    "example": "987654321098765"
+                  },
+                  "metaAccessToken": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Token de acceso de Meta.",
+                    "example": "EAAG..."
+                  },
+                  "metaAppSecret": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Secreto de la app de Meta.",
+                    "example": "abc123..."
+                  },
+                  "metaAppId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "ID de la app de Meta.",
+                    "example": "111222333444555"
+                  },
+                  "routeWebhooksToPilot": {
+                    "type": "boolean",
+                    "description": "Suscribe este WABA al callback de webhook de Pilot Status para que los mensajes entrantes lleguen a Pilot Status sin configuración manual. Redirige todo el WABA lejos de tu propio callback; por defecto apagado.",
+                    "example": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Número conectado a partir de las credenciales.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "number",
+                    "redirectUrl"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "connected"
+                      ]
+                    },
+                    "number": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "type": "string"
+                        },
+                        "displayName": {
+                          "type": "string"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "metaPhoneId": {
+                          "type": "string"
+                        },
+                        "metaWabaId": {
+                          "type": "string"
+                        },
+                        "metaWebhookVerifyToken": {
+                          "type": "string"
+                        },
+                        "webhookUrl": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "routedToPilot": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    "redirectUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "number": {
+                    "id": "cm...",
+                    "number": "+5511999999999",
+                    "displayName": "Support",
+                    "provider": "META",
+                    "metaPhoneId": "123456789012345",
+                    "metaWabaId": "987654321098765",
+                    "metaWebhookVerifyToken": "verify...",
+                    "webhookUrl": "https://pilotstatus.com.br/api/webhook/meta",
+                    "routedToPilot": true,
+                    "createdAt": "2026-12-20T15:00:00.000Z"
+                  },
+                  "redirectUrl": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_BODY` para JSON malformado; `{ error: \"Validation error\", details }` para campo ausente o inválido; `{ error }` cuando Meta no confirma las credenciales para este número.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Meta did not confirm these credentials for this phone number. Check the phone number, the Phone Number ID, the WhatsApp Business Account ID and the access token. | A Meta não confirmou estas credenciais para este número. Confira o número, o ID do número de telefone, o ID da conta do WhatsApp Business e o token de acesso."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_SESSION` — token de onboarding inválido o expirado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid or expired onboarding token",
+                  "code": "INVALID_SESSION"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`WRONG_FLOW` — el enlace no usa el formulario de credenciales; `ALREADY_CONNECTED` — el enlace es de otro número o el teléfono ya está conectado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This link does not use the credentials form | Este link não usa o formulário de credenciais",
+                  "code": "WRONG_FLOW"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`NUMBER_DELETED` — el número del enlace se eliminó del panel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This link is no longer valid: the number was removed from the dashboard. Generate a new link. | Este link não é mais válido: o número foi removido do painel. Gere um novo link.",
+                  "code": "NUMBER_DELETED"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR` — no se pudo conectar el número ahora; inténtalo de nuevo en unos minutos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The number could not be connected right now. Try again in a few minutes. | Não foi possível conectar o número agora. Tente novamente em alguns minutos.",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "`META_GRAPH_TIMEOUT` — Meta no respondió a tiempo; no se creó nada; reintenta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Meta took too long to answer. Nothing was created; retry the connection.",
+                  "code": "META_GRAPH_TIMEOUT"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/meta-embedded/{token}/intent": {
+      "post": {
+        "tags": [
+          "Meta Onboarding"
+        ],
+        "summary": "Registrar la intención de registro Meta",
+        "description": "Registra el teléfono y el WABA que el cliente eligió en el Embedded Signup alojado, en el momento en que Facebook los informa vía postMessage, estrictamente antes de que exista el código OAuth. El token de sesión firmado de `POST /v1/numbers/remote-pairing` es la autorización; no se necesita clave de API. No recibe código ni conecta nada: solo hace localizable el intento si el cliente nunca vuelve.",
+        "operationId": "post_meta-embedded_token_intent",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "description": "Token de sesión de onboarding firmado (JWT) de POST /v1/numbers/remote-pairing con provider META.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "eyJ..."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "phoneNumberId",
+                  "wabaId"
+                ],
+                "properties": {
+                  "phoneNumberId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Phone Number ID de Meta elegido.",
+                    "example": "123456789012345"
+                  },
+                  "wabaId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "ID de la cuenta de WhatsApp Business elegido.",
+                    "example": "987654321098765"
+                  },
+                  "businessId": {
+                    "type": "string",
+                    "description": "ID del Business elegido, cuando está presente.",
+                    "example": "111222333444555"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Intención registrada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "recorded",
+                    "numberId"
+                  ],
+                  "properties": {
+                    "recorded": {
+                      "type": "boolean"
+                    },
+                    "numberId": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "recorded": true,
+                  "numberId": "cm..."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_BODY` o `{ error: \"Validation error\", details }` para campo ausente o inválido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_SESSION` o `SESSION_EXPIRED` — token de onboarding inválido o expirado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid or expired onboarding token",
+                  "code": "INVALID_SESSION"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`NUMBER_DELETED` — el número del enlace se eliminó del panel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This link is no longer valid: the number was removed from the dashboard. Generate a new link. | Este link não é mais válido: o número foi removido do painel. Gere um novo link.",
+                  "code": "NUMBER_DELETED"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Hay demasiadas intenciones de registro abiertas para este enlace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`INTERNAL_ERROR` — no se pudo registrar la intención ahora; inténtalo de nuevo en unos minutos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The number could not be connected right now. Try again in a few minutes. | Não foi possível conectar o número agora. Tente novamente em alguns minutos.",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/meta-embedded/{token}/recover": {
+      "post": {
+        "tags": [
+          "Meta Onboarding"
+        ],
+        "summary": "Recuperar Embedded Signup (Meta)",
+        "description": "Recuperación para la página de conexión alojada cuando la pestaña nunca recibió respuesta de Facebook (el caso móvil). El cliente escribe el teléfono que conectó; Pilot Status busca el WABA correspondiente entre los compartidos con su business manager y lo conecta al placeholder de este enlace cuando el resultado es inequívoco. Misma protección por token que `/intent` y `/complete`: el token de sesión firmado es la autorización; no se necesita clave de API. Todo resultado de la búsqueda —conectado, no encontrado, ambiguo, Graph caído— responde el mismo 202 uniforme `{ received: true, message, ref }` para que el enlace no pueda sondear qué teléfonos existen. Límites: 10 intentos por sesión por hora y 30 por IP por hora (429 con `Retry-After`).",
+        "operationId": "post_meta-embedded_token_recover",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "description": "Token de sesión de onboarding firmado (JWT) de POST /v1/numbers/remote-pairing con provider META.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "eyJ..."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "phone"
+                ],
+                "properties": {
+                  "phone": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 32,
+                    "description": "Número de teléfono que el cliente conectó, con código de país y área, 8 a 32 caracteres.",
+                    "example": "5511999999999"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Recibido. La misma respuesta se devuelve para todo resultado de la búsqueda; usa `ref` al contactar con soporte.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "received",
+                    "message",
+                    "ref"
+                  ],
+                  "properties": {
+                    "received": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "ref": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "received": true,
+                  "message": "Received. If the number was connected at Meta, it will show up in the dashboard shortly; otherwise our team will contact you. | Recebemos. Se o número tiver sido conectado na Meta, ele aparecerá no painel em instantes; caso contrário, nossa equipe entrará em contato.",
+                  "ref": "m1n2o3p4q5"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_BODY` o `INVALID_PHONE` — el teléfono falta, está malformado o no es un número de teléfono.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Send the phone number you connected, with country and area code. | Informe o número que você conectou, com código do país e DDD.",
+                  "code": "INVALID_PHONE"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_SESSION` o `SESSION_EXPIRED` — token de onboarding inválido o expirado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid or expired onboarding token",
+                  "code": "INVALID_SESSION"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`NUMBER_DELETED` — el número del enlace se eliminó del panel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This link is no longer valid: the number was removed from the dashboard. Generate a new link. | Este link não é mais válido: o número foi removido do painel. Gere um novo link.",
+                  "code": "NUMBER_DELETED"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Demasiados intentos de recuperación; inténtalo de nuevo más tarde.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many requests",
+                  "code": "RATE_LIMITED"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/meta-embedded/{token}/redirect-start": {
+      "post": {
+        "tags": [
+          "Meta Onboarding"
+        ],
+        "summary": "Iniciar Embedded Signup por redirección (Meta)",
+        "description": "Inicia un Embedded Signup basado en redirección para la página alojada `/connect/{token}` (el camino móvil) y devuelve la URL del diálogo de `facebook.com` a la que navega la página. Se rechaza mientras el interruptor `meta_embedded_redirect_mode` del servidor esté `off` (404 `REDIRECT_DISABLED`). El cuerpo opcional `{ expectedPhone }` guarda el teléfono que el cliente escribió antes de que Facebook se abriera, para que el `account_update` de Meta complete el registro en el servidor. Misma protección por token que `/complete`: el token de sesión firmado es la autorización; no se necesita clave de API.",
+        "operationId": "post_meta-embedded_token_redirect-start",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "description": "Token de sesión de onboarding firmado (JWT) de POST /v1/numbers/remote-pairing con provider META.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "eyJ..."
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "expectedPhone": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 32,
+                    "description": "Número de teléfono que el cliente va a conectar, con código de país y área, 8 a 32 caracteres.",
+                    "example": "5511999999999"
+                  }
+                }
+              },
+              "example": {
+                "expectedPhone": "5511999999999"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "La URL del diálogo de Facebook a la que navegar.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "dialogUrl"
+                  ],
+                  "properties": {
+                    "dialogUrl": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  }
+                },
+                "example": {
+                  "dialogUrl": "https://www.facebook.com/v25.0/dialog/oauth?client_id=..."
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_BODY` o `INVALID_PHONE` — el teléfono esperado está malformado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Send the phone number you will connect, with country and area code. | Informe o número que você vai conectar, com código do país e DDD.",
+                  "code": "INVALID_PHONE"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_SESSION` o `SESSION_EXPIRED` — token de onboarding inválido o expirado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid or expired onboarding token",
+                  "code": "INVALID_SESSION"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`REDIRECT_DISABLED` — el registro por redirección está apagado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Redirect signup is disabled | O fluxo por redirecionamento está desativado",
+                  "code": "REDIRECT_DISABLED"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`WRONG_FLOW` — el enlace usa el formulario de credenciales.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This link uses the credentials form | Este link usa o formulário de credenciais",
+                  "code": "WRONG_FLOW"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`NUMBER_DELETED` — el número del enlace se eliminó del panel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This link is no longer valid: the number was removed from the dashboard. Generate a new link. | Este link não é mais válido: o número foi removido do painel. Gere um novo link.",
+                  "code": "NUMBER_DELETED"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "No se pudo iniciar el registro ahora; inténtalo de nuevo en unos minutos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error tipado del upstream (`error`, `code`); se preserva `status`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/meta-embedded/{token}/refresh": {
+      "post": {
+        "tags": [
+          "Meta Onboarding"
+        ],
+        "summary": "Renovar la sesión de conexión alojada (Meta)",
+        "description": "Renueva una sesión alojada `/connect/{token}` aún válida antes de que la página salga hacia Facebook. El token es el JWT de sesión firmado de `POST /v1/numbers/remote-pairing`; no se necesita clave de API. Solo un token aún válido renueva: un enlace expirado sigue expirado. Cada renovación extiende la sesión 30 minutos, hasta 2 horas desde la emisión original. Límites: 20 renovaciones por sesión por hora y 60 por IP por hora (429 con `Retry-After`).",
+        "operationId": "post_meta-embedded_token_refresh",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "description": "Token de sesión de onboarding firmado (JWT) de POST /v1/numbers/remote-pairing con provider META.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "eyJ..."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "El token de sesión renovado y su expiración.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "token",
+                    "expiresAt"
+                  ],
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                },
+                "example": {
+                  "token": "eyJ...",
+                  "expiresAt": "2026-12-20T16:00:00.000Z"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`SESSION_EXPIRED` (enlace expirado o tope absoluto alcanzado) o `INVALID_SESSION`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This link has expired. Generate a new link. | Este link expirou. Gere um novo link.",
+                  "code": "SESSION_EXPIRED"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`NUMBER_DELETED` — el número del enlace se eliminó del panel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "This link is no longer valid: the number was removed from the dashboard. Generate a new link. | Este link não é mais válido: o número foi removido do painel. Gere um novo link.",
+                  "code": "NUMBER_DELETED"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Demasiadas renovaciones; inténtalo de nuevo más tarde.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Too many requests",
+                  "code": "RATE_LIMITED"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno (`INTERNAL_ERROR`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Internal error",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/meta-embedded-redirect/callback": {
+      "post": {
+        "tags": [
+          "Meta Onboarding"
+        ],
+        "summary": "Completar el callback del Embedded Signup por redirección (Meta)",
+        "description": "Pierna de retorno del Embedded Signup basado en redirección. La página `/connect/callback` reenvía la query que Facebook añadió (`code` + `state`, o `error` cuando el cliente canceló). El `state` firmado y de un solo uso es la autorización: nombra la sesión de onboarding en el servidor, así que no hay token en la ruta ni se necesita clave de API. Un state se gasta en la primera llamada, sea cual sea el resultado: repetir la URL del callback responde 401 `INVALID_STATE`. Un state emitido por el finish login del panel se trata primero allí (`connected` 201 o `finish_failed` 200). Respuestas: 201 `{ status: \"connected\", number, redirectUrl }`; 200 `{ status: \"choose\", pickId, phones, retryUrl }` cuando la concesión cubre varios teléfonos (termina con `POST /v1/meta-embedded-redirect/select`); 200 `{ status: \"cancelled\", retryUrl }` cuando el cliente cerró o rechazó el diálogo. Los cuerpos de error traen `retryUrl` (`/connect/<token>`) siempre que el state era válido.",
+        "operationId": "post_meta-embedded-redirect_callback",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "state"
+                ],
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "State firmado de un solo uso del callback de Embedded Signup.",
+                    "example": "eyJ..."
+                  },
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Código de autorización de Facebook cuando el cliente completó el diálogo.",
+                    "example": "AQB..."
+                  },
+                  "error": {
+                    "type": "string",
+                    "description": "Error de Facebook (por ejemplo `access_denied`) cuando el cliente canceló.",
+                    "example": "access_denied"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "El cliente debe elegir un teléfono (`choose`) o cerró el diálogo (`cancelled`); un finish login del panel también puede responder `finish_failed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "choose",
+                        "cancelled",
+                        "finish_failed"
+                      ]
+                    },
+                    "pickId": {
+                      "type": "string"
+                    },
+                    "phones": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "retryUrl": {
+                      "type": "string"
+                    },
+                    "redirectUrl": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "status": "cancelled",
+                  "retryUrl": "/connect/tok"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Conectado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "number",
+                    "redirectUrl"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "connected"
+                      ]
+                    },
+                    "number": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "type": "string"
+                        },
+                        "displayName": {
+                          "type": "string"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "metaPhoneId": {
+                          "type": "string"
+                        },
+                        "metaWabaId": {
+                          "type": "string"
+                        },
+                        "metaWebhookVerifyToken": {
+                          "type": "string"
+                        },
+                        "webhookUrl": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "routedToPilot": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    "redirectUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": "connected",
+                  "number": {
+                    "id": "n1"
+                  },
+                  "redirectUrl": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_BODY` o `{ error: \"Validation error\", details }` para state ausente o campo desconocido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_STATE` — state inválido, expirado o ya utilizado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid, expired or already used state | Link de retorno inválido, expirado ou já utilizado",
+                  "code": "INVALID_STATE"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ALREADY_CONNECTED` — todo teléfono concedido está activo en otra cuenta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number already exists | Este número já está conectado",
+                  "code": "ALREADY_CONNECTED"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`NO_PHONE_FOUND` — no se concedió ningún número de teléfono de WhatsApp.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "No WhatsApp phone number was granted | Nenhum número de WhatsApp foi autorizado",
+                  "code": "NO_PHONE_FOUND"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "No se pudo completar el registro ahora; inténtalo de nuevo en unos minutos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The number could not be connected right now. Try again in a few minutes. | Não foi possível conectar o número agora. Tente novamente em alguns minutos.",
+                  "code": "INTERNAL_ERROR"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`TOKEN_EXCHANGE_FAILED` — no se pudo intercambiar el código de autorización.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Failed to exchange authorization code for access token | Não foi possível validar a autorização do Facebook",
+                  "code": "TOKEN_EXCHANGE_FAILED"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/meta-embedded-redirect/select": {
+      "post": {
+        "tags": [
+          "Meta Onboarding"
+        ],
+        "summary": "Seleccionar un teléfono para el Embedded Signup por redirección (Meta)",
+        "description": "Segunda etapa de un Embedded Signup basado en redirección cuya concesión cubre varios teléfonos: el cliente eligió uno en `/connect/callback`. El `pickId` de un solo uso emitido por `POST /v1/meta-embedded-redirect/callback` es la autorización (nombra la sesión y guarda el token del negocio en el servidor; el navegador nunca ve el token); no se necesita clave de API. Solo se acepta un teléfono que el callback ofreció. Responde 201 con el resultado de finalización `{ status: \"connected\", number, redirectUrl }`.",
+        "operationId": "post_meta-embedded-redirect_select",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "pickId",
+                  "phoneNumberId"
+                ],
+                "properties": {
+                  "pickId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Id de selección de un solo uso devuelto por POST /v1/meta-embedded-redirect/callback.",
+                    "example": "8f5e..."
+                  },
+                  "phoneNumberId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Phone Number ID elegido entre los teléfonos ofrecidos por el callback.",
+                    "example": "123456789012345"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Conectado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "number",
+                    "redirectUrl"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "connected"
+                      ]
+                    },
+                    "number": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "type": "string"
+                        },
+                        "displayName": {
+                          "type": "string"
+                        },
+                        "provider": {
+                          "type": "string"
+                        },
+                        "metaPhoneId": {
+                          "type": "string"
+                        },
+                        "metaWabaId": {
+                          "type": "string"
+                        },
+                        "metaWebhookVerifyToken": {
+                          "type": "string"
+                        },
+                        "webhookUrl": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "routedToPilot": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    "redirectUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "status": "connected",
+                  "number": {
+                    "id": "n1"
+                  },
+                  "redirectUrl": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_BODY` o `{ error: \"Validation error\", details }` para campo ausente o campo desconocido; `PHONE_NOT_OFFERED` — el teléfono no se ofreció para este registro.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Phone number was not offered for this signup | Número não autorizado nesta conexão",
+                  "code": "PHONE_NOT_OFFERED"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`INVALID_SESSION` — sesión de onboarding expirada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Onboarding session expired | A sessão de conexão expirou",
+                  "code": "INVALID_SESSION"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`PICK_EXPIRED` — selección expirada o ya utilizada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Selection expired or already used | A seleção expirou ou já foi utilizada",
+                  "code": "PICK_EXPIRED"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ALREADY_CONNECTED` — el teléfono está activo en otra cuenta.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number already exists | Este número já está conectado",
+                  "code": "ALREADY_CONNECTED"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "No se pudo completar el registro ahora; inténtalo de nuevo en unos minutos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "The number could not be connected right now. Try again in a few minutes. | Não foi possível conectar o número agora. Tente novamente em alguns minutos.",
+                  "code": "INTERNAL_ERROR"
                 }
               }
             }

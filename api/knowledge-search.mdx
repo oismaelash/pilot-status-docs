@@ -1,0 +1,108 @@
+---
+title: "POST /v1/knowledge/search — Search the public knowledge base"
+sidebarTitle: "Knowledge search"
+description: "Search the API docs, the blog and the public site pages in pt-BR, en and es."
+mode: "wide"
+---
+
+Searches the public Pilot Status knowledge: the API documentation, the blog and the public
+site pages (landing, plans, use cases, legal and status), in Portuguese (pt-BR), English
+(en) and Spanish (es). It is the same knowledge base the in-app AI uses.
+
+The endpoint reads **no tenant data**: any valid credential can call it (`workspace:read`,
+which every workspace role holds). The query text is never logged — only its length, the
+filters and the hit count.
+
+## Endpoint
+
+`POST https://pilotstatus.com.br/v1/knowledge/search`
+
+## Auth
+
+Send any valid credential in `x-api-key` (or `Authorization: Bearer ps_...`). OAuth / MCP
+tokens and account keys must belong to an active workspace member, and an account key also
+sends `x-workspace-id` (`400 WORKSPACE_ID_REQUIRED` without it). Every role, including
+`ANALYST`, holds `workspace:read`.
+
+## Body
+
+<ParamField body="query" type="string" required>
+  Text to search for, 1–500 characters after trimming.
+</ParamField>
+
+<ParamField body="type" type="string">
+  Only results of this type: `doc` (API docs and guides), `blog` (blog posts) or `page`
+  (landing, plans, use cases, legal and status). Omit for all types.
+</ParamField>
+
+<ParamField body="language" type="string">
+  Only results in this language: `pt-BR`, `en` or `es`. Omit for all languages.
+</ParamField>
+
+<ParamField body="limit" type="integer" default="5">
+  Maximum results, `1`–`20` (default `5`).
+</ParamField>
+
+Unknown fields are refused with `400 VALIDATION_ERROR`; the body is strict.
+
+## Example
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/knowledge/search" \
+  -H "x-api-key: ps_your_key_here" \
+  -H "Content-Type: application/json" \
+  -d '{"query":"api key authentication","type":"doc","language":"en","limit":2}'
+```
+
+```json Response (200)
+{
+  "results": [
+    {
+      "title": "Authentication and API keys",
+      "url": "https://docs.pilotstatus.com.br/api/authentication",
+      "type": "doc",
+      "language": "en",
+      "updated": "2026-12-20",
+      "snippet": "Send your API key in the x-api-key header...",
+      "score": 0.842
+    }
+  ]
+}
+```
+
+## Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `title` | string | Page title, with the section heading when the hit is a section. |
+| `url` | string | Public URL of the page. |
+| `type` | string | `doc`, `blog` or `page`. |
+| `language` | string | `pt-BR`, `en` or `es`. |
+| `updated` | string or `null` | Last update date of the page, when known. |
+| `snippet` | string | Relevant excerpt around the match. |
+| `score` | number | Relevance score, highest first. |
+
+## Errors
+
+| Status | `code` | When |
+| --- | --- | --- |
+| `400` | `INVALID_BODY` | The body is not valid JSON. |
+| `400` | `VALIDATION_ERROR` | Unknown field or invalid `query`, `type`, `language` or `limit`. |
+| `400` | `WORKSPACE_ID_REQUIRED` | An account key without `x-workspace-id`. |
+| `401` | — | Missing or invalid credential. |
+| `403` | `PERMISSION_DENIED` | The role lacks `workspace:read`. |
+| `403` | `WORKSPACE_MEMBERSHIP_REQUIRED` | The OAuth / MCP user is not an active member of the workspace. |
+| `403` | `TENANT_REQUIRED` | The credential is not bound to a workspace. |
+| `500` | `INTERNAL_ERROR` | The knowledge base could not be loaded. |
+
+## From the SDKs, CLI and n8n
+
+| Client | Call |
+| --- | --- |
+| Node SDK | `client.knowledge.search({ query, type?, language?, limit? })` |
+| Python SDK | `client.knowledge.search(query, type=..., language=..., limit=...)` |
+| MCP | `docs_search` |
+| n8n | **Knowledge** → **Search** |
+| CLI | `pilot-status run docs_search` |
+
+MCP: [`docs_search`](/integrations/mcp-tools).
