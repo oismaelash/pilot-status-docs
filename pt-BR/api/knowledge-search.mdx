@@ -1,0 +1,109 @@
+---
+title: "POST /v1/knowledge/search — Buscar na base de conhecimento pública"
+sidebarTitle: "Busca de conhecimento"
+description: "Busca na documentação da API, no blog e nas páginas públicas do site em pt-BR, en e es."
+mode: "wide"
+---
+
+Busca no conhecimento público da Pilot Status: a documentação da API, o blog e as páginas
+públicas do site (landing, planos, casos de uso, legal e status), em português (pt-BR),
+inglês (en) e espanhol (es). É a mesma base de conhecimento usada pela IA integrada do app.
+
+O endpoint **não lê dados de tenant**: qualquer credencial válida pode chamá-lo
+(`workspace:read`, que todos os papéis do workspace têm). O texto da consulta nunca é
+registrado — só o seu tamanho, os filtros e a contagem de resultados.
+
+## Endpoint
+
+`POST https://pilotstatus.com.br/v1/knowledge/search`
+
+## Autenticação
+
+Envie qualquer credencial válida em `x-api-key` (ou `Authorization: Bearer ps_...`).
+Tokens OAuth / MCP e chaves de conta precisam pertencer a um membro ativo do workspace, e
+uma chave de conta também envia `x-workspace-id` (`400 WORKSPACE_ID_REQUIRED` sem ele).
+Todos os papéis, incluindo `ANALYST`, têm `workspace:read`.
+
+## Corpo
+
+<ParamField body="query" type="string" required>
+  Texto a pesquisar, 1–500 caracteres após aparar.
+</ParamField>
+
+<ParamField body="type" type="string">
+  Somente resultados deste tipo: `doc` (documentação da API e guias), `blog` (posts do
+  blog) ou `page` (landing, planos, casos de uso, legal e status). Omita para todos os
+  tipos.
+</ParamField>
+
+<ParamField body="language" type="string">
+  Somente resultados neste idioma: `pt-BR`, `en` ou `es`. Omita para todos os idiomas.
+</ParamField>
+
+<ParamField body="limit" type="integer" default="5">
+  Máximo de resultados, `1`–`20` (padrão `5`).
+</ParamField>
+
+Campos desconhecidos são recusados com `400 VALIDATION_ERROR`; o corpo é estrito.
+
+## Exemplo
+
+```bash
+curl -X POST "https://pilotstatus.com.br/v1/knowledge/search" \
+  -H "x-api-key: ps_your_key_here" \
+  -H "Content-Type: application/json" \
+  -d '{"query":"autenticação com api key","type":"doc","language":"pt-BR","limit":2}'
+```
+
+```json Response (200)
+{
+  "results": [
+    {
+      "title": "Autenticação e chaves de API",
+      "url": "https://docs.pilotstatus.com.br/pt-BR/api/authentication",
+      "type": "doc",
+      "language": "pt-BR",
+      "updated": "2026-12-20",
+      "snippet": "Envie sua chave de API no header x-api-key...",
+      "score": 0.842
+    }
+  ]
+}
+```
+
+## Campos da resposta
+
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `title` | string | Título da página, com o título da seção quando o resultado é uma seção. |
+| `url` | string | URL pública da página. |
+| `type` | string | `doc`, `blog` ou `page`. |
+| `language` | string | `pt-BR`, `en` ou `es`. |
+| `updated` | string ou `null` | Data da última atualização da página, quando conhecida. |
+| `snippet` | string | Trecho relevante ao redor da ocorrência. |
+| `score` | number | Pontuação de relevância, maior primeiro. |
+
+## Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `INVALID_BODY` | O corpo não é JSON válido. |
+| `400` | `VALIDATION_ERROR` | Campo desconhecido ou `query`, `type`, `language` ou `limit` inválido. |
+| `400` | `WORKSPACE_ID_REQUIRED` | Uma chave de conta sem `x-workspace-id`. |
+| `401` | — | Credencial ausente ou inválida. |
+| `403` | `PERMISSION_DENIED` | O papel não tem `workspace:read`. |
+| `403` | `WORKSPACE_MEMBERSHIP_REQUIRED` | O usuário OAuth / MCP não é um membro ativo do workspace. |
+| `403` | `TENANT_REQUIRED` | A credencial não está vinculada a um workspace. |
+| `500` | `INTERNAL_ERROR` | Não foi possível carregar a base de conhecimento. |
+
+## Nos SDKs, CLI e n8n
+
+| Cliente | Chamada |
+| --- | --- |
+| SDK Node | `client.knowledge.search({ query, type?, language?, limit? })` |
+| SDK Python | `client.knowledge.search(query, type=..., language=..., limit=...)` |
+| MCP | `docs_search` |
+| n8n | **Knowledge** → **Search** |
+| CLI | `pilot-status run docs_search` |
+
+MCP: [`docs_search`](/pt-BR/integrations/mcp-tools).

@@ -1,0 +1,155 @@
+---
+title: "GET /v1/referral-link — Link de indicação (Indique e ganhe)"
+sidebarTitle: "Link de indicação"
+description: "Lê o link de indicação da pessoa e personaliza o slug: GET e PATCH /v1/referral-link."
+mode: "wide"
+---
+
+Toda pessoa no programa de indicações **Indique e ganhe** tem um link pessoal, criado na
+primeira visita. O link funciona nas três páginas de destino — página inicial, agentes de
+IA e linhas telefônicas — com o slug da pessoa.
+
+O `GET /v1/referral-link` devolve o `slug` atual e os três links canônicos das páginas. O
+`PATCH /v1/referral-link` altera o slug. Isso é separado das **referrals de anúncios**
+Click-to-WhatsApp em [`GET /v1/referrals`](/pt-BR/api/referrals).
+
+## Endpoints
+
+`GET https://pilotstatus.com.br/v1/referral-link`
+
+`PATCH https://pilotstatus.com.br/v1/referral-link`
+
+<Note>
+  **A pessoa vem da credencial, nunca de um id no caminho, query ou corpo.** Um token
+  OAuth / MCP age como o seu usuário; uma chave de conta (`ps_account_`) age como o seu
+  usuário; uma chave clássica de workspace age como o membro que a criou, reconferido ao
+  vivo como membro atual do workspace (qualquer papel). Sem uma pessoa, a chamada responde
+  `403 REFERRAL_USER_REQUIRED`.
+
+  É necessária uma **credencial com escopo de tenant**: uma chave com escopo de número
+  responde `403 NUMBER_SCOPE_NOT_ALLOWED`. Uma chave de conta também envia o header
+  `x-workspace-id` (`400 WORKSPACE_ID_REQUIRED` sem ele).
+</Note>
+
+## Permissões e flags
+
+| Chamada | Permissão | Papéis |
+| --- | --- | --- |
+| `GET /v1/referral-link` | `referrals:read` | Todos os papéis do workspace |
+| `PATCH /v1/referral-link` | `referrals:manage` | Todos os papéis do workspace |
+
+O programa de indicações precisa estar habilitado para o workspace (`referrals_customer` ou
+`referrals_affiliate`); senão as duas chamadas respondem `403 REFERRAL_PROGRAM_OFF`. O `GET`
+funciona com o recurso de slug personalizado desligado. O `PATCH` também exige
+`referrals_custom_slug`; senão responde `403 FEATURE_OFF`.
+
+## GET /v1/referral-link
+
+Devolve o slug atual e os três links das páginas. O link é criado na primeira chamada
+quando a pessoa ainda não tem um.
+
+```bash
+curl "https://pilotstatus.com.br/v1/referral-link" \
+  -H "x-api-key: ps_your_token_here"
+```
+
+```json Response (200)
+{
+  "slug": "ismael-ash",
+  "links": [
+    {
+      "lp": "home",
+      "url": "https://pilotstatus.com.br/?ref=ismael-ash&utm_source=referral&utm_medium=referral&utm_campaign=referral_link&utm_content=home"
+    },
+    {
+      "lp": "agents",
+      "url": "https://pilotstatus.com.br/agentes?ref=ismael-ash&utm_source=referral&utm_medium=referral&utm_campaign=referral_link&utm_content=agents"
+    },
+    {
+      "lp": "lines",
+      "url": "https://pilotstatus.com.br/linhas-telefonicas?ref=ismael-ash&utm_source=referral&utm_medium=referral&utm_campaign=referral_link&utm_content=lines"
+    }
+  ]
+}
+```
+
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `slug` | string | O slug de indicação atual da pessoa. |
+| `links` | array | Os três links canônicos das páginas, sempre na ordem `home`, `agents`, `lines`. |
+| `links[].lp` | string | `home`, `agents` ou `lines`. |
+| `links[].url` | string | Link canônico: a página com `ref=<slug>` e o conjunto de UTMs de indicação. |
+| `links[].shortUrl` | string | Só quando o recurso de links curtos do workspace está ligado: `https://link.pilotstatus.com.br/<slug>` ou o caminho `/agentes` / `/linhas`. O `url` continua sendo o link longo. |
+
+Os caminhos canônicos são `/` (inicial), `/agentes` (agentes de IA) e `/linhas-telefonicas`
+(linhas telefônicas). Todo link longo traz
+`utm_source=referral&utm_medium=referral&utm_campaign=referral_link&utm_content=<lp>`.
+A resposta não tem ids internos, ids de workspace, `createdAt`, funil nem ganhos, e é enviada
+com `Cache-Control: no-store`.
+
+## PATCH /v1/referral-link
+
+Altera o slug do link de indicação da pessoa. Somente `slug` é aceito. A chamada é
+idempotente por valor: enviar o slug atual responde `200` sem gastar a cota de alterações.
+Um slug antigo continua resolvendo para o mesmo link para sempre.
+
+```bash
+curl -X PATCH "https://pilotstatus.com.br/v1/referral-link" \
+  -H "x-api-key: ps_your_token_here" \
+  -H "Content-Type: application/json" \
+  -d '{"slug":"ismael-ash"}'
+```
+
+Resposta: `200` com o mesmo formato `{ slug, links }` do `GET`.
+
+<ParamField body="slug" type="string" required>
+  O novo slug, de 3 a 30 caracteres. Letras ASCII minúsculas, números e hífens simples;
+  precisa começar e terminar com letra ou número, não pode conter `--` e não pode ser
+  reservado. O valor é aparado e convertido para minúsculas antes da validação.
+</ParamField>
+
+Acentos, sublinhados, espaços e hífens duplos são recusados (`INVALID_FORMAT`). Nomes
+reservados (as rotas das páginas, palavras da marca e caminhos de sistema, como `linhas`,
+`agentes`, `api`, `pilot-status`, `login`, `docs`, `status` e `checkout`) respondem
+`RESERVED`.
+
+**Limites:** 3 alterações por dia e 30 tentativas por dia por pessoa, compartilhados com o
+painel. Acima do limite, a chamada responde `429 TOO_MANY_CHANGES` com `retryAfterSeconds`
+no corpo e um header `Retry-After`. Uma alteração concorrente em outra sessão responde
+`409 SLUG_CHANGED`.
+
+## Erros
+
+As respostas de erro usam `{ "error": "<mensagem>", "code": "<CODE>" }`; a mensagem é
+bilíngue (`English | Português`) e o `code` é o valor estável para ramificar.
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `INVALID_BODY` | O corpo não é JSON válido ou não é um objeto JSON. |
+| `400` | `UNKNOWN_FIELDS` | Campos diferentes de `slug` foram enviados. |
+| `400` | `INVALID_FORMAT` | `slug` está ausente, não é texto ou está fora do formato permitido. |
+| `400` | `RESERVED` | `slug` é reservado. |
+| `400` | `WORKSPACE_ID_REQUIRED` | Uma chave de conta sem `x-workspace-id`. |
+| `401` | — | Credencial ausente ou inválida. |
+| `403` | `NUMBER_SCOPE_NOT_ALLOWED` | Foi usada uma credencial com escopo de número. |
+| `403` | `TENANT_REQUIRED` | A credencial não está vinculada a um workspace. |
+| `403` | `REFERRAL_USER_REQUIRED` | A credencial não nomeia uma pessoa (ou o criador da chave clássica não é mais membro atual do workspace). |
+| `403` | `REFERRAL_PROGRAM_OFF` | O programa de indicações está desligado no workspace. |
+| `403` | `FEATURE_OFF` | Só `PATCH`: slugs personalizados estão desligados no workspace. |
+| `403` | `PERMISSION_DENIED` | O papel não tem `referrals:read` ou `referrals:manage`. |
+| `409` | `TAKEN` | Só `PATCH`: o slug já está em uso. |
+| `409` | `SLUG_CHANGED` | Só `PATCH`: o link foi alterado em outro lugar; recarregue e tente de novo. |
+| `409` | `NO_LINK` | Não há link de indicação para mostrar ou alterar (por exemplo, um e-mail descartável). |
+| `429` | `TOO_MANY_CHANGES` | Só `PATCH`: 3 alterações ou 30 tentativas por dia atingidas. |
+
+## Nos SDKs, CLI e n8n
+
+| Cliente | Chamada |
+| --- | --- |
+| SDK Node | `client.referralLink.get()` · `client.referralLink.update({ slug })` |
+| SDK Python | `client.referral_link.get()` · `client.referral_link.update(slug=...)` |
+| MCP | `referral_link_get` · `referral_link_update` (com confirmação) |
+| n8n | **Referral** → **Get Link** · **Update Link Slug** |
+| CLI | `pilot-status run referral_link_get` · `pilot-status run referral_link_update` |
+
+MCP: [`referral_link_get` e `referral_link_update`](/pt-BR/integrations/mcp-tools).
