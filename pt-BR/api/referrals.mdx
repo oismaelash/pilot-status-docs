@@ -5,9 +5,11 @@ mode: "wide"
 ---
 
 Quando alguém toca num anúncio **Click-to-WhatsApp** (CTWA) ou num post orgânico e escreve para
-o seu número da API oficial, a Meta anexa a origem daquele clique à primeira mensagem recebida.
-A Pilot Status guarda isso, e estes dois endpoints leem de volta: um mensagem por mensagem,
-outro agregado por anúncio.
+o seu número, o WhatsApp anexa a origem daquele clique à primeira mensagem recebida. Num número
+da API oficial (Meta) a origem chega no campo `referral` da Cloud API; num número conectado por
+QR code ela chega no contexto de anúncio do WhatsApp (`contextInfo.externalAdReply`), que a
+Pilot Status mapeia para os mesmos campos. A Pilot Status guarda isso, e estes dois endpoints
+leem de volta: um mensagem por mensagem, outro agregado por anúncio.
 
 ## Endpoints
 
@@ -28,8 +30,14 @@ outro agregado por anúncio.
 **ANALYST** é recusado com `403 PERMISSION_DENIED` (OWNER, ADMIN e AGENT passam). Chaves de número
 e de workspace não têm usuário por trás e não são afetadas por papéis.
 
-Na prática só números da API oficial (Meta) têm origem de anúncio — o bloco de origem é um campo
-do webhook da Cloud API do WhatsApp, então número conectado por QR code nunca tem.
+**Os dois tipos de número carregam origem de anúncio.** Números da API oficial (Meta) recebem
+no campo `referral` da Cloud API. Números conectados por QR code recebem no contexto de anúncio
+do WhatsApp (`contextInfo.externalAdReply`), mapeado para o mesmo objeto: `sourceID` →
+`sourceId`, `sourceURL` → `sourceUrl`, `title` → `headline`, `body`, `sourceType`, `ctwaClid` →
+`ctwaClid`, `mediaURL` → `imageUrl` / `videoUrl` (quando o `mediaType` diz qual), `thumbnailURL`
+→ `thumbnailUrl`. Só o que o WhatsApp envia é guardado, então qualquer campo pode faltar,
+inclusive o `ctwaClid`. A origem também é entregue nos webhooks de entrada como
+[`data.referral`](/pt-BR/api/webhooks/events#message-received) quando a mensagem a carrega.
 
 ## Nome de campanha, e quando ele vem nulo
 
@@ -95,7 +103,8 @@ em cache e volta preenchido na hora. É exatamente por isso que a mesma integra�
 
 A Meta envia a origem na **primeira mensagem da conversa** e nunca repete. Então uma linha em
 `GET /v1/referrals` equivale a *uma conversa que nasceu daquele anúncio*, e `conversations` no
-resumo é o número que o seu anúncio realmente produziu.
+resumo é o número que o seu anúncio realmente produziu. Números conectados por QR code seguem a
+mesma regra: o WhatsApp anexa o contexto de anúncio só à primeira mensagem.
 
 ## `GET /v1/referrals`
 
@@ -133,8 +142,8 @@ Cada item de `referrals` é a mensagem recebida no mesmo formato das linhas de
 
 | Campo | Significado |
 | --- | --- |
-| `sourceId` | Id do anúncio (ou post) na Meta. Chave opaca — veja o aviso acima. |
-| `sourceType` | `ad` ou `post`. |
+| `sourceId` | Id do anúncio (ou post) (o id da Meta nos números oficiais). Chave opaca — veja o aviso acima. |
+| `sourceType` | `ad` ou `post` nos números oficiais; nos números QR, o valor que o WhatsApp envia. |
 | `sourceUrl` | Permalink do anúncio/post clicado. |
 | `headline` | Título do anúncio. |
 | `body` | Texto do anúncio. |
@@ -142,7 +151,7 @@ Cada item de `referrals` é a mensagem recebida no mesmo formato das linhas de
 | `imageUrl` | Imagem do criativo, quando o anúncio é de imagem. |
 | `videoUrl` | Vídeo do criativo, quando o anúncio é de vídeo. |
 | `thumbnailUrl` | Miniatura do criativo. |
-| `ctwaClid` | Id daquele clique específico na Meta. Tratado como dado pessoal — veja abaixo. |
+| `ctwaClid` | Id daquele clique específico (da Meta nos números oficiais, do contexto de anúncio do WhatsApp nos números QR). Tratado como dado pessoal — veja abaixo. |
 | `adName` | Nome do anúncio no Gerenciador de Anúncios. `null` sem compartilhamento de parceiro. |
 | `adsetId` · `adsetName` | Conjunto a que ele pertence. `null` sem compartilhamento de parceiro. |
 | `campaignId` · `campaignName` | Campanha a que ele pertence. `null` sem compartilhamento de parceiro. |

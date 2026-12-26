@@ -246,6 +246,7 @@ Good practice: store the `202` `id` with your own record and look the record up 
 | `participantPhone` | conditional | `message.group` only: the participant's phone in E.164, only when known |
 | `mimeType` | conditional | MIME type of the media (for example `image/jpeg`) — on `message.received`, `message.reply`, `message.group` and `message.newsletter` with media |
 | `forwarded` | conditional | `true` when the message was forwarded (`message.received`, `message.reply`, `message.group`); omitted otherwise |
+| `referral` | conditional | Click-to-WhatsApp origin on inbound events (`message.received`, `message.reply`, `message.group`, `message.newsletter`): the same object [`GET /v1/referrals`](/api/referrals#the-referral-object) returns (`sourceId`, `sourceType`, `sourceUrl`, `headline`, `body`, `mediaType`, `imageUrl`, `videoUrl`, `thumbnailUrl`, `ctwaClid`, resolved names, `namesResolvedAt`). Official numbers: Meta's `referral` field; QR Code numbers: WhatsApp's ad context (`externalAdReply`). Omitted when the message has no origin; on redacted deliveries the ad payload fields come back `null` with `redacted: true` |
 | `mentions` | conditional | `message.group` only: array of `{ participantId, participantPhone, participantName }`, one per mentioned participant (each key present when known); omitted when there are no mentions |
 | `isGif` | conditional | `mediaType: "video"` only: `true` when WhatsApp sent the video as a GIF (plays on loop, no sound), `false` otherwise |
 | `groupName` | conditional | group name (`message.group` only) |
@@ -431,6 +432,44 @@ All three shapes also get the top-level `idempotencyKey` described in [Deduplica
     "content": "Hi",
     "participantName": "WhatsApp name",
     "createdAt": "2026-02-24T10:30:00.000Z"
+  }
+}
+```
+
+Click-to-WhatsApp example. When the conversation started from an ad or post, the inbound event carries `referral` — the same object [`GET /v1/referrals`](/api/referrals#the-referral-object) returns. It appears only when WhatsApp attached the origin to that message (normally the first message of the conversation); on redacted deliveries (RELAY_ONLY, or older than the retention window) the ad copy and `ctwaClid` come back `null` with `redacted: true` while `sourceId` and `sourceType` remain.
+
+```json
+{
+  "event": "message.received",
+  "data": {
+    "from": "+5511999999999",
+    "to": "+5511888888888",
+    "numberId": "cmm0abc123",
+    "messageId": "msg_in_id",
+    "id": "cmm04obm46zz0qv4ycjp8x6r2",
+    "type": "text",
+    "fromMe": false,
+    "content": "Hi",
+    "participantName": "WhatsApp name",
+    "createdAt": "2026-02-24T10:30:00.000Z",
+    "referral": {
+      "sourceId": "1234567890",
+      "sourceType": "ad",
+      "sourceUrl": "https://fb.me/abc123",
+      "headline": "Ad headline",
+      "body": "Ad text",
+      "mediaType": "image",
+      "imageUrl": "https://...",
+      "videoUrl": null,
+      "thumbnailUrl": "https://...",
+      "ctwaClid": "ARaZ1x...",
+      "adName": null,
+      "adsetId": null,
+      "adsetName": null,
+      "campaignId": null,
+      "campaignName": null,
+      "namesResolvedAt": null
+    }
   }
 }
 ```
