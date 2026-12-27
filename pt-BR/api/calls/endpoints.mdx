@@ -88,6 +88,7 @@ HTTP 201
 - **Meta:** `sdp` é a **oferta** RFC 8866 produzida pelo SEU cliente WebRTC. O SDP do lado da empresa deve usar `a=setup:active`. Sem permissão, a Meta retorna 138006 → o endpoint expõe `code: "META_CALL_PERMISSION_REQUIRED"`.
 - **não oficial:** não envie `sdp` — a mídia é tratada no servidor. Não há modelo de permissão BIC.
 - `to` é um telefone E.164 (`+` opcional) ou um BSUID da Meta.
+- Em números não oficiais o número **não é normalizado**: mande `to` exatamente como o WhatsApp conhece o contato. Conta antiga registrada sem o 9º dígito deve ser chamada **sem** o 9 (o mesmo `peerNumber` que aparece nas chamadas recebidas); conta mais nova com o 9 deve ser chamada com o 9. Quando o provedor não consegue resolver o número para uma conta WhatsApp, a chamada falha rápido com `WHATSAPP_UPSTREAM_ERROR`.
 - `bizOpaqueCallbackData` (opcional, até 512 caracteres) fica gravado na chamada e é devolvido no webhook de encerramento.
 - `sdp` tem no máximo 128 KB. `sdpType` aceita apenas `"offer"` (o padrão).
 - `externalCallId` é `null` se o provedor ainda não devolveu um id de chamada.
@@ -228,6 +229,7 @@ curl -X POST "https://pilotstatus.com.br/v1/calls/cmc1x2y3z0000abcd1234efgh/real
 
 - `mode` (**obrigatório**) — `"talk"` envia o seu áudio e recebe o do outro lado; `"listen"` só recebe.
 - O socket transporta quadros de áudio binários PCM16 little-endian brutos (WebSocket simples, não WebRTC).
+- Formato do áudio: **PCM com sinal de 16 bits, little-endian, mono, 16 kHz**. O servidor manda uma mensagem binária por **quadro de 60 ms**: 960 amostras, 1.920 bytes. No sentido cliente → servidor qualquer quantidade par de bytes é aceita (é enquadrada em blocos de 60 ms); mandar quadros de 60 ms (1.920 bytes) é o recomendado. A sessão não reconecta sozinha: mantenha o socket aberto durante toda a chamada (a mídia para quando o socket fecha), e uma nova sessão precisa de um novo `realtime-session` (o token é de uso único).
 - Se o provedor não devolver sessão, o endpoint responde `502 CALL_REALTIME_SESSION_UNAVAILABLE`.
 
 <Note>
@@ -258,6 +260,7 @@ curl -X POST "https://pilotstatus.com.br/v1/calls/cmc1x2y3z0000abcd1234efgh/real
 ```
 
 - `status`: `INITIATED` | `RINGING` | `ACCEPTED` | `REJECTED` | `COMPLETED` | `FAILED` | `MISSED`.
+- `RINGING` (e o webhook `call.ringing`) é só de chamadas recebidas. Chamada de saída vai `INITIATED` → `ACCEPTED` (quando a pessoa atende) → `COMPLETED`; não há status intermediário de tocando, e chamada de saída não atendida fica `INITIATED` até você chamar `terminate` (hoje não há timeout automático de não atendida).
 - `direction`: `INBOUND` (UIC) | `OUTBOUND` (BIC).
 - Os SDPs (`sdpOffer`/`sdpAnswer`) aparecem apenas com `?includeSdp=1` em `GET /v1/calls/{callId}` — nunca na listagem. No provedor não oficial permanecem `null` (mídia no servidor).
 - `durationSeconds` é definido apenas quando a chamada foi atendida.
@@ -297,6 +300,7 @@ Erros de validação respondem `400` com `{ "error": "Validation error", "detail
 | `403` | `TENANT_SCOPE_NOT_ALLOWED` | Credencial de workspace/conta sem `x-whatsapp-number-id`. |
 | `403` | `PERMISSION_DENIED` | Chave de conta / usuário OAuth cujo papel não tem `calls:handle` (ou `calls:settings:manage` nas configurações). |
 | `403` | `NUMBER_NOT_IN_GRANT` | Token OAuth sem acesso ao número da chamada. |
+| `403` | `DESTRUCTIVE_OPERATIONS_BLOCKED` | `reject` ou `terminate` chamados com uma chave que bloqueia operações destrutivas. Libere na chave (API Keys) ou use outra chave; `accept`, `initiate`, `play` e `realtime-session` não são afetados. |
 | `404` | `CALL_NOT_FOUND` | O `callId` não pertence ao número da credencial. |
 | `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | O número não oficial não está conectado. |
 | `409` | `LINKED_WHATSAPP_INSTANCE_NOT_FOUND` | A instância vinculada à chave não existe mais. |
