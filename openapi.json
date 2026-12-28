@@ -67381,6 +67381,558 @@
           }
         }
       }
+    },
+    "/v1/groups/{groupId}/photo": {
+      "put": {
+        "summary": "Update group photo",
+        "description": "Replaces a WhatsApp group's photo. Body: `{ image }` — a public http(s) URL or a `data:image/jpeg;base64,...` / `data:image/png;base64,...` URI (max 12,000,000 characters). QR Code numbers on the current connection only; official numbers and other connections answer `400 FEATURE_NOT_SUPPORTED`. Returns `{ id }` (the group JID).\n\n**Auth:** a number key (`ps_number_`), or a workspace key (`ps_workspace_`) / account key (`ps_account_`, plus `x-workspace-id`) / OAuth token that names the number in `x-whatsapp-number-id`. Without a number → `403 TENANT_SCOPE_NOT_ALLOWED`. With an account key or OAuth token, the user's workspace role must allow `groups:manage` (AGENT, ADMIN or OWNER) → otherwise `403 PERMISSION_DENIED`.",
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "put_groups_groupId_photo",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "description": "Group JID ending in `@g.us` (Meta numbers use the pseudo-JID `<META_GROUP_ID>@g.us`), URL-encoded (`@` → `%40`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "120363123456789012@g.us"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Required with a workspace key, an account key or an account-wide OAuth token: the number to act on (its id or instance id from `GET /v1/numbers`). A number key ignores it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "image": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 12000000,
+                    "description": "Public http(s) URL or data:image/jpeg|png;base64,... URI",
+                    "example": "https://cdn.example.com/group.jpg"
+                  }
+                },
+                "required": [
+                  "image"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "120363123456789012@g.us"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Echoes the id of the affected resource."
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error, or `INVALID_BODY` when the body is not valid JSON (an empty body is read as `{}`); `FEATURE_NOT_SUPPORTED`, `NUMBER_NOT_FOUND`, `META_GROUPS_NOT_ELIGIBLE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "validation": {
+                    "summary": "Validation error (no `code`; zod `details`)",
+                    "value": {
+                      "error": "Validation error",
+                      "details": {
+                        "formErrors": [],
+                        "fieldErrors": {
+                          "messageId": [
+                            "messageId is required"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "invalidBody": {
+                    "summary": "Body is not valid JSON",
+                    "value": {
+                      "error": "The request body is not valid JSON | O corpo da requisição não é um JSON válido",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "featureNotSupported": {
+                    "summary": "Provider does not support the operation",
+                    "value": {
+                      "error": "Pinning group messages is not supported for this WhatsApp provider",
+                      "code": "FEATURE_NOT_SUPPORTED"
+                    }
+                  },
+                  "numberNotFound": {
+                    "summary": "Credential not bound to a WhatsApp number",
+                    "value": {
+                      "error": "This API key is not bound to a WhatsApp number",
+                      "code": "NUMBER_NOT_FOUND"
+                    }
+                  },
+                  "metaGroupsNotEligible": {
+                    "summary": "Meta number not an eligible OBA (status mirrors Meta's, usually 400)",
+                    "value": {
+                      "error": "Upstream WhatsApp provider request failed",
+                      "code": "META_GROUPS_NOT_ELIGIBLE",
+                      "details": {
+                        "status": 400,
+                        "body": "{\"error\":{\"code\":100,...}}"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential not allowed: no number named (`TENANT_SCOPE_NOT_ALLOWED`), role without the permission (`PERMISSION_DENIED`), or a number outside an OAuth per-number grant (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "tenantScope": {
+                    "summary": "No number named",
+                    "value": {
+                      "error": "This endpoint acts on a single WhatsApp number: send the x-whatsapp-number-id header naming the number to act on (its id or instance id from GET /v1/numbers) | Este endpoint atua sobre um único número de WhatsApp: envie o header x-whatsapp-number-id indicando o número desejado (o id dele ou o id da instância, obtidos em GET /v1/numbers)",
+                      "code": "TENANT_SCOPE_NOT_ALLOWED"
+                    }
+                  },
+                  "permissionDenied": {
+                    "summary": "Workspace role does not allow it",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (groups:manage).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The number's WhatsApp session is not connected (`WHATSAPP_INSTANCE_NOT_CONNECTED`) or the key's linked instance no longer exists (`LINKED_WHATSAPP_INSTANCE_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "notConnected": {
+                    "summary": "Session not OPEN",
+                    "value": {
+                      "error": "WhatsApp instance is not connected",
+                      "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                    }
+                  },
+                  "linkedInstanceNotFound": {
+                    "summary": "Linked instance removed",
+                    "value": {
+                      "error": "A instância WhatsApp vinculada à API key não existe ou foi removida. Atualize a API key para apontar para um número válido.",
+                      "code": "LINKED_WHATSAPP_INSTANCE_NOT_FOUND"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Invalid response from the WhatsApp provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid response from WhatsApp provider",
+                  "code": "WHATSAPP_INVALID_JSON"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Session key not configured for this number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Session key not configured for this number",
+                  "code": "WHATSAPP_SESSION_KEY_MISSING"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/groups/{groupId}/description": {
+      "put": {
+        "summary": "Update group description",
+        "description": "Replaces a WhatsApp group's description. Body: `{ description }` — 1 to 512 characters after trimming. QR Code numbers on the current connection only; official numbers and other connections answer `400 FEATURE_NOT_SUPPORTED`. Returns `{ id }` (the group JID).\n\n**Auth:** a number key (`ps_number_`), or a workspace key (`ps_workspace_`) / account key (`ps_account_`, plus `x-workspace-id`) / OAuth token that names the number in `x-whatsapp-number-id`. Without a number → `403 TENANT_SCOPE_NOT_ALLOWED`. With an account key or OAuth token, the user's workspace role must allow `groups:manage` (AGENT, ADMIN or OWNER) → otherwise `403 PERMISSION_DENIED`.",
+        "tags": [
+          "Groups"
+        ],
+        "operationId": "put_groups_groupId_description",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "description": "Group JID ending in `@g.us` (Meta numbers use the pseudo-JID `<META_GROUP_ID>@g.us`), URL-encoded (`@` → `%40`).",
+            "schema": {
+              "type": "string"
+            },
+            "example": "120363123456789012@g.us"
+          },
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Required with a workspace key, an account key or an account-wide OAuth token: the number to act on (its id or instance id from `GET /v1/numbers`). A number key ignores it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "description": "Public http(s) URL or data:image/jpeg|png;base64,... URI",
+                    "example": "Ofertas e novidades"
+                  }
+                },
+                "required": [
+                  "description"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "120363123456789012@g.us"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "Echoes the id of the affected resource."
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error, or `INVALID_BODY` when the body is not valid JSON (an empty body is read as `{}`); `FEATURE_NOT_SUPPORTED`, `NUMBER_NOT_FOUND`, `META_GROUPS_NOT_ELIGIBLE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "validation": {
+                    "summary": "Validation error (no `code`; zod `details`)",
+                    "value": {
+                      "error": "Validation error",
+                      "details": {
+                        "formErrors": [],
+                        "fieldErrors": {
+                          "messageId": [
+                            "messageId is required"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "invalidBody": {
+                    "summary": "Body is not valid JSON",
+                    "value": {
+                      "error": "The request body is not valid JSON | O corpo da requisição não é um JSON válido",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "featureNotSupported": {
+                    "summary": "Provider does not support the operation",
+                    "value": {
+                      "error": "Pinning group messages is not supported for this WhatsApp provider",
+                      "code": "FEATURE_NOT_SUPPORTED"
+                    }
+                  },
+                  "numberNotFound": {
+                    "summary": "Credential not bound to a WhatsApp number",
+                    "value": {
+                      "error": "This API key is not bound to a WhatsApp number",
+                      "code": "NUMBER_NOT_FOUND"
+                    }
+                  },
+                  "metaGroupsNotEligible": {
+                    "summary": "Meta number not an eligible OBA (status mirrors Meta's, usually 400)",
+                    "value": {
+                      "error": "Upstream WhatsApp provider request failed",
+                      "code": "META_GROUPS_NOT_ELIGIBLE",
+                      "details": {
+                        "status": 400,
+                        "body": "{\"error\":{\"code\":100,...}}"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credential not allowed: no number named (`TENANT_SCOPE_NOT_ALLOWED`), role without the permission (`PERMISSION_DENIED`), or a number outside an OAuth per-number grant (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "tenantScope": {
+                    "summary": "No number named",
+                    "value": {
+                      "error": "This endpoint acts on a single WhatsApp number: send the x-whatsapp-number-id header naming the number to act on (its id or instance id from GET /v1/numbers) | Este endpoint atua sobre um único número de WhatsApp: envie o header x-whatsapp-number-id indicando o número desejado (o id dele ou o id da instância, obtidos em GET /v1/numbers)",
+                      "code": "TENANT_SCOPE_NOT_ALLOWED"
+                    }
+                  },
+                  "permissionDenied": {
+                    "summary": "Workspace role does not allow it",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (groups:manage).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The number's WhatsApp session is not connected (`WHATSAPP_INSTANCE_NOT_CONNECTED`) or the key's linked instance no longer exists (`LINKED_WHATSAPP_INSTANCE_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "notConnected": {
+                    "summary": "Session not OPEN",
+                    "value": {
+                      "error": "WhatsApp instance is not connected",
+                      "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                    }
+                  },
+                  "linkedInstanceNotFound": {
+                    "summary": "Linked instance removed",
+                    "value": {
+                      "error": "A instância WhatsApp vinculada à API key não existe ou foi removida. Atualize a API key para apontar para um número válido.",
+                      "code": "LINKED_WHATSAPP_INSTANCE_NOT_FOUND"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Invalid response from the WhatsApp provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid response from WhatsApp provider",
+                  "code": "WHATSAPP_INVALID_JSON"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Session key not configured for this number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Session key not configured for this number",
+                  "code": "WHATSAPP_SESSION_KEY_MISSING"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
