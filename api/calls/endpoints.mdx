@@ -158,9 +158,9 @@ HTTP 201
 ```
 
 - **META:** `sdp` is the RFC 8866 **offer** produced by YOUR WebRTC client. The business-side SDP must use `a=setup:active`. Without permission, Meta returns 138006 → the endpoint surfaces `code: "META_CALL_PERMISSION_REQUIRED"`.
-- **Unofficial:** omit `sdp`/`sdpType` — media is server-side. Drive audio afterwards with `/play` or `/realtime-session`.
+- **Unofficial:** omit `sdp`/`sdpType` — media is server-side. Drive audio afterwards with `/play` or `/realtime-session`. On a successful Unofficial `POST /v1/calls`, the call is returned as `status: "RINGING"` (offer sent); on META it starts `INITIATED` until the ringing webhook.
 - `to` is an E.164 phone (optional `+`) or a Meta BSUID.
-- On Unofficial numbers the number is **not normalized**: send `to` exactly as WhatsApp knows the contact. A legacy account registered without the 9th digit must be called **without** the 9 (the same `peerNumber` shown on inbound calls); a newer account with the 9 must be called with it. When the provider cannot resolve the number to a WhatsApp account, the call fails quickly with `WHATSAPP_UPSTREAM_ERROR`.
+- On Unofficial numbers the number is normalized to digits and, for Brazilian mobiles, the engine tries both shapes of the 9th digit (with and without the 9) when WhatsApp has no account for the first one. If neither resolves to a WhatsApp account the call fails with `404 CALL_PEER_NOT_FOUND`; when the lookup times out the answer is `504 CALL_TARGET_TIMEOUT`.
 - `bizOpaqueCallbackData` (optional, up to 512 characters) is stored on the call and echoed back on the terminate webhook.
 - `sdp` is at most 128 KB. `sdpType` accepts only `"offer"` (the default).
 - `externalCallId` is `null` if the provider has not returned a call id yet.
@@ -281,7 +281,7 @@ curl -X POST "https://pilotstatus.com.br/v1/calls/cmc1x2y3z0000abcd1234efgh/real
 ```
 
 - `status`: `INITIATED` | `RINGING` | `ACCEPTED` | `REJECTED` | `COMPLETED` | `FAILED` | `MISSED`.
-- `RINGING` (and the `call.ringing` webhook) is for inbound calls only. An outbound call goes `INITIATED` → `ACCEPTED` (when the person answers) → `COMPLETED`; there is no intermediate ringing status, and an unanswered outbound call stays `INITIATED` until you call `terminate` (no automatic no-answer timeout today).
+- Outbound calls: on **Unofficial** numbers the call starts `RINGING` (offer sent) → `ACCEPTED` (answered) → `COMPLETED`; an unanswered call is hung up after 60 seconds → `MISSED` (and the `call.missed` webhook). Reject/decline ends `REJECTED`; a failure ends `FAILED`. On **META** numbers an outbound call starts `INITIATED`, moves to `RINGING` on the ringing webhook, then `ACCEPTED` → `COMPLETED`.
 - `direction`: `INBOUND` (UIC) | `OUTBOUND` (BIC).
 - SDPs (`sdpOffer`/`sdpAnswer`) appear only with `?includeSdp=1` on `GET /v1/calls/{callId}` and only on META — on Unofficial they are always `null`.
 - `durationSeconds` is set only when the call was answered.
@@ -315,14 +315,16 @@ Validation errors answer `400` with `{ "error": "Validation error", "details": {
 | `403` | `TENANT_SCOPE_NOT_ALLOWED` | Workspace/account credential without `x-whatsapp-number-id`. |
 | `403` | `PERMISSION_DENIED` | Account key / OAuth user whose role lacks `calls:handle` (or `calls:settings:manage` for settings). |
 | `403` | `NUMBER_NOT_IN_GRANT` | OAuth token not granted the call's number. |
-| `403` | `DESTRUCTIVE_OPERATIONS_BLOCKED` | `reject` or `terminate` called with a key that blocks destructive operations. Allow them on the key (API Keys) or use another key; `accept`, `initiate`, `play` and `realtime-session` are not affected. |
+| `403` | `DESTRUCTIVE_OPERATIONS_BLOCKED` | `reject`, `terminate` or `PUT /v1/calls/settings` called with a key that blocks destructive operations. Allow them on the key (API Keys) or use another key; `accept`, `initiate`, `play`, `realtime-session` and `GET /v1/calls/settings` are not affected. |
 | `404` | `CALL_NOT_FOUND` | The `callId` does not belong to the credential's number. |
+| `404` | `CALL_PEER_NOT_FOUND` | The destination is not reachable on WhatsApp for a call (neither Brazilian 9th-digit shape resolved, or the number is not on WhatsApp). |
+| `504` | `CALL_TARGET_TIMEOUT` | The WhatsApp lookup for the destination timed out; try again. |
 | `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | The Unofficial number is not connected. |
 | `409` | `LINKED_WHATSAPP_INSTANCE_NOT_FOUND` | The instance linked to the key no longer exists. |
 | `502` | `WHATSAPP_INVALID_JSON` | The provider answered with invalid JSON. |
 | `502` | `CALL_REALTIME_SESSION_UNAVAILABLE` | `realtime-session`: the provider returned no session. |
 | `503` | `WHATSAPP_SESSION_KEY_MISSING` | The number's session key is not configured. |
-| provider status | mapped code | The provider refused the call; `details: { status, body }` carries its answer. Unofficial numbers use `WHATSAPP_UPSTREAM_ERROR`. |
+| provider status | mapped code | The provider refused the call; `details: { status, body }` carries its answer. Unofficial numbers use `WHATSAPP_UPSTREAM_ERROR` for other upstream refusals (`CALL_PEER_NOT_FOUND` and `CALL_TARGET_TIMEOUT` have their own codes above). |
 
 Meta calling errors are forwarded with a mapped `code`:
 

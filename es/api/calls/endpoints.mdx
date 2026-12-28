@@ -158,9 +158,9 @@ HTTP 201
 ```
 
 - **META:** `sdp` es la **oferta** RFC 8866 producida por TU cliente WebRTC. El SDP del lado de la empresa debe usar `a=setup:active`. Sin permiso, Meta devuelve 138006 → el endpoint expone `code: "META_CALL_PERMISSION_REQUIRED"`.
-- **Unofficial:** omite `sdp`/`sdpType`: el medio está en el servidor. Controla el audio después con `/play` o `/realtime-session`.
+- **Unofficial:** omite `sdp`/`sdpType`: el medio está en el servidor. Controla el audio después con `/play` o `/realtime-session`. En un `POST /v1/calls` exitoso en Unofficial, la llamada vuelve con `status: "RINGING"` (oferta enviada); en META empieza en `INITIATED` hasta el webhook de timbrado.
 - `to` es un teléfono E.164 (`+` opcional) o un BSUID de Meta.
-- En números Unofficial el número **no se normaliza**: envía `to` exactamente como WhatsApp conoce al contacto. Una cuenta antigua registrada sin el 9.º dígito debe llamarse **sin** el 9 (el mismo `peerNumber` que aparece en las llamadas entrantes); una cuenta más nueva con el 9 debe llamarse con el 9. Cuando el proveedor no puede resolver el número a una cuenta de WhatsApp, la llamada falla rápido con `WHATSAPP_UPSTREAM_ERROR`.
+- En números Unofficial el número se normaliza a dígitos y, en celulares brasileños, el motor prueba las dos formas del 9.º dígito (con y sin el 9) cuando WhatsApp no tiene cuenta para la primera. Si ninguna resuelve a una cuenta de WhatsApp, la llamada falla con `404 CALL_PEER_NOT_FOUND`; cuando la consulta expira, la respuesta es `504 CALL_TARGET_TIMEOUT`.
 - `bizOpaqueCallbackData` (opcional, hasta 512 caracteres) se guarda en la llamada y se devuelve en el webhook de terminación.
 - `sdp` tiene como máximo 128 KB. `sdpType` acepta solo `"offer"` (el valor por defecto).
 - `externalCallId` es `null` si el proveedor todavía no devolvió un id de llamada.
@@ -281,7 +281,7 @@ curl -X POST "https://pilotstatus.com.br/v1/calls/cmc1x2y3z0000abcd1234efgh/real
 ```
 
 - `status`: `INITIATED` | `RINGING` | `ACCEPTED` | `REJECTED` | `COMPLETED` | `FAILED` | `MISSED`.
-- `RINGING` (y el webhook `call.ringing`) es solo para llamadas entrantes. Una llamada saliente va `INITIATED` → `ACCEPTED` (cuando la persona contesta) → `COMPLETED`; no hay estado intermedio de sonando, y una llamada saliente no contestada queda `INITIATED` hasta que llames `terminate` (hoy no hay timeout automático de no contestada).
+- Llamadas salientes: en números **Unofficial** la llamada empieza en `RINGING` (oferta enviada) → `ACCEPTED` (contestada) → `COMPLETED`; una llamada no contestada se cuelga a los 60 segundos → `MISSED` (y webhook `call.missed`). Rechazo/declive termina en `REJECTED`; un fallo termina en `FAILED`. En números **META** la llamada saliente empieza en `INITIATED`, pasa a `RINGING` en el webhook de timbrado y luego `ACCEPTED` → `COMPLETED`.
 - `direction`: `INBOUND` (UIC) | `OUTBOUND` (BIC).
 - Los SDP (`sdpOffer`/`sdpAnswer`) aparecen solo con `?includeSdp=1` en `GET /v1/calls/{callId}` y solo en META; en Unofficial siempre son `null`.
 - `durationSeconds` se completa solo cuando la llamada fue respondida.
@@ -315,8 +315,10 @@ Los errores de validación responden `400` con `{ "error": "Validation error", "
 | `403` | `TENANT_SCOPE_NOT_ALLOWED` | Credencial de workspace/cuenta sin `x-whatsapp-number-id`. |
 | `403` | `PERMISSION_DENIED` | Clave de cuenta / usuario OAuth cuyo rol no tiene `calls:handle` (o `calls:settings:manage` para la configuración). |
 | `403` | `NUMBER_NOT_IN_GRANT` | Token OAuth sin permiso sobre el número de la llamada. |
-| `403` | `DESTRUCTIVE_OPERATIONS_BLOCKED` | `reject` o `terminate` con una clave que bloquea operaciones destructivas. Habilítalas en la clave (API Keys) o usa otra clave; `accept`, `initiate`, `play` y `realtime-session` no se ven afectados. |
+| `403` | `DESTRUCTIVE_OPERATIONS_BLOCKED` | `reject`, `terminate` o `PUT /v1/calls/settings` con una clave que bloquea operaciones destructivas. Habilítalas en la clave (API Keys) o usa otra clave; `accept`, `initiate`, `play`, `realtime-session` y `GET /v1/calls/settings` no se ven afectados. |
 | `404` | `CALL_NOT_FOUND` | El `callId` no pertenece al número de la credencial. |
+| `404` | `CALL_PEER_NOT_FOUND` | El destino no está accesible en WhatsApp para llamada (ninguna de las formas del 9.º dígito resolvió, o el número no está en WhatsApp). |
+| `504` | `CALL_TARGET_TIMEOUT` | La consulta del número en WhatsApp expiró; inténtalo de nuevo. |
 | `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | El número Unofficial no está conectado. |
 | `409` | `LINKED_WHATSAPP_INSTANCE_NOT_FOUND` | La instancia vinculada a la clave ya no existe. |
 | `502` | `WHATSAPP_INVALID_JSON` | El proveedor respondió con JSON inválido. |
