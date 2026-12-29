@@ -19,7 +19,7 @@ POST https://pilotstatus.com.br/v1/messages/send
 ## Dónde se permiten los botones
 
 - **Envíos con plantilla** (`templateId`): `buttons` reemplaza los botones propios de la plantilla y se puede combinar con medios de plantilla (incluidos `video` / `document`; Meta Cloud API puede rechazar algunas combinaciones de botón \+ video/documento al momento de la entrega).
-- **Envíos de texto libre** (`text`): `buttons` junto al texto; `header` y `footer` requieren `buttons`.
+- **Envíos de texto libre** (`text`): `buttons` junto al texto; `header` necesita `buttons`, `list` o `carousel`; `footer` necesita `buttons` o `list`.
 - **No se permiten** en el modo de medios directos simple (`media` \+ `mediaType` sin `templateId`/`text`); consulta [Enviar un mensaje](/es/api/messages/send).
 
 Hasta **3** botones por mensaje. Tipos: `reply`, `url`, `call`, `copy`. En un envío de **texto libre**, `call` y `copy` se rechazan (`400 BUTTON_PHONE_NUMBER_TEMPLATE_ONLY` / `400 BUTTON_COPY_CODE_TEMPLATE_ONLY`: solo existen en plantillas) y solo se permite un `url` (`400 BUTTONS_MULTIPLE_URL`).
@@ -66,7 +66,7 @@ curl -X POST "https://pilotstatus.com.br/v1/messages/send" \
 
 ## Lista
 
-Una `list` es un botón que abre un menú de hasta **10** filas: un envío de **texto libre**, sin plantilla. `text` es el cuerpo; `footer` es opcional; `header`, `buttons` y `templateId` no se permiten con ella. En números de **Meta** solo se envía dentro de la **ventana de servicio de 24 horas**.
+Una `list` es un botón que abre un menú de hasta **10** filas: un envío de **texto libre**, sin plantilla. `text` es el cuerpo; `footer` y un `header` de texto (el título) son opcionales; `buttons` y `templateId` no se permiten con ella. En números de **Meta** solo se envía dentro de la **ventana de servicio de 24 horas**.
 
 ```json
 {
@@ -119,7 +119,7 @@ Un **carrusel de sesión** agrega una fila horizontal deslizable de **2 a 10 tar
 - **Regla de medios**: `media.format` es `IMAGE`; `media.url` debe ser una **URL absoluta que empiece con `https://`, en un host público, que termine en `.png`, `.jpg`, `.jpeg` o `.webp`, sin query string**. Una ruta relativa (`06-photo.png`), una URL `http://` o un host privado se rechazan **antes** del despacho con `400 TEMPLATE_CAROUSEL_MEDIA_NOT_DISPATCHABLE` y el índice de la tarjeta (`cardIndex`, desde 0); de lo contrario, Meta haría fallar todo el carrusel con un error de descarga que no dice qué tarjeta.
 - **WebP en números no oficiales**: en números **no oficiales (conexión por código QR)**, la imagen `.webp` de la tarjeta se **convierte a JPEG automáticamente** antes del envío: WhatsApp en Android no mostraba las tarjetas de carrusel con imágenes WebP (iPhone y Web sí). Tu URL no cambia. Los WebP muy grandes (más de 10 MB o de 4096 px por lado) y los WebP animados se envían tal cual, así que **prefiere `.png` o `.jpg`** para las imágenes de las tarjetas.
 - **Nombres de archivo con acentos**: un archivo subido desde una Mac puede guardarse con el acento como un carácter separado (`ta%CC%81bua.png`) mientras que el enlace que escribes usa el combinado (`t%C3%A1bua.png`). Se ven idénticos pero son direcciones distintas, así que el enlace responde `404` y el envío falla. Renombra las imágenes sin acentos ni espacios, o abre cada URL en el navegador antes de enviar.
-- **Exclusión mutua**: `carousel` requiere `text` y **no** se puede combinar con `templateId`, `list`, `buttons` ni con un envío de medios directos (`media` \+ `mediaType`); **no** se permite un `header` (los medios van en cada tarjeta).
+- **Exclusión mutua**: `carousel` requiere `text` y **no** se puede combinar con `templateId`, `list`, `buttons` ni con un envío de medios directos (`media` \+ `mediaType`); un `header` de texto es el título en números QR Code y se rechaza en números de Meta (`422 CAROUSEL_HEADER_NOT_SUPPORTED`); un `header` de medios nunca se permite (los medios van en cada tarjeta).
 - El toque en la respuesta rápida de una tarjeta llega como un **webhook entrante normal**, exactamente igual que un botón de respuesta; consulta [Cómo llegan las respuestas de los botones](#cómo-llegan-las-respuestas-de-los-botones) más abajo.
 
 ```bash

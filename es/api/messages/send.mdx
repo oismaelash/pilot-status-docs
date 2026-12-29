@@ -179,11 +179,11 @@ En un número **oficial (Meta Cloud API)**, `markRead: false` envía el mensaje 
 </ParamField>
 
 <ParamField body="list" type="object">
-  Lista interactiva de selección única para un envío de texto libre. Requiere `text`; mutuamente excluyente con `templateId`, `buttons`, `header` y medios directos (`footer` está permitido). Consulta [Listas](#listas) más abajo.
+  Lista interactiva de selección única para un envío de texto libre. Requiere `text`; mutuamente excluyente con `templateId`, `buttons` y medios directos (`footer` y un `header` de texto, que es el título, están permitidos). Consulta [Listas](#listas) más abajo.
 </ParamField>
 
 <ParamField body="carousel" type="object">
-  Carrusel de sesión (2–10 tarjetas deslizables) para un envío de texto libre. Requiere `text`; mutuamente excluyente con `templateId`, `list`, `buttons`, `header` y medios directos. En números de Meta, solo dentro de la ventana de servicio de 24 horas. Consulta [Carrusel](/es/api/messages/send-interactive#carrusel).
+  Carrusel de sesión (2–10 tarjetas deslizables) para un envío de texto libre. Requiere `text`; mutuamente excluyente con `templateId`, `list`, `buttons` y medios directos. Un `header` de texto es el título en números QR Code; los números de Meta lo rechazan (`422 CAROUSEL_HEADER_NOT_SUPPORTED`). En números de Meta, solo dentro de la ventana de servicio de 24 horas. Consulta [Carrusel](/es/api/messages/send-interactive#carrusel).
 </ParamField>
 
 <ParamField body="flow" type="object">
@@ -239,7 +239,7 @@ Para reaccionar a un mensaje, consulta [Reacciones](/es/api/messages/reaction).
 ### Restricciones del texto libre
 
 - `media` y `mediaType` no se pueden usar con `text` (texto libre).
-- `header` solo se admite cuando hay `buttons`; `footer` necesita `buttons` o `list` (limitación de Meta Cloud API).
+- `header` necesita `buttons`, `list` o `carousel`; con `list` y `carousel` solo se acepta `type: "text"`. `footer` necesita `buttons` o `list`. En números QR Code, el encabezado de texto es el título sobre el mensaje; sin él, no hay título.
 - En números de Meta, los mensajes de texto libre solo funcionan dentro de la **ventana de conversación de 24 h** de WhatsApp. Fuera de la ventana, usa una plantilla aprobada: un envío de texto o de medios se acepta con `202` y luego falla con `META_OUTSIDE_24H_WINDOW`. En números oficiales esta falla no llega como `message.failed`: viene en el evento nativo `messages` de Meta, en `statuses[]` con `status: "failed"` y `errors[].code` `131047`. Si Meta rechaza la propia solicitud, no se envía ningún webhook, así que lee el `errorCode` en [`GET /v1/messages/{id}`](/es/api/messages/status). Puedes verificar si la ventana está abierta antes de enviar con [`GET /v1/service-window`](/es/playground/messages/service-window).
 
 ## Botones
@@ -266,7 +266,7 @@ El vocabulario de plantillas se acepta como alias de cada `type` (`QUICK_REPLY`,
 }
 ```
 
-- `header` solo se permite **junto con** `buttons`; `footer` con `buttons` o `list` (limitación de Meta Cloud API).
+- `header` solo se permite **junto con** `buttons`, `list` (solo texto) o `carousel` (solo texto, en números QR Code); `footer` con `buttons` o `list`.
 - No existe un evento `button_reply`. Identifica los toques por `buttonId` cuando está presente (no oficial) o por el `button_reply.id` nativo (oficial); si no, por la etiqueta en `content` \+ `quotedMessageId`.
 - En números de **Meta Cloud API**, los botones de texto libre solo funcionan dentro de la ventana de servicio de 24 horas. Fuera de ella, envía una **plantilla aprobada**. Los botones de plantilla usan un **vocabulario distinto** (`QUICK_REPLY`, `URL`, `PHONE_NUMBER`, `COPY_CODE`, `PAYMENT_REQUEST`), definido cuando se crea la plantilla; consulta [Plantillas](/es/api/templates).
 
@@ -599,7 +599,7 @@ Deriva la clave de algo estable de tu lado que identifique el mensaje, de modo q
 | `404` | `TEMPLATE_NOT_FOUND`: no hay plantilla con ese id o nombre en este número (`details.templateId` repite lo que enviaste). `NUMBER_NOT_FOUND`: el número de la clave se eliminó o se reconectó; genera una clave para el número actual |
 | `409` | Una solicitud con la misma `Idempotency-Key` y el mismo cuerpo sigue en curso (`code: IDEMPOTENCY_KEY_IN_USE`): reintenta con la misma clave en un momento. O la `Idempotency-Key` ya se usó con un cuerpo distinto en las últimas 24 horas (`code: IDEMPOTENCY_KEY_REUSED`): usa una clave nueva |
 | `409` | `NUMBER_BLOCKED`: el número no puede enviar en este momento (`reason` y `observedAt` en el cuerpo). `LINKED_WHATSAPP_INSTANCE_NOT_FOUND`: se eliminó la instancia a la que apunta la clave |
-| `422` | La facturación del tenant está suspendida (`code: BILLING_SUSPENDED`, con `reason`): cobranza pendiente, o un saldo WALLET / de extras sin pagar; regulariza tus créditos o tu tarjeta para volver a enviar. O `mediaFilename` en una plantilla cuyo encabezado aprobado no es `DOCUMENT` (`code: MEDIA_FILENAME_REQUIRES_DOCUMENT_HEADER`, `details.templateName`, `details.headerType`). O una plantilla cuyos botones no se pueden enviar (`TEMPLATE_BUTTON_NOT_SUPPORTED`), un Flow en un número que no es de Meta (`FLOW_REQUIRES_META_NUMBER`), y los demás rechazos de Flow, lista y carrusel (`FLOW_TOKEN_NOT_ACCEPTED`, `FLOW_WINDOW_CLOSED`, `FLOW_NOT_SENDABLE`, `FLOW_PAYLOAD_NOT_ALLOWED`, `SERVICE_WINDOW_CLOSED`, …) |
+| `422` | La facturación del tenant está suspendida (`code: BILLING_SUSPENDED`, con `reason`): cobranza pendiente, o un saldo WALLET / de extras sin pagar; regulariza tus créditos o tu tarjeta para volver a enviar. O un `header` con `carousel` en un número de Meta (`code: CAROUSEL_HEADER_NOT_SUPPORTED`). O `mediaFilename` en una plantilla cuyo encabezado aprobado no es `DOCUMENT` (`code: MEDIA_FILENAME_REQUIRES_DOCUMENT_HEADER`, `details.templateName`, `details.headerType`). O una plantilla cuyos botones no se pueden enviar (`TEMPLATE_BUTTON_NOT_SUPPORTED`), un Flow en un número que no es de Meta (`FLOW_REQUIRES_META_NUMBER`), y los demás rechazos de Flow, lista y carrusel (`FLOW_TOKEN_NOT_ACCEPTED`, `FLOW_WINDOW_CLOSED`, `FLOW_NOT_SENDABLE`, `FLOW_PAYLOAD_NOT_ALLOWED`, `SERVICE_WINDOW_CLOSED`, …) |
 | `422` | `MENTIONS_NOT_SUPPORTED_OFFICIAL` — `mentions` en un número oficial. `MENTIONS_NOT_SUPPORTED_PROVIDER` — el número QR no puede mencionar. `MENTIONS_NOT_AVAILABLE_YET` — menciones aún no activadas en la plataforma |
 | `429` | **Cuota de mensajes del plan**, no un límite de tasa de solicitudes: `{"error": "Rate limit exceeded", "reason": "Plan limit reached (<N> messages)"}`, o `"reason": "No active subscription"`. No hay encabezado `Retry-After`: compra más mensajes o cambia de plan; reintentar no ayuda |
 | `503` | Se envió una `Idempotency-Key` y el almacén de idempotencia no está disponible (`code: IDEMPOTENCY_UNAVAILABLE`): no se envió nada; reintenta con la misma clave |
