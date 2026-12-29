@@ -179,11 +179,11 @@ Use it when an automated agent answers and a person should still find the conver
 </ParamField>
 
 <ParamField body="list" type="object">
-  Interactive single-select list for a free-form send. Requires `text`; mutually exclusive with `templateId`, `buttons`, `header`, and direct media (`footer` is allowed). See [Lists](#lists) below.
+  Interactive single-select list for a free-form send. Requires `text`; mutually exclusive with `templateId`, `buttons`, and direct media (`footer` and a text `header`, shown as the title, are allowed). See [Lists](#lists) below.
 </ParamField>
 
 <ParamField body="carousel" type="object">
-  Session carousel (2–10 swipeable cards) for a free-form send. Requires `text`; mutually exclusive with `templateId`, `list`, `buttons`, `header` and direct media. On Meta numbers only inside the 24-hour service window. See [Carousel](/api/messages/send-interactive#carousel).
+  Session carousel (2–10 swipeable cards) for a free-form send. Requires `text`; mutually exclusive with `templateId`, `list`, `buttons` and direct media. A text `header` is the title on QR Code numbers; Meta numbers refuse it (`422 CAROUSEL_HEADER_NOT_SUPPORTED`). On Meta numbers only inside the 24-hour service window. See [Carousel](/api/messages/send-interactive#carousel).
 </ParamField>
 
 <ParamField body="flow" type="object">
@@ -239,7 +239,7 @@ To react to a message, see [Reactions](/api/messages/reaction).
 ### Free-form restrictions
 
 - `media` and `mediaType` cannot be used with `text` (free-form).
-- `header` is only supported when `buttons` is present; `footer` needs `buttons` or `list` (Meta Cloud API limitation).
+- `header` needs `buttons`, `list` or `carousel`; with `list` and `carousel` only `type: "text"` is accepted. `footer` needs `buttons` or `list`. On QR Code numbers the text header is the title above the message; without it there is no title.
 - On Meta numbers, free-form messages only work within the WhatsApp **24h conversation window**. Outside the window, use an approved template: a text or media send is accepted with `202` and then fails with `META_OUTSIDE_24H_WINDOW`. On official numbers this failure does not come as `message.failed`: it arrives in Meta's native `messages` event, as `statuses[]` with `status: "failed"` and `errors[].code` `131047`. If Meta refuses the request itself, no webhook is sent, so read the `errorCode` on [`GET /v1/messages/{id}`](/api/messages/status). You can check whether the window is open before sending with [`GET /v1/service-window`](/playground/messages/service-window).
 
 ## Buttons
@@ -266,7 +266,7 @@ The template vocabulary is accepted as an alias of each `type` — `QUICK_REPLY`
 }
 ```
 
-- `header` is only allowed **together with** `buttons`; `footer` with `buttons` or `list` (Meta Cloud API limitation).
+- `header` is only allowed **together with** `buttons`, `list` (text only) or `carousel` (text only, QR Code numbers); `footer` with `buttons` or `list`.
 - There is no `button_reply` event. Match taps by `buttonId` when present (unofficial) or the native `button_reply.id` (official); otherwise by the label in `content` \+ `quotedMessageId`.
 - On **Meta Cloud API** numbers, free-form buttons only work inside the 24-hour service window. Outside it, send an **approved template**. Template buttons use a **different vocabulary** — `QUICK_REPLY`, `URL`, `PHONE_NUMBER`, `COPY_CODE`, `PAYMENT_REQUEST` — defined when the template is created; see [Templates](/api/templates).
 
@@ -599,7 +599,7 @@ Derive the key from something stable on your side that identifies the message, s
 | `404` | `TEMPLATE_NOT_FOUND` — no template with that id or name on this number (`details.templateId` echoes what you sent). `NUMBER_NOT_FOUND` — the key's number was deleted or reconnected; generate a key for the current number |
 | `409` | A request with the same `Idempotency-Key` and the same body is still in progress (`code: IDEMPOTENCY_KEY_IN_USE`) — retry with the same key in a moment. Or the `Idempotency-Key` was already used with a different body in the last 24 hours (`code: IDEMPOTENCY_KEY_REUSED`) — use a new key |
 | `409` | `NUMBER_BLOCKED` — the number cannot send right now (`reason` and `observedAt` in the body). `LINKED_WHATSAPP_INSTANCE_NOT_FOUND` — the instance the key points at was removed |
-| `422` | Tenant billing is suspended (`code: BILLING_SUSPENDED`, with `reason`) — dunning, or an unpaid WALLET / extras balance; regularize your credits or card to resume sending. Or `mediaFilename` on a template whose approved header is not `DOCUMENT` (`code: MEDIA_FILENAME_REQUIRES_DOCUMENT_HEADER`, `details.templateName`, `details.headerType`). Or a template whose buttons cannot be sent (`TEMPLATE_BUTTON_NOT_SUPPORTED`), a Flow on a non-Meta number (`FLOW_REQUIRES_META_NUMBER`), and the other Flow, list and carousel refusals (`FLOW_TOKEN_NOT_ACCEPTED`, `FLOW_WINDOW_CLOSED`, `FLOW_NOT_SENDABLE`, `FLOW_PAYLOAD_NOT_ALLOWED`, `SERVICE_WINDOW_CLOSED`, …) |
+| `422` | Tenant billing is suspended (`code: BILLING_SUSPENDED`, with `reason`) — dunning, or an unpaid WALLET / extras balance; regularize your credits or card to resume sending. Or a `header` with a `carousel` on a Meta number (`code: CAROUSEL_HEADER_NOT_SUPPORTED`). Or `mediaFilename` on a template whose approved header is not `DOCUMENT` (`code: MEDIA_FILENAME_REQUIRES_DOCUMENT_HEADER`, `details.templateName`, `details.headerType`). Or a template whose buttons cannot be sent (`TEMPLATE_BUTTON_NOT_SUPPORTED`), a Flow on a non-Meta number (`FLOW_REQUIRES_META_NUMBER`), and the other Flow, list and carousel refusals (`FLOW_TOKEN_NOT_ACCEPTED`, `FLOW_WINDOW_CLOSED`, `FLOW_NOT_SENDABLE`, `FLOW_PAYLOAD_NOT_ALLOWED`, `SERVICE_WINDOW_CLOSED`, …) |
 | `422` | `MENTIONS_NOT_SUPPORTED_OFFICIAL` — `mentions` on an official number. `MENTIONS_NOT_SUPPORTED_PROVIDER` — the QR number cannot mention. `MENTIONS_NOT_AVAILABLE_YET` — mentions not enabled on the platform yet |
 | `429` | **Plan message quota**, not a request rate: `{"error": "Rate limit exceeded", "reason": "Plan limit reached (<N> messages)"}`, or `"reason": "No active subscription"`. There is no `Retry-After` header — buy more messages or change plan; retrying does not help |
 | `503` | An `Idempotency-Key` was sent and the idempotency store is unavailable (`code: IDEMPOTENCY_UNAVAILABLE`) — nothing was sent; retry with the same key |
