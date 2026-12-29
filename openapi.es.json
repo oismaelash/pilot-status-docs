@@ -1710,6 +1710,786 @@
         }
       }
     },
+    "/v1/numbers/me/profile-name": {
+      "put": {
+        "summary": "Actualizar el nombre del perfil de WhatsApp",
+        "description": "Cambia el nombre que los contactos ven en el perfil de WhatsApp del propio número de la credencial. El nombre en el panel de Pilot Status y en `profileName` de `GET /v1/numbers/me` es una etiqueta tuya y no cambia. Solo números con código QR en la conexión actual; los números oficiales y otras conexiones responden `400 FEATURE_NOT_SUPPORTED`. Devuelve `{ id, name }`.\n\n**Autenticación:** clave de número (`ps_number_`), o clave de workspace (`ps_workspace_`) / clave de cuenta (`ps_account_`, más `x-workspace-id`) / token OAuth que indique el número en `x-whatsapp-number-id`. Sin número → `400 NUMBER_SCOPE_REQUIRED`. Con clave de cuenta o token OAuth, el rol del usuario en el workspace debe permitir `numbers:update` (ADMIN u OWNER) → de lo contrario, `403 PERMISSION_DENIED`.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "put_numbers_me_profile_name",
+        "parameters": [
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Obligatorio con una clave de workspace, una clave de cuenta o un token OAuth de toda la cuenta: el número sobre el que actuar (su id o el id de instancia de `GET /v1/numbers`). Una clave de número lo ignora.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 25,
+                    "description": "Nuevo nombre del perfil, de 1 a 25 caracteres sin contar espacios en los extremos",
+                    "example": "Acme Support"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Listo",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "cm0numberid000000000000000",
+                  "name": "Acme Support"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "El id del número."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "El nuevo nombre del perfil, sin espacios en los extremos."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`, `INVALID_BODY`, `FEATURE_NOT_SUPPORTED`, `NUMBER_SCOPE_REQUIRED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "validation": {
+                    "summary": "Invalid body",
+                    "value": {
+                      "error": "Validation failed | Falha na validação",
+                      "code": "VALIDATION_FAILED",
+                      "details": {
+                        "formErrors": [],
+                        "fieldErrors": {
+                          "name": [
+                            "Required"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "invalidBody": {
+                    "summary": "Body is not valid JSON",
+                    "value": {
+                      "error": "The request body is not valid JSON | O corpo da requisição não é um JSON válido",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "featureNotSupported": {
+                    "summary": "Not a QR Code number",
+                    "value": {
+                      "error": "Changing the WhatsApp profile is only supported on QR Code numbers | Alterar o perfil do WhatsApp só é possível em números conectados por QR Code",
+                      "code": "FEATURE_NOT_SUPPORTED"
+                    }
+                  },
+                  "numberScopeRequired": {
+                    "summary": "Credential names no single number",
+                    "value": {
+                      "error": "This credential is not bound to one WhatsApp number: use a number API key, send the x-whatsapp-number-id header, or use GET /v1/numbers/{id} | Esta credencial não está vinculada a um único número de WhatsApp: use uma API key de número, envie o header x-whatsapp-number-id ou use GET /v1/numbers/{id}",
+                      "code": "NUMBER_SCOPE_REQUIRED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente o inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol sin el permiso (`PERMISSION_DENIED`) o número fuera de una concesión OAuth por número (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "permissionDenied": {
+                    "summary": "Workspace role does not allow it",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (numbers:update).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "El número ya no existe (`NUMBER_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found. Use the `id` from GET /v1/numbers, not the number's name or phone | Número não encontrado. Use o `id` de GET /v1/numbers, não o nome nem o telefone do número",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "La sesión de WhatsApp del número no está conectada (`WHATSAPP_INSTANCE_NOT_CONNECTED`) o la instancia vinculada a la clave ya no existe (`LINKED_WHATSAPP_INSTANCE_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "notConnected": {
+                    "summary": "Session not OPEN",
+                    "value": {
+                      "error": "WhatsApp instance is not connected",
+                      "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                    }
+                  },
+                  "linkedInstanceNotFound": {
+                    "summary": "Linked instance removed",
+                    "value": {
+                      "error": "A instância WhatsApp vinculada à API key não existe ou foi removida. Atualize a API key para apontar para um número válido.",
+                      "code": "LINKED_WHATSAPP_INSTANCE_NOT_FOUND"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Respuesta inválida del proveedor de WhatsApp",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid response from WhatsApp provider",
+                  "code": "WHATSAPP_INVALID_JSON"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Clave de sesión no configurada para este número",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Session key not configured for this number",
+                  "code": "WHATSAPP_SESSION_KEY_MISSING"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/numbers/me/profile-photo": {
+      "put": {
+        "summary": "Actualizar la foto del perfil de WhatsApp",
+        "description": "Reemplaza la foto del perfil de WhatsApp del propio número de la credencial. `image` es una URL http(s) pública o una URI `data:image/jpeg;base64,...` / `data:image/png;base64,...`, JPEG o PNG de hasta 9 MB. Una imagen que no se puede usar responde `400 INVALID_IMAGE`. Solo números con código QR en la conexión actual; los números oficiales y otras conexiones responden `400 FEATURE_NOT_SUPPORTED`. Devuelve `{ id }` (el id del número).\n\n**Autenticación:** clave de número (`ps_number_`), o clave de workspace (`ps_workspace_`) / clave de cuenta (`ps_account_`, más `x-workspace-id`) / token OAuth que indique el número en `x-whatsapp-number-id`. Sin número → `400 NUMBER_SCOPE_REQUIRED`. Con clave de cuenta o token OAuth, el rol del usuario en el workspace debe permitir `numbers:update` (ADMIN u OWNER) → de lo contrario, `403 PERMISSION_DENIED`.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "put_numbers_me_profile_photo",
+        "parameters": [
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Obligatorio con una clave de workspace, una clave de cuenta o un token OAuth de toda la cuenta: el número sobre el que actuar (su id o el id de instancia de `GET /v1/numbers`). Una clave de número lo ignora.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "image": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 12000000,
+                    "description": "URL http(s) pública o URI data:image/jpeg|png;base64,...",
+                    "example": "https://cdn.example.com/profile.jpg"
+                  }
+                },
+                "required": [
+                  "image"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Listo",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "cm0numberid000000000000000"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "El id del número."
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED`, `INVALID_BODY`, `INVALID_IMAGE`, `FEATURE_NOT_SUPPORTED`, `NUMBER_SCOPE_REQUIRED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "validation": {
+                    "summary": "Invalid body",
+                    "value": {
+                      "error": "Validation failed | Falha na validação",
+                      "code": "VALIDATION_FAILED",
+                      "details": {
+                        "formErrors": [],
+                        "fieldErrors": {
+                          "image": [
+                            "Required"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "invalidBody": {
+                    "summary": "Body is not valid JSON",
+                    "value": {
+                      "error": "The request body is not valid JSON | O corpo da requisição não é um JSON válido",
+                      "code": "INVALID_BODY"
+                    }
+                  },
+                  "invalidImage": {
+                    "summary": "The image could not be used",
+                    "value": {
+                      "error": "The image could not be used: send a JPEG or PNG of up to 9 MB, as a public http(s) URL or a data URI | Não foi possível usar a imagem: envie um JPEG ou PNG de até 9 MB, como URL http(s) pública ou data URI",
+                      "code": "INVALID_IMAGE"
+                    }
+                  },
+                  "featureNotSupported": {
+                    "summary": "Not a QR Code number",
+                    "value": {
+                      "error": "Changing the WhatsApp profile is only supported on QR Code numbers | Alterar o perfil do WhatsApp só é possível em números conectados por QR Code",
+                      "code": "FEATURE_NOT_SUPPORTED"
+                    }
+                  },
+                  "numberScopeRequired": {
+                    "summary": "Credential names no single number",
+                    "value": {
+                      "error": "This credential is not bound to one WhatsApp number: use a number API key, send the x-whatsapp-number-id header, or use GET /v1/numbers/{id} | Esta credencial não está vinculada a um único número de WhatsApp: use uma API key de número, envie o header x-whatsapp-number-id ou use GET /v1/numbers/{id}",
+                      "code": "NUMBER_SCOPE_REQUIRED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente o inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol sin el permiso (`PERMISSION_DENIED`) o número fuera de una concesión OAuth por número (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "permissionDenied": {
+                    "summary": "Workspace role does not allow it",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (numbers:update).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "El número ya no existe (`NUMBER_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found. Use the `id` from GET /v1/numbers, not the number's name or phone | Número não encontrado. Use o `id` de GET /v1/numbers, não o nome nem o telefone do número",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "La sesión de WhatsApp del número no está conectada (`WHATSAPP_INSTANCE_NOT_CONNECTED`) o la instancia vinculada a la clave ya no existe (`LINKED_WHATSAPP_INSTANCE_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "notConnected": {
+                    "summary": "Session not OPEN",
+                    "value": {
+                      "error": "WhatsApp instance is not connected",
+                      "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                    }
+                  },
+                  "linkedInstanceNotFound": {
+                    "summary": "Linked instance removed",
+                    "value": {
+                      "error": "A instância WhatsApp vinculada à API key não existe ou foi removida. Atualize a API key para apontar para um número válido.",
+                      "code": "LINKED_WHATSAPP_INSTANCE_NOT_FOUND"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Respuesta inválida del proveedor de WhatsApp",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid response from WhatsApp provider",
+                  "code": "WHATSAPP_INVALID_JSON"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Clave de sesión no configurada para este número",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Session key not configured for this number",
+                  "code": "WHATSAPP_SESSION_KEY_MISSING"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Eliminar la foto del perfil de WhatsApp",
+        "description": "Elimina la foto del perfil de WhatsApp del propio número de la credencial. Solo números con código QR en la conexión actual; los números oficiales y otras conexiones responden `400 FEATURE_NOT_SUPPORTED`. Devuelve `{ id }` (el id del número).\n\n**Autenticación:** clave de número (`ps_number_`), o clave de workspace (`ps_workspace_`) / clave de cuenta (`ps_account_`, más `x-workspace-id`) / token OAuth que indique el número en `x-whatsapp-number-id`. Sin número → `400 NUMBER_SCOPE_REQUIRED`. Con clave de cuenta o token OAuth, el rol del usuario en el workspace debe permitir `numbers:update` (ADMIN u OWNER) → de lo contrario, `403 PERMISSION_DENIED`.",
+        "tags": [
+          "Numbers"
+        ],
+        "operationId": "delete_numbers_me_profile_photo",
+        "parameters": [
+          {
+            "name": "x-whatsapp-number-id",
+            "in": "header",
+            "required": false,
+            "description": "Obligatorio con una clave de workspace, una clave de cuenta o un token OAuth de toda la cuenta: el número sobre el que actuar (su id o el id de instancia de `GET /v1/numbers`). Una clave de número lo ignora.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Listo",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "cm0numberid000000000000000"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "El id del número."
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`FEATURE_NOT_SUPPORTED`, `NUMBER_SCOPE_REQUIRED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "featureNotSupported": {
+                    "summary": "Not a QR Code number",
+                    "value": {
+                      "error": "Changing the WhatsApp profile is only supported on QR Code numbers | Alterar o perfil do WhatsApp só é possível em números conectados por QR Code",
+                      "code": "FEATURE_NOT_SUPPORTED"
+                    }
+                  },
+                  "numberScopeRequired": {
+                    "summary": "Credential names no single number",
+                    "value": {
+                      "error": "This credential is not bound to one WhatsApp number: use a number API key, send the x-whatsapp-number-id header, or use GET /v1/numbers/{id} | Esta credencial não está vinculada a um único número de WhatsApp: use uma API key de número, envie o header x-whatsapp-number-id ou use GET /v1/numbers/{id}",
+                      "code": "NUMBER_SCOPE_REQUIRED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial ausente o inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid API key"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Rol sin el permiso (`PERMISSION_DENIED`) o número fuera de una concesión OAuth por número (`NUMBER_NOT_IN_GRANT`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "permissionDenied": {
+                    "summary": "Workspace role does not allow it",
+                    "value": {
+                      "error": "Your workspace role does not allow this action (numbers:update).",
+                      "code": "PERMISSION_DENIED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "El número ya no existe (`NUMBER_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Number not found. Use the `id` from GET /v1/numbers, not the number's name or phone | Número não encontrado. Use o `id` de GET /v1/numbers, não o nome nem o telefone do número",
+                  "code": "NUMBER_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "La sesión de WhatsApp del número no está conectada (`WHATSAPP_INSTANCE_NOT_CONNECTED`) o la instancia vinculada a la clave ya no existe (`LINKED_WHATSAPP_INSTANCE_NOT_FOUND`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "examples": {
+                  "notConnected": {
+                    "summary": "Session not OPEN",
+                    "value": {
+                      "error": "WhatsApp instance is not connected",
+                      "code": "WHATSAPP_INSTANCE_NOT_CONNECTED"
+                    }
+                  },
+                  "linkedInstanceNotFound": {
+                    "summary": "Linked instance removed",
+                    "value": {
+                      "error": "A instância WhatsApp vinculada à API key não existe ou foi removida. Atualize a API key para apontar para um número válido.",
+                      "code": "LINKED_WHATSAPP_INSTANCE_NOT_FOUND"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Respuesta inválida del proveedor de WhatsApp",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Invalid response from WhatsApp provider",
+                  "code": "WHATSAPP_INVALID_JSON"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Clave de sesión no configurada para este número",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "Session key not configured for this number",
+                  "code": "WHATSAPP_SESSION_KEY_MISSING"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/numbers/{id}": {
       "get": {
         "summary": "Obtener número (detalles de Meta)",
@@ -67392,7 +68172,7 @@
     "/v1/groups/{groupId}/photo": {
       "put": {
         "summary": "Actualizar foto del grupo",
-        "description": "Reemplaza la foto de un grupo de WhatsApp. Cuerpo: `{ image }` — URL http(s) pública o URI `data:image/jpeg;base64,...` / `data:image/png;base64,...` (máx. 12.000.000 caracteres). Solo números QR en la conexión actual; los números oficiales y otras conexiones responden `400 FEATURE_NOT_SUPPORTED`. Devuelve `{ id }` (el JID del grupo).\n\n**Auth:** una clave de número (`ps_number_`), o una clave de workspace (`ps_workspace_`) / clave de cuenta (`ps_account_`, más `x-workspace-id`) / token OAuth que indique el número en `x-whatsapp-number-id`. Sin número → `403 TENANT_SCOPE_NOT_ALLOWED`. Con una clave de cuenta o un token OAuth, el rol del usuario en el workspace debe permitir `groups:manage` (AGENT, ADMIN u OWNER) → de lo contrario, `403 PERMISSION_DENIED`.",
+        "description": "Reemplaza la foto de un grupo de WhatsApp. Cuerpo: `{ image }` — URL http(s) pública o URI `data:image/jpeg;base64,...` / `data:image/png;base64,...` (máx. 12.000.000 caracteres). JPEG o PNG de hasta 9 MB; una imagen que no se puede usar responde `400 INVALID_IMAGE`. Solo números QR en la conexión actual; los números oficiales y otras conexiones responden `400 FEATURE_NOT_SUPPORTED`. Devuelve `{ id }` (el JID del grupo).\n\n**Auth:** una clave de número (`ps_number_`), o una clave de workspace (`ps_workspace_`) / clave de cuenta (`ps_account_`, más `x-workspace-id`) / token OAuth que indique el número en `x-whatsapp-number-id`. Sin número → `403 TENANT_SCOPE_NOT_ALLOWED`. Con una clave de cuenta o un token OAuth, el rol del usuario en el workspace debe permitir `groups:manage` (AGENT, ADMIN u OWNER) → de lo contrario, `403 PERMISSION_DENIED`.",
         "tags": [
           "Groups"
         ],
@@ -67464,7 +68244,7 @@
             }
           },
           "400": {
-            "description": "Error de validación, o `INVALID_BODY` cuando el body no es JSON válido (un body vacío se lee como `{}`); `FEATURE_NOT_SUPPORTED`, `NUMBER_NOT_FOUND`, `META_GROUPS_NOT_ELIGIBLE`",
+            "description": "Error de validación, o `INVALID_BODY` cuando el body no es JSON válido (un body vacío se lee como `{}`); `INVALID_IMAGE`, `FEATURE_NOT_SUPPORTED`, `NUMBER_NOT_FOUND`, `META_GROUPS_NOT_ELIGIBLE`",
             "content": {
               "application/json": {
                 "schema": {
@@ -67523,6 +68303,13 @@
                         "status": 400,
                         "body": "{\"error\":{\"code\":100,...}}"
                       }
+                    }
+                  },
+                  "invalidImage": {
+                    "summary": "The image could not be used",
+                    "value": {
+                      "error": "The image could not be used: send a JPEG or PNG of up to 9 MB, as a public http(s) URL or a data URI | Não foi possível usar a imagem: envie um JPEG ou PNG de até 9 MB, como URL http(s) pública ou data URI",
+                      "code": "INVALID_IMAGE"
                     }
                   }
                 }

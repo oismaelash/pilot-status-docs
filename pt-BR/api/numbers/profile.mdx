@@ -1,0 +1,70 @@
+---
+title: "Nome e foto do perfil do WhatsApp"
+sidebarTitle: "Nome e foto do perfil"
+description: "PUT /v1/numbers/me/profile-name, PUT /v1/numbers/me/profile-photo e DELETE /v1/numbers/me/profile-photo: troque o nome e a foto do perfil do WhatsApp de um número QR Code."
+mode: "wide"
+---
+
+# Nome e foto do perfil do WhatsApp
+
+Mude o que os contatos veem no perfil do WhatsApp do número em nome do qual a sua API key atua.
+
+| Endpoint | Corpo | Resposta |
+| --- | --- | --- |
+| `PUT /v1/numbers/me/profile-name` | `{ name }` | `200` `{ id, name }` |
+| `PUT /v1/numbers/me/profile-photo` | `{ image }` | `200` `{ id }` |
+| `DELETE /v1/numbers/me/profile-photo` | — | `200` `{ id }` |
+
+`id` é o id do número.
+
+<Note>
+  Só números QR Code na conexão atual; números oficiais e outras conexões respondem `400 FEATURE_NOT_SUPPORTED`.
+</Note>
+
+Use uma chave de número, ou uma chave de workspace, chave de conta ou token OAuth com o header `x-whatsapp-number-id`, como em [GET /v1/numbers/me](/pt-BR/api/numbers/me). Chaves de conta e tokens OAuth precisam da permissão `numbers:update` (Admin ou Owner).
+
+## Trocar o nome
+
+`name` tem de 1 a 25 caracteres, sem contar espaços nas pontas.
+
+```bash
+curl -X PUT "https://pilotstatus.com.br/v1/numbers/me/profile-name" \
+  -H "x-api-key: ps_sua_chave_de_numero" \
+  -H "Content-Type: application/json" \
+  -d '{ "name": "Atendimento Acme" }'
+```
+
+```json
+{ "id": "cm0numberid000000000000000", "name": "Atendimento Acme" }
+```
+
+O nome mostrado no painel da Pilot Status e em `profileName` de `GET /v1/numbers/me` é um rótulo seu e não muda.
+
+## Trocar ou remover a foto
+
+`image` é uma URL http(s) pública ou um data URI base64 JPEG/PNG (`data:image/jpeg;base64,...` ou `data:image/png;base64,...`), de até 9 MB. Qualquer tamanho serve: ela é redimensionada para 640 px no lado maior.
+
+```bash
+curl -X PUT "https://pilotstatus.com.br/v1/numbers/me/profile-photo" \
+  -H "x-api-key: ps_sua_chave_de_numero" \
+  -H "Content-Type: application/json" \
+  -d '{ "image": "https://cdn.example.com/profile.jpg" }'
+
+curl -X DELETE "https://pilotstatus.com.br/v1/numbers/me/profile-photo" \
+  -H "x-api-key: ps_sua_chave_de_numero"
+```
+
+## Erros
+
+| Status | `code` | Quando |
+| --- | --- | --- |
+| `400` | `VALIDATION_FAILED` | `name` ou `image` ausente ou fora dos limites. |
+| `400` | `INVALID_BODY` | O corpo não é JSON válido. |
+| `400` | `INVALID_IMAGE` | A imagem não pode ser usada: a URL não é pública ou não respondeu, o arquivo passa de 9 MB ou não é JPEG nem PNG. |
+| `400` | `FEATURE_NOT_SUPPORTED` | O número é oficial, ou a conexão dele não tem suporte. |
+| `400` | `NUMBER_SCOPE_REQUIRED` | A credencial não está vinculada a um único número. |
+| `401` | — | API key ausente ou inválida. |
+| `403` | `PERMISSION_DENIED` | O papel do usuário não tem `numbers:update`. |
+| `404` | `NUMBER_NOT_FOUND` | O número não existe mais. |
+| `409` | `WHATSAPP_INSTANCE_NOT_CONNECTED` | O número está desconectado. Reconecte e tente de novo. |
+| `500` | `WHATSAPP_UPSTREAM_ERROR` | O WhatsApp recusou por um momento, em geral depois de várias trocas seguidas. Espere um minuto e tente de novo. |
